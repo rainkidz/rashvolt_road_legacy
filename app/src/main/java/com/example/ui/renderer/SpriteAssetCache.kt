@@ -1,0 +1,506 @@
+package com.example.ui.renderer
+
+import android.graphics.Bitmap
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.imageResource
+import com.example.R
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+data class RagdollPartBitmap(
+    val bitmap: ImageBitmap,
+    val pivotX: Float,
+    val pivotY: Float,
+    val lengthPx: Float,
+    val restAngleDeg: Float
+)
+
+data class RagdollSpriteParts(
+    val helmet: RagdollPartBitmap,
+    val torso: RagdollPartBitmap,
+    val upperArmL: RagdollPartBitmap,
+    val forearmL: RagdollPartBitmap,
+    val upperArmR: RagdollPartBitmap,
+    val forearmR: RagdollPartBitmap,
+    val thighL: RagdollPartBitmap,
+    val calfL: RagdollPartBitmap,
+    val thighR: RagdollPartBitmap,
+    val calfR: RagdollPartBitmap,
+    val shWidthRatio: Float,
+    val shDropRatio: Float,
+    val hipWidthRatio: Float,
+    val hipDropRatio: Float,
+    val neckLiftRatio: Float
+)
+
+data class WorldSpriteBundle(
+    val playerBike: ImageBitmap,
+    val playerStand: ImageBitmap,
+    val playerFootLift: ImageBitmap,
+    val playerLean: ImageBitmap,
+    val playerDeepLean: ImageBitmap,
+    val playerPunchMid: ImageBitmap,
+    val playerPunch: ImageBitmap,
+    val playerKickMid: ImageBitmap,
+    val playerKick: ImageBitmap,
+    val playerWipeoutRider: ImageBitmap,
+    val rivalBike: ImageBitmap,
+    val rivalStand: ImageBitmap,
+    val rivalLean: ImageBitmap,
+    val rivalPunchMid: ImageBitmap,
+    val rivalPunch: ImageBitmap,
+    val rivalKickMid: ImageBitmap,
+    val rivalKick: ImageBitmap,
+    val rivalWipeoutRider: ImageBitmap,
+    val bikeWreckSlide: ImageBitmap,
+    val policeBike: ImageBitmap,
+    val carSedan: ImageBitmap,
+    val carSports: ImageBitmap,
+    val carSuv: ImageBitmap,
+    val carPickup: ImageBitmap,
+    val carMinibus: ImageBitmap,
+    val carTaxi: ImageBitmap,
+    val carTruck: ImageBitmap,
+    val carPolice: ImageBitmap,
+    val carSedanFront: ImageBitmap,
+    val carSportsFront: ImageBitmap,
+    val carSuvFront: ImageBitmap,
+    val carPickupFront: ImageBitmap,
+    val carMinibusFront: ImageBitmap,
+    val carTaxiFront: ImageBitmap,
+    val carTruckFront: ImageBitmap,
+    val carPoliceFront: ImageBitmap,
+    val pineTree: ImageBitmap,
+    val alpineBoulder: ImageBitmap,
+    val asphaltTexture: ImageBitmap,
+    val spectatorCrowd: ImageBitmap,
+    val spectatorClap: ImageBitmap,
+    val spectatorJump: ImageBitmap,
+    val startMarshalReady: ImageBitmap,
+    val startMarshalPrep: ImageBitmap,
+    val startMarshalMid: ImageBitmap,
+    val startMarshalGo: ImageBitmap,
+    val playerRagdollParts: RagdollSpriteParts,
+    val rivalRagdollParts: RagdollSpriteParts
+)
+
+@Composable
+fun rememberWorldSpriteBundle(): WorldSpriteBundle {
+    val playerBike = ImageBitmap.imageResource(id = R.drawable.img_sprite_player_bike)
+    val playerStand = ImageBitmap.imageResource(id = R.drawable.img_sprite_player_stand)
+    val playerFootLift = ImageBitmap.imageResource(id = R.drawable.img_sprite_player_foot_lift)
+    val playerLean = ImageBitmap.imageResource(id = R.drawable.img_sprite_player_lean)
+    val playerDeepLean = ImageBitmap.imageResource(id = R.drawable.img_sprite_player_deep_lean)
+    val playerPunchMid = ImageBitmap.imageResource(id = R.drawable.img_sprite_player_punch_mid)
+    val playerPunch = ImageBitmap.imageResource(id = R.drawable.img_sprite_player_punch)
+    val playerKickMid = ImageBitmap.imageResource(id = R.drawable.img_sprite_player_kick_mid)
+    val playerKick = ImageBitmap.imageResource(id = R.drawable.img_sprite_player_kick)
+    val playerWipeoutRider = ImageBitmap.imageResource(id = R.drawable.img_sprite_player_wipeout_rider)
+    val rivalBike = ImageBitmap.imageResource(id = R.drawable.img_sprite_rival_bike)
+    val rivalStand = ImageBitmap.imageResource(id = R.drawable.img_sprite_rival_stand)
+    val rivalLean = ImageBitmap.imageResource(id = R.drawable.img_sprite_rival_lean)
+    val rivalPunchMid = ImageBitmap.imageResource(id = R.drawable.img_sprite_rival_punch_mid)
+    val rivalPunch = ImageBitmap.imageResource(id = R.drawable.img_sprite_rival_punch)
+    val rivalKickMid = ImageBitmap.imageResource(id = R.drawable.img_sprite_rival_kick_mid)
+    val rivalKick = ImageBitmap.imageResource(id = R.drawable.img_sprite_rival_kick)
+    val rivalWipeoutRider = ImageBitmap.imageResource(id = R.drawable.img_sprite_rival_wipeout_rider)
+    val bikeWreckSlide = ImageBitmap.imageResource(id = R.drawable.img_sprite_bike_wreck_slide)
+    val policeBike = ImageBitmap.imageResource(id = R.drawable.img_sprite_police_bike)
+    val carSedan = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_sedan)
+    val carSports = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_sports)
+    val carSuv = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_suv)
+    val carPickup = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_pickup)
+    val carMinibus = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_minibus)
+    val carTaxi = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_taxi)
+    val carTruck = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_truck)
+    val carPolice = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_police)
+    val carSedanFront = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_sedan_front)
+    val carSportsFront = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_sports_front)
+    val carSuvFront = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_suv_front)
+    val carPickupFront = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_pickup_front)
+    val carMinibusFront = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_minibus_front)
+    val carTaxiFront = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_taxi_front)
+    val carTruckFront = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_truck_front)
+    val carPoliceFront = ImageBitmap.imageResource(id = R.drawable.img_sprite_car_police_front)
+    val pineTree = ImageBitmap.imageResource(id = R.drawable.img_sprite_pine_tree)
+    val alpineBoulder = ImageBitmap.imageResource(id = R.drawable.img_sprite_alpine_boulder)
+    val asphaltTexture = ImageBitmap.imageResource(id = R.drawable.img_tex_asphalt)
+    val spectatorCrowd = ImageBitmap.imageResource(id = R.drawable.img_sprite_spectator_crowd)
+    val spectatorClap = ImageBitmap.imageResource(id = R.drawable.img_sprite_spectator_clap)
+    val spectatorJump = ImageBitmap.imageResource(id = R.drawable.img_sprite_spectator_jump)
+    val startMarshalReady = ImageBitmap.imageResource(id = R.drawable.img_sprite_start_marshal_ready)
+    val startMarshalPrep = ImageBitmap.imageResource(id = R.drawable.img_sprite_start_marshal_prep)
+    val startMarshalMid = ImageBitmap.imageResource(id = R.drawable.img_sprite_start_marshal_mid)
+    val startMarshalGo = ImageBitmap.imageResource(id = R.drawable.img_sprite_start_marshal_go)
+
+    return remember(
+        playerBike,
+        playerStand,
+        playerFootLift,
+        playerLean,
+        playerDeepLean,
+        playerPunchMid,
+        playerPunch,
+        playerKickMid,
+        playerKick,
+        playerWipeoutRider,
+        rivalBike,
+        rivalStand,
+        rivalLean,
+        rivalPunchMid,
+        rivalPunch,
+        rivalKickMid,
+        rivalKick,
+        rivalWipeoutRider,
+        bikeWreckSlide,
+        policeBike,
+        carSedan,
+        carSports,
+        carSuv,
+        carPickup,
+        carMinibus,
+        carTaxi,
+        carTruck,
+        carPolice,
+        carSedanFront,
+        carSportsFront,
+        carSuvFront,
+        carPickupFront,
+        carMinibusFront,
+        carTaxiFront,
+        carTruckFront,
+        carPoliceFront,
+        pineTree,
+        alpineBoulder,
+        asphaltTexture,
+        spectatorCrowd,
+        spectatorClap,
+        spectatorJump,
+        startMarshalReady,
+        startMarshalPrep,
+        startMarshalMid,
+        startMarshalGo
+    ) {
+        val playerRagdollParts = buildPlayerRagdollParts(playerWipeoutRider)
+        val rivalRagdollParts = buildRivalRagdollParts(rivalWipeoutRider)
+        WorldSpriteBundle(
+            playerBike = playerBike,
+            playerStand = playerStand,
+            playerFootLift = playerFootLift,
+            playerLean = playerLean,
+            playerDeepLean = playerDeepLean,
+            playerPunchMid = playerPunchMid,
+            playerPunch = playerPunch,
+            playerKickMid = playerKickMid,
+            playerKick = playerKick,
+            playerWipeoutRider = playerWipeoutRider,
+            rivalBike = rivalBike,
+            rivalStand = rivalStand,
+            rivalLean = rivalLean,
+            rivalPunchMid = rivalPunchMid,
+            rivalPunch = rivalPunch,
+            rivalKickMid = rivalKickMid,
+            rivalKick = rivalKick,
+            rivalWipeoutRider = rivalWipeoutRider,
+            bikeWreckSlide = bikeWreckSlide,
+            policeBike = policeBike,
+            carSedan = carSedan,
+            carSports = carSports,
+            carSuv = carSuv,
+            carPickup = carPickup,
+            carMinibus = carMinibus,
+            carTaxi = carTaxi,
+            carTruck = carTruck,
+            carPolice = carPolice,
+            carSedanFront = carSedanFront,
+            carSportsFront = carSportsFront,
+            carSuvFront = carSuvFront,
+            carPickupFront = carPickupFront,
+            carMinibusFront = carMinibusFront,
+            carTaxiFront = carTaxiFront,
+            carTruckFront = carTruckFront,
+            carPoliceFront = carPoliceFront,
+            pineTree = pineTree,
+            alpineBoulder = alpineBoulder,
+            asphaltTexture = asphaltTexture,
+            spectatorCrowd = spectatorCrowd,
+            spectatorClap = spectatorClap,
+            spectatorJump = spectatorJump,
+            startMarshalReady = startMarshalReady,
+            startMarshalPrep = startMarshalPrep,
+            startMarshalMid = startMarshalMid,
+            startMarshalGo = startMarshalGo,
+            playerRagdollParts = playerRagdollParts,
+            rivalRagdollParts = rivalRagdollParts
+        )
+    }
+}
+
+private data class RagdollBoneDef(
+    val ax: Float,
+    val ay: Float,
+    val bx: Float,
+    val by: Float,
+    val weight: Float
+)
+
+private fun buildRivalRagdollParts(src: ImageBitmap): RagdollSpriteParts {
+    val bones = arrayOf(
+        RagdollBoneDef(229f, 88f, 229f, 14f, 1.35f),    // 0: helmet
+        RagdollBoneDef(229f, 286f, 229f, 106f, 1.65f),  // 1: torso
+        RagdollBoneDef(166f, 118f, 86f, 134f, 1.0f),    // 2: upperArmL
+        RagdollBoneDef(86f, 134f, 18f, 82f, 1.0f),      // 3: forearmL
+        RagdollBoneDef(292f, 118f, 372f, 134f, 1.0f),   // 4: upperArmR
+        RagdollBoneDef(372f, 134f, 440f, 82f, 1.0f),    // 5: forearmR
+        RagdollBoneDef(184f, 304f, 108f, 344f, 1.05f),  // 6: thighL
+        RagdollBoneDef(108f, 344f, 34f, 430f, 1.05f),   // 7: calfL
+        RagdollBoneDef(274f, 304f, 350f, 344f, 1.05f),  // 8: thighR
+        RagdollBoneDef(350f, 344f, 424f, 430f, 1.05f)   // 9: calfR
+    )
+    val parts = sliceRagdollPartsFromSprite(src, bones, excludePlayerLeftLeg = false)
+    return RagdollSpriteParts(
+        helmet = parts[0],
+        torso = parts[1],
+        upperArmL = parts[2],
+        forearmL = parts[3],
+        upperArmR = parts[4],
+        forearmR = parts[5],
+        thighL = parts[6],
+        calfL = parts[7],
+        thighR = parts[8],
+        calfR = parts[9],
+        shWidthRatio = 0.350f,
+        shDropRatio = 0.067f,
+        hipWidthRatio = 0.250f,
+        hipDropRatio = 0.100f,
+        neckLiftRatio = 0.100f
+    )
+}
+
+private fun buildPlayerRagdollParts(src: ImageBitmap): RagdollSpriteParts {
+    val bones = arrayOf(
+        RagdollBoneDef(220f, 136f, 208f, 56f, 1.35f),   // 0: helmet
+        RagdollBoneDef(246f, 304f, 226f, 148f, 1.75f),  // 1: torso
+        RagdollBoneDef(176f, 178f, 94f, 224f, 1.0f),    // 2: upperArmL
+        RagdollBoneDef(94f, 224f, 22f, 200f, 1.0f),     // 3: forearmL
+        RagdollBoneDef(284f, 158f, 372f, 120f, 1.0f),   // 4: upperArmR
+        RagdollBoneDef(372f, 120f, 418f, 26f, 1.0f),    // 5: forearmR
+        RagdollBoneDef(286f, 292f, 354f, 228f, 1.05f),  // 6: thighR
+        RagdollBoneDef(354f, 228f, 438f, 198f, 1.05f)   // 7: calfR
+    )
+    val parts = sliceRagdollPartsFromSprite(src, bones, excludePlayerLeftLeg = true)
+    val thighR = parts[6]
+    val calfR = parts[7]
+    return RagdollSpriteParts(
+        helmet = parts[0],
+        torso = parts[1],
+        upperArmL = parts[2],
+        forearmL = parts[3],
+        upperArmR = parts[4],
+        forearmR = parts[5],
+        thighL = mirrorPartHorizontally(thighR),
+        calfL = mirrorPartHorizontally(calfR),
+        thighR = thighR,
+        calfR = calfR,
+        shWidthRatio = 0.348f,
+        shDropRatio = 0.129f,
+        hipWidthRatio = 0.254f,
+        hipDropRatio = 0.025f,
+        neckLiftRatio = 0.081f
+    )
+}
+
+private fun sliceRagdollPartsFromSprite(
+    src: ImageBitmap,
+    bones: Array<RagdollBoneDef>,
+    excludePlayerLeftLeg: Boolean
+): Array<RagdollPartBitmap> {
+    val rawBmp = src.asAndroidBitmap()
+    val softBmp = if (rawBmp.config == Bitmap.Config.HARDWARE) {
+        rawBmp.copy(Bitmap.Config.ARGB_8888, false)
+    } else {
+        rawBmp
+    }
+    val w = softBmp.width
+    val h = softBmp.height
+    val srcPixels = IntArray(w * h)
+    softBmp.getPixels(srcPixels, 0, w, 0, 0, w, h)
+
+    val boneCount = bones.size
+    val bestBone = IntArray(w * h) { -1 }
+    for (y in 0 until h) {
+        for (x in 0 until w) {
+            val idx = y * w + x
+            val a = (srcPixels[idx] ushr 24) and 0xFF
+            if (a < 8) continue
+            if (excludePlayerLeftLeg) {
+                if (y > 334 && x < 260) continue
+                if (y > 268 && x < 176) continue
+            }
+            var bestIdx = 0
+            var bestDist = Float.MAX_VALUE
+            val fx = x.toFloat()
+            val fy = y.toFloat()
+            for (b in 0 until boneCount) {
+                val bone = bones[b]
+                val d = distPointToSegment(fx, fy, bone.ax, bone.ay, bone.bx, bone.by) / bone.weight
+                if (d < bestDist) {
+                    bestDist = d
+                    bestIdx = b
+                }
+            }
+            bestBone[idx] = bestIdx
+        }
+    }
+
+    // Shared joint overlap radii (neighbor index + joint pivot X, Y) for seamless bending
+    val overlapRadius = 22f
+    return Array(boneCount) { bIdx ->
+        val bone = bones[bIdx]
+        var minX = w
+        var minY = h
+        var maxX = -1
+        var maxY = -1
+        val maskAlpha = IntArray(w * h)
+
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val idx = y * w + x
+                val owner = bestBone[idx]
+                if (owner < 0) continue
+                val srcA = (srcPixels[idx] ushr 24) and 0xFF
+                var outA = 0
+                if (owner == bIdx) {
+                    outA = srcA
+                } else if (areConnectedBones(bIdx, owner, excludePlayerLeftLeg)) {
+                    val fx = x.toFloat()
+                    val fy = y.toFloat()
+                    val jx: Float
+                    val jy: Float
+                    if (isDistalNeighbor(bIdx, owner, excludePlayerLeftLeg)) {
+                        jx = bone.bx
+                        jy = bone.by
+                    } else {
+                        jx = bone.ax
+                        jy = bone.ay
+                    }
+                    val dJoint = hypot(fx - jx, fy - jy)
+                    if (dJoint < overlapRadius) {
+                        val u = (1f - dJoint / overlapRadius).coerceIn(0f, 1f)
+                        val smooth = u * u * (3f - 2f * u)
+                        outA = (srcA * smooth).roundToInt()
+                    }
+                }
+                if (outA >= 6) {
+                    maskAlpha[idx] = outA
+                    if (x < minX) minX = x
+                    if (y < minY) minY = y
+                    if (x > maxX) maxX = x
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+
+        if (maxX < minX || maxY < minY) {
+            minX = 0; minY = 0; maxX = 1; maxY = 1
+        }
+        val cropLeft = (minX - 2).coerceAtLeast(0)
+        val cropTop = (minY - 2).coerceAtLeast(0)
+        val cropRight = (maxX + 2).coerceAtMost(w - 1)
+        val cropBottom = (maxY + 2).coerceAtMost(h - 1)
+        val cw = (cropRight - cropLeft + 1).coerceAtLeast(2)
+        val ch = (cropBottom - cropTop + 1).coerceAtLeast(2)
+        val outPixels = IntArray(cw * ch)
+        for (cy in 0 until ch) {
+            val sy = cropTop + cy
+            for (cx in 0 until cw) {
+                val sx = cropLeft + cx
+                val sIdx = sy * w + sx
+                val a = maskAlpha[sIdx]
+                if (a > 0) {
+                    outPixels[cy * cw + cx] = (a shl 24) or (srcPixels[sIdx] and 0x00FFFFFF)
+                }
+            }
+        }
+        val outBmp = Bitmap.createBitmap(outPixels, cw, ch, Bitmap.Config.ARGB_8888)
+        val len = hypot(bone.bx - bone.ax, bone.by - bone.ay).coerceAtLeast(1f)
+        val restDeg = (atan2((bone.bx - bone.ax).toDouble(), -(bone.by - bone.ay).toDouble()) * (180.0 / PI)).toFloat()
+        RagdollPartBitmap(
+            bitmap = outBmp.asImageBitmap(),
+            pivotX = bone.ax - cropLeft.toFloat(),
+            pivotY = bone.ay - cropTop.toFloat(),
+            lengthPx = len,
+            restAngleDeg = restDeg
+        )
+    }
+}
+
+private fun areConnectedBones(a: Int, b: Int, playerLayout: Boolean): Boolean {
+    if (a == b) return false
+    val lo = min(a, b)
+    val hi = max(a, b)
+    return when {
+        lo == 0 && hi == 1 -> true // helmet - torso
+        lo == 1 && (hi == 2 || hi == 4 || hi == 6 || (!playerLayout && hi == 8)) -> true // torso - upperArms / thighs
+        lo == 2 && hi == 3 -> true // upperArmL - forearmL
+        lo == 4 && hi == 5 -> true // upperArmR - forearmR
+        lo == 6 && hi == 7 -> true // thighL/R - calfL/R
+        !playerLayout && lo == 8 && hi == 9 -> true // thighR - calfR
+        else -> false
+    }
+}
+
+private fun isDistalNeighbor(selfIdx: Int, neighborIdx: Int, playerLayout: Boolean): Boolean {
+    return when (selfIdx) {
+        1 -> neighborIdx == 0 || neighborIdx == 2 || neighborIdx == 4 // torso distal = neck/shoulders; proximal = hips (6,8)
+        2 -> neighborIdx == 3
+        4 -> neighborIdx == 5
+        6 -> neighborIdx == 7
+        8 -> !playerLayout && neighborIdx == 9
+        else -> false
+    }
+}
+
+private fun mirrorPartHorizontally(srcPart: RagdollPartBitmap): RagdollPartBitmap {
+    val bmp = srcPart.bitmap.asAndroidBitmap()
+    val w = bmp.width
+    val h = bmp.height
+    val srcPx = IntArray(w * h)
+    val dstPx = IntArray(w * h)
+    bmp.getPixels(srcPx, 0, w, 0, 0, w, h)
+    for (y in 0 until h) {
+        val rowOff = y * w
+        for (x in 0 until w) {
+            dstPx[rowOff + (w - 1 - x)] = srcPx[rowOff + x]
+        }
+    }
+    val outBmp = Bitmap.createBitmap(dstPx, w, h, Bitmap.Config.ARGB_8888)
+    return RagdollPartBitmap(
+        bitmap = outBmp.asImageBitmap(),
+        pivotX = (w - 1f) - srcPart.pivotX,
+        pivotY = srcPart.pivotY,
+        lengthPx = srcPart.lengthPx,
+        restAngleDeg = -srcPart.restAngleDeg
+    )
+}
+
+private fun distPointToSegment(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
+    val vx = bx - ax
+    val vy = by - ay
+    val wx = px - ax
+    val wy = py - ay
+    val c1 = vx * wx + vy * wy
+    if (c1 <= 0f) return hypot(px - ax, py - ay)
+    val c2 = vx * vx + vy * vy
+    if (c2 <= c1) return hypot(px - bx, py - by)
+    val t = c1 / c2
+    return hypot(px - (ax + t * vx), py - (ay + t * vy))
+}

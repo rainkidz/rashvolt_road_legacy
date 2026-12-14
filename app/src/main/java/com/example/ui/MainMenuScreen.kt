@@ -1,0 +1,525 @@
+package com.example.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.VolumeMute
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.data.GarageRepository
+import com.example.model.TrackTheme
+import com.example.ui.theme.ChakraPetchFontFamily
+import com.example.ui.theme.CyberCyan
+import com.example.ui.theme.DarkAsphalt
+import com.example.ui.theme.DashLedGreen
+import com.example.ui.theme.NeonAmber
+import com.example.ui.theme.NeonOrange
+import com.example.ui.theme.PressStart2PFontFamily
+import com.example.ui.theme.RetroPanel
+import com.example.ui.theme.RetroYellow
+
+@Composable
+fun MainMenuScreen(
+    garageRepo: GarageRepository,
+    onStartSinglePlayer: (TrackTheme) -> Unit,
+    onOpenMultiplayer: () -> Unit,
+    onOpenGarage: () -> Unit,
+    onToggleMute: () -> Unit,
+    isMuted: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val profile by garageRepo.profile.collectAsState()
+    var showHelpDialog by remember { mutableStateOf(false) }
+    var selectedTrack by remember { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
+    val tracks = listOf(
+        TrackTheme.ALPINE_VALLEY,
+        TrackTheme.PACIFIC_COAST,
+        TrackTheme.DESERT_CANYON,
+        TrackTheme.NEON_TOKYO
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(DarkAsphalt)
+    ) {
+        // Full-bleed atmospheric Alpine hero background with moody bottom vignette
+        Image(
+            painter = painterResource(id = R.drawable.img_menu_hero_alpine),
+            contentDescription = "Road Rash Alpine Highway Hero Artwork",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(340.dp)
+                .align(Alignment.TopCenter)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color(0x880B0D14),
+                            0.28f to Color(0x440B0D14),
+                            0.46f to Color(0xEA12111A),
+                            1.0f to DarkAsphalt
+                        )
+                    )
+                )
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Top Bar: Rider, Cash & Audio/Help
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xCC141720))
+                            .border(1.dp, NeonOrange, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = profile.playerName.uppercase(),
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontFamily = PressStart2PFontFamily
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xCC141720))
+                            .border(1.dp, RetroYellow, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "$${profile.cash}",
+                            color = RetroYellow,
+                            fontSize = 12.sp,
+                            fontFamily = PressStart2PFontFamily
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    IconButton(
+                        onClick = onToggleMute,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xBB141720))
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.Default.VolumeMute else Icons.Default.VolumeUp,
+                            contentDescription = "Mute",
+                            tint = Color.White
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { showHelpDialog = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xBB141720))
+                            .testTag("help_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.HelpOutline,
+                            contentDescription = "Help",
+                            tint = CyberCyan
+                        )
+                    }
+                }
+            }
+
+            // Hero Title floating cleanly over the Alpine superbike artwork
+            Spacer(modifier = Modifier.height(68.dp))
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "ROAD RASH",
+                    fontSize = 44.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = ChakraPetchFontFamily,
+                    letterSpacing = 3.sp,
+                    color = Color.White
+                )
+                Text(
+                    text = "HD COMBAT RACER",
+                    fontSize = 11.sp,
+                    fontFamily = PressStart2PFontFamily,
+                    color = DashLedGreen,
+                    letterSpacing = 1.5.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Gaspol, baku hantam di jalan, dan libas polisi!",
+                    fontSize = 13.sp,
+                    fontFamily = ChakraPetchFontFamily,
+                    color = Color(0xFFD5DCE4)
+                )
+            }
+
+            // TRACK SELECTION CARDS WITH SCENIC PHOTOREALISTIC THUMBNAILS
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "PILIH SIRKUIT BALAP:",
+                    color = Color(0xFFA0A7B4),
+                    fontSize = 12.sp,
+                    fontFamily = ChakraPetchFontFamily,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    tracks.forEach { track ->
+                        TrackSelectCard(
+                            track = track,
+                            isSelected = selectedTrack == track,
+                            onSelect = { selectedTrack = track },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = "${selectedTrack.title} — ${selectedTrack.subtitle}",
+                    color = RetroYellow,
+                    fontSize = 12.sp,
+                    fontFamily = ChakraPetchFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // MAIN ACTION BUTTONS
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MenuBigButton(
+                    title = "MULAI BALAPAN (SINGLE PLAYER)",
+                    sub = "${selectedTrack.title} • 8 Pembalap + Polisi",
+                    icon = Icons.Default.PlayArrow,
+                    bgColor = NeonOrange,
+                    textColor = Color.Black,
+                    onClick = { onStartSinglePlayer(selectedTrack) },
+                    testTag = "start_single_player_button"
+                )
+
+                MenuBigButton(
+                    title = "MULTIPLAYER ONLINE",
+                    sub = "Cari Lawan / Bikin Room Kode (Real-time PvP)",
+                    icon = Icons.Default.Public,
+                    bgColor = CyberCyan,
+                    textColor = Color.Black,
+                    onClick = onOpenMultiplayer,
+                    testTag = "open_multiplayer_button"
+                )
+
+                MenuBigButton(
+                    title = "GARASI, SENJATA & UPGRADE",
+                    sub = "Beli Motor Baru, Rantai Besi & Tuning",
+                    icon = Icons.Default.Build,
+                    bgColor = RetroPanel,
+                    textColor = Color.White,
+                    borderColor = NeonAmber,
+                    onClick = onOpenGarage,
+                    testTag = "open_garage_button"
+                )
+            }
+
+            Text(
+                text = "HD Arcade Combat Engine • Portrait & Landscape Ready",
+                color = Color(0xFF6B7280),
+                fontSize = 11.sp,
+                fontFamily = ChakraPetchFontFamily,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        if (showHelpDialog) {
+            HelpModal(onDismiss = { showHelpDialog = false })
+        }
+    }
+}
+
+@Composable
+private fun TrackSelectCard(
+    track: TrackTheme,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val thumbRes = when (track) {
+        TrackTheme.ALPINE_VALLEY -> R.drawable.img_bg_alpine_valley
+        TrackTheme.PACIFIC_COAST -> R.drawable.img_bg_pacific_coast
+        TrackTheme.DESERT_CANYON -> R.drawable.img_bg_desert_canyon
+        TrackTheme.NEON_TOKYO -> R.drawable.img_bg_neon_tokyo
+    }
+
+    Box(
+        modifier = modifier
+            .height(74.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .border(
+                width = if (isSelected) 2.2.dp else 1.dp,
+                color = if (isSelected) DashLedGreen else Color(0xFF3A3F4B),
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable { onSelect() }
+    ) {
+        Image(
+            painter = painterResource(id = thumbRes),
+            contentDescription = track.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0x22000000), Color(0xCC0D1016))
+                    )
+                )
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 4.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = track.shortName.uppercase(),
+                color = if (isSelected) DashLedGreen else Color.White,
+                fontSize = 11.sp,
+                fontFamily = ChakraPetchFontFamily,
+                fontWeight = FontWeight.Black,
+                maxLines = 1
+            )
+            Text(
+                text = "${track.lengthSegments / 10}km",
+                color = RetroYellow,
+                fontSize = 10.sp,
+                fontFamily = ChakraPetchFontFamily,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun MenuBigButton(
+    title: String,
+    sub: String,
+    icon: ImageVector,
+    bgColor: Color,
+    textColor: Color,
+    borderColor: Color? = null,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(bgColor)
+            .then(
+                if (borderColor != null) Modifier.border(1.5.dp, borderColor, RoundedCornerShape(12.dp))
+                else Modifier
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 13.dp)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = textColor,
+                    modifier = Modifier.size(28.dp)
+                )
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column {
+                    Text(
+                        text = title,
+                        color = textColor,
+                        fontSize = 15.sp,
+                        fontFamily = ChakraPetchFontFamily,
+                        fontWeight = FontWeight.Black
+                    )
+                    Text(
+                        text = sub,
+                        color = if (textColor == Color.Black) Color(0xFF212930) else Color(0xFFADB5BD),
+                        fontSize = 11.sp,
+                        fontFamily = ChakraPetchFontFamily
+                    )
+                }
+            }
+
+            Text(
+                text = "▶",
+                color = textColor,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Black
+            )
+        }
+    }
+}
+
+@Composable
+private fun HelpModal(onDismiss: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xDD000000))
+            .clickable { onDismiss() }
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = RetroPanel),
+            border = androidx.compose.foundation.BorderStroke(2.dp, NeonOrange),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().clickable(enabled = false) {}
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "CARA BERMAIN",
+                    color = NeonOrange,
+                    fontSize = 15.sp,
+                    fontFamily = PressStart2PFontFamily
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                HelpItem(title = "Kemudi & Gas", desc = "Tahan GAS untuk melaju, ◀ ▶ untuk belok, BRAKE untuk rem.")
+                HelpItem(title = "Pukulan & Tendangan", desc = "Tekan PUNCH atau KICK saat sejajar dengan rival untuk menghantam ke sisi lawan secara otomatis.")
+                HelpItem(title = "Spion Belakang Live", desc = "Pantau kaca spion kanan-kiri di dashboard bawah untuk melihat rival atau polisi yang menyusul.")
+                HelpItem(title = "Ketahanan Motor (BIKE)", desc = "Hindari tabrakan lalu lintas agar bar BIKE tetap hijau; upgrade Armor di Garasi untuk daya tahan ekstra.")
+                HelpItem(title = "Nitro NOS", desc = "Tahan NOS untuk semburan api knalpot dan kecepatan ekstra.")
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonOrange),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        "MENGERTI & MAIN",
+                        color = Color.Black,
+                        fontFamily = ChakraPetchFontFamily,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HelpItem(title: String, desc: String) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(
+            text = title,
+            color = RetroYellow,
+            fontSize = 13.sp,
+            fontFamily = ChakraPetchFontFamily,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = desc,
+            color = Color.LightGray,
+            fontSize = 11.sp,
+            fontFamily = ChakraPetchFontFamily
+        )
+    }
+}

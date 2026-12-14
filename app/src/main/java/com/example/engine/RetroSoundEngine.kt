@@ -1,0 +1,392 @@
+package com.example.engine
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.os.Build
+import android.os.CombinedVibration
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.math.PI
+import kotlin.math.sin
+
+class RetroSoundEngine(private val context: Context) {
+    private val sampleRate = 22050
+    private var audioTrack: AudioTrack? = null
+    var isMuted = false
+    @Volatile
+    var isPaused = false
+    private val vibrator: Vibrator? by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vibratorManager?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }
+
+    private var soundJob: Job? = null
+    private val soundScope = CoroutineScope(Dispatchers.Default)
+
+    // Dynamic engine params
+    var currentSpeedRatio: Float = 0f
+    var isThrottlePressed: Boolean = false
+    var isNitroOn: Boolean = false
+    var isPoliceNear: Boolean = false
+
+    private val eventQueue = ConcurrentLinkedQueue<SoundEvent>()
+    @Volatile
+    private var pendingHornSamples: Int = 0
+    @Volatile
+    private var pendingScreechSamples: Int = 0
+    @Volatile
+    private var pendingCountdownSamples: Int = 0
+    @Volatile
+    private var pendingCountdownFreq: Double = 540.0
+
+    enum class SoundEvent {
+        PUNCH,
+        KICK,
+        BUMP,
+        CHAIN_CLANG,
+        CRASH,
+        NITRO_IGNITE,
+        CHEER,
+        TAUNT
+    }
+
+    fun start() {
+        if (audioTrack != null) return
+
+        val bufferSize = AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ) * 2
+
+        audioTrack = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(bufferSize)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        try {
+            audioTrack?.play()
+        } catch (e: Exception) {
+            e.printStackTrace()
+            return
+        }
+
+        soundJob = soundScope.launch {
+            val chunkSize = 512
+            val buffer = ShortArray(chunkSize)
+            var phase = 0.0
+            var sirenPhase = 0.0
+            var noiseSeed = 1234567L
+
+            var eventSamplesRemaining = 0
+            var currentPlayingEvent: SoundEvent? = null
+            var eventPhase = 0.0
+            var hornSamplesRemaining = 0
+            var hornTotalSamples = 1
+            var hornPhase = 0.0
+            var screechSamplesRemaining = 0
+            var screechTotalSamples = 1
+            var screechPhase = 0.0
+            var countdownSamplesRemaining = 0
+            var countdownTotalSamples = 1
+            var countdownFreq = 540.0
+            var countdownPhase = 0.0
+
+            while (isActive && audioTrack != null) {
+                if (isMuted || isPaused) {
+                    buffer.fill(0)
+                    audioTrack?.write(buffer, 0, chunkSize)
+                    continue
+                }
+
+                // Check for new queued events
+                if (eventSamplesRemaining <= 0 && !eventQueue.isEmpty()) {
+                    currentPlayingEvent = eventQueue.poll()
+                    eventSamplesRemaining = when (currentPlayingEvent) {
+                        SoundEvent.PUNCH -> (sampleRate * 0.18f).toInt()
+                        SoundEvent.KICK -> (sampleRate * 0.28f).toInt()
+                        SoundEvent.BUMP -> (sampleRate * 0.11f).toInt()
+                        SoundEvent.CHAIN_CLANG -> (sampleRate * 0.35f).toInt()
+                        SoundEvent.CRASH -> (sampleRate * 0.65f).toInt()
+                        SoundEvent.NITRO_IGNITE -> (sampleRate * 0.40f).toInt()
+                        SoundEvent.CHEER -> (sampleRate * 0.50f).toInt()
+                        SoundEvent.TAUNT -> (sampleRate * 0.25f).toInt()
+                        null -> 0
+                    }
+                    eventPhase = 0.0
+                }
+
+                if (pendingHornSamples > 0) {
+                    hornSamplesRemaining = pendingHornSamples
+                    hornTotalSamples = pendingHornSamples.coerceAtLeast(1)
+                    hornPhase = 0.0
+                    pendingHornSamples = 0
+                }
+                if (pendingScreechSamples > 0) {
+                    screechSamplesRemaining = pendingScreechSamples
+                    screechTotalSamples = pendingScreechSamples.coerceAtLeast(1)
+                    screechPhase = 0.0
+                    pendingScreechSamples = 0
+                }
+                if (pendingCountdownSamples > 0) {
+                    countdownSamplesRemaining = pendingCountdownSamples
+                    countdownTotalSamples = pendingCountdownSamples.coerceAtLeast(1)
+                    countdownFreq = pendingCountdownFreq
+                    countdownPhase = 0.0
+                    pendingCountdownSamples = 0
+                }
+
+                // Base engine RPM frequency
+                // Gear shifts simulation
+                val speed = currentSpeedRatio.coerceIn(0f, 1.2f)
+                val gearFactor = (speed * 4f) % 1f
+                val baseFreq = if (isThrottlePressed) {
+                    75.0 + (gearFactor * 130.0) + (if (isNitroOn) 60.0 else 0.0)
+                } else {
+                    55.0 + (gearFactor * 40.0)
+                }
+
+                for (i in 0 until chunkSize) {
+                    var sample = 0.0
+
+                    // 1. Engine sound (buzzing retro sawtooth + square wave)
+                    phase += (baseFreq / sampleRate) * 2.0 * PI
+                    if (phase > 2.0 * PI) phase -= 2.0 * PI
+                    val engineSaw = (phase / PI) - 1.0
+                    val engineSub = sin(phase * 0.5)
+                    val engineAmp = if (isThrottlePressed) 0.22 else 0.10
+                    sample += (engineSaw * 0.7 + engineSub * 0.3) * engineAmp
+
+                    // 2. Police siren if active
+                    if (isPoliceNear) {
+                        sirenPhase += 1.0 / sampleRate
+                        val sirenFreq = if ((sirenPhase % 0.6) < 0.3) 720.0 else 920.0
+                        sample += sin(sirenPhase * sirenFreq * 2.0 * PI) * 0.15
+                    }
+
+                    // 3. Sound events synthesis
+                    if (eventSamplesRemaining > 0 && currentPlayingEvent != null) {
+                        val progress = 1.0 - (eventSamplesRemaining.toDouble() / (sampleRate * 0.4))
+                        val env = (1.0 - progress).coerceIn(0.0, 1.0)
+
+                        when (currentPlayingEvent) {
+                            SoundEvent.PUNCH -> {
+                                eventPhase += 1.0 / sampleRate
+                                val punchFreq = 180.0 * (1.0 - progress * 0.7)
+                                val punchTone = sin(eventPhase * punchFreq * 2.0 * PI)
+                                noiseSeed = (noiseSeed * 1103515245L + 12345L) and 0x7fffffffL
+                                val noise = ((noiseSeed ushr 16) / 32768.0) - 1.0
+                                sample += (punchTone * 0.6 + noise * 0.4) * env * 0.65
+                            }
+                            SoundEvent.KICK -> {
+                                eventPhase += 1.0 / sampleRate
+                                val kickFreq = 110.0 * (1.0 - progress * 0.8)
+                                val kickTone = sin(eventPhase * kickFreq * 2.0 * PI)
+                                noiseSeed = (noiseSeed * 1103515245L + 12345L) and 0x7fffffffL
+                                val noise = ((noiseSeed ushr 16) / 32768.0) - 1.0
+                                sample += (kickTone * 0.75 + noise * 0.25) * env * 0.75
+                            }
+                            SoundEvent.BUMP -> {
+                                eventPhase += 1.0 / sampleRate
+                                val bumpFreq = 86.0 * (1.0 - progress * 0.65)
+                                val bumpTone = sin(eventPhase * bumpFreq * 2.0 * PI)
+                                sample += bumpTone * env * env * 0.34
+                            }
+                            SoundEvent.CHAIN_CLANG -> {
+                                eventPhase += 1.0 / sampleRate
+                                val tone1 = sin(eventPhase * 1250.0 * 2.0 * PI)
+                                val tone2 = sin(eventPhase * 1840.0 * 2.0 * PI)
+                                sample += (tone1 * 0.5 + tone2 * 0.5) * env * 0.5
+                            }
+                            SoundEvent.CRASH -> {
+                                noiseSeed = (noiseSeed * 1103515245L + 12345L) and 0x7fffffffL
+                                val noise = ((noiseSeed ushr 16) / 32768.0) - 1.0
+                                val rumble = sin(eventSamplesRemaining * 0.02)
+                                sample += (noise * 0.7 + rumble * 0.3) * env * 0.8
+                            }
+                            SoundEvent.NITRO_IGNITE -> {
+                                noiseSeed = (noiseSeed * 1103515245L + 12345L) and 0x7fffffffL
+                                val noise = ((noiseSeed ushr 16) / 32768.0) - 1.0
+                                val whoosh = sin(eventSamplesRemaining * 0.05)
+                                sample += (noise * 0.6 + whoosh * 0.4) * env * 0.4
+                            }
+                            else -> {}
+                        }
+                        eventSamplesRemaining--
+                    }
+
+                    // 4. Simultaneous emergency brake tire screech layer
+                    if (screechSamplesRemaining > 0) {
+                        screechPhase += 1.0 / sampleRate
+                        val u = 1.0 - (screechSamplesRemaining.toDouble() / screechTotalSamples)
+                        val attack = (u / 0.08).coerceIn(0.0, 1.0)
+                        val release = ((1.0 - u) / 0.25).coerceIn(0.0, 1.0)
+                        val screechEnv = attack * release
+                        val wobble = sin(screechPhase * 28.0 * 2.0 * PI) * 65.0
+                        val s1 = sin(screechPhase * (1580.0 + wobble) * 2.0 * PI)
+                        val s2 = sin(screechPhase * (2190.0 - wobble * 0.6) * 2.0 * PI)
+                        noiseSeed = (noiseSeed * 1103515245L + 12345L) and 0x7fffffffL
+                        val skidNoise = ((noiseSeed ushr 16) / 32768.0) - 1.0
+                        sample += (s1 * 0.45 + s2 * 0.35 + skidNoise * 0.20) * screechEnv * 0.34
+                        screechSamplesRemaining--
+                    }
+
+                    // 5. Simultaneous loud dual-tone automotive horn layer
+                    if (hornSamplesRemaining > 0) {
+                        hornPhase += 1.0 / sampleRate
+                        val u = 1.0 - (hornSamplesRemaining.toDouble() / hornTotalSamples)
+                        val attack = (u / 0.04).coerceIn(0.0, 1.0)
+                        val release = ((1.0 - u) / 0.14).coerceIn(0.0, 1.0)
+                        val hornEnv = attack * release
+                        val toneA = sin(hornPhase * 392.0 * 2.0 * PI)
+                        val toneB = sin(hornPhase * 494.0 * 2.0 * PI)
+                        val harmonicA = sin(hornPhase * 784.0 * 2.0 * PI) * 0.35
+                        val harmonicB = sin(hornPhase * 988.0 * 2.0 * PI) * 0.30
+                        val rawHorn = (toneA + toneB + harmonicA + harmonicB) * 0.45
+                        val clippedHorn = rawHorn.coerceIn(-0.85, 0.85)
+                        sample += clippedHorn * hornEnv * 0.56
+                        hornSamplesRemaining--
+                    }
+
+                    // 6. Crisp retro 3-2-1-GO countdown semaphore tone
+                    if (countdownSamplesRemaining > 0) {
+                        countdownPhase += 1.0 / sampleRate
+                        val u = 1.0 - (countdownSamplesRemaining.toDouble() / countdownTotalSamples)
+                        val attack = (u / 0.06).coerceIn(0.0, 1.0)
+                        val release = ((1.0 - u) / 0.22).coerceIn(0.0, 1.0)
+                        val env = attack * release
+                        val fund = sin(countdownPhase * countdownFreq * 2.0 * PI)
+                        val over = sin(countdownPhase * countdownFreq * 2.0 * 2.0 * PI) * 0.24
+                        sample += (fund * 0.8 + over) * env * 0.36
+                        countdownSamplesRemaining--
+                    }
+
+                    // Clamp to 16-bit PCM
+                    val clamped = sample.coerceIn(-1.0, 1.0)
+                    buffer[i] = (clamped * 32767.0).toInt().toShort()
+                }
+
+                audioTrack?.write(buffer, 0, chunkSize)
+            }
+        }
+    }
+
+    fun playPunch() {
+        eventQueue.offer(SoundEvent.PUNCH)
+        vibrate(35)
+    }
+
+    fun playKick() {
+        eventQueue.offer(SoundEvent.KICK)
+        vibrate(55)
+    }
+
+    fun playBump() {
+        eventQueue.offer(SoundEvent.BUMP)
+        vibrate(18)
+    }
+
+    fun playChainClang() {
+        eventQueue.offer(SoundEvent.CHAIN_CLANG)
+        vibrate(45)
+    }
+
+    fun playCrash() {
+        eventQueue.offer(SoundEvent.CRASH)
+        vibrate(120)
+    }
+
+    fun playTireScreech() {
+        pendingScreechSamples = (sampleRate * 0.52f).toInt()
+    }
+
+    fun playCarHorn() {
+        pendingHornSamples = (sampleRate * 1.45f).toInt()
+    }
+
+    fun playNitro() {
+        eventQueue.offer(SoundEvent.NITRO_IGNITE)
+        vibrate(25)
+    }
+
+    fun playCountdownBeep(isGo: Boolean) {
+        if (isGo) {
+            pendingCountdownFreq = 1080.0
+            pendingCountdownSamples = (sampleRate * 0.42f).toInt()
+            vibrate(45)
+        } else {
+            pendingCountdownFreq = 540.0
+            pendingCountdownSamples = (sampleRate * 0.16f).toInt()
+            vibrate(18)
+        }
+    }
+
+    fun toggleMute(): Boolean {
+        isMuted = !isMuted
+        return isMuted
+    }
+
+    private fun vibrate(millis: Long) {
+        try {
+            vibrator?.let { v ->
+                if (v.hasVibrator()) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        v.vibrate(VibrationEffect.createOneShot(millis, VibrationEffect.DEFAULT_AMPLITUDE))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        v.vibrate(millis)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            // Ignore vibration errors
+        }
+    }
+
+    fun startEngineSound() {
+        start()
+    }
+
+    fun stopEngineSound() {
+        release()
+    }
+
+    fun release() {
+        soundJob?.cancel()
+        soundJob = null
+        try {
+            audioTrack?.stop()
+            audioTrack?.release()
+        } catch (e: Exception) {
+            // Ignore
+        }
+        audioTrack = null
+    }
+}

@@ -1,0 +1,87 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Motorcycle and aggressive rider emblem -->
+    <!-- Rear Wheel -->
+    <path
+        android:pathData="M32,74 m-12,0 a12,12 0 1,0 24,0 a12,12 0 1,0 -24,0"
+        android:strokeWidth="5"
+        android:strokeColor="#FF5722"
+        android:fillColor="#1F1B24" />
+    <path
+        android:pathData="M32,74 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0"
+        android:fillColor="#FFCC80" />
+
+    <!-- Front Wheel -->
+    <path
+        android:pathData="M76,74 m-12,0 a12,12 0 1,0 24,0 a12,12 0 1,0 -24,0"
+        android:strokeWidth="5"
+        android:strokeColor="#FF9800"
+        android:fillColor="#1F1B24" />
+    <path
+        android:pathData="M76,74 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0"
+        android:fillColor="#FFE082" />
+
+    <!-- Bike Frame & Engine Chassis -->
+    <path
+        android:pathData="M32,74 L46,56 L64,56 L76,74 L52,74 Z"
+        android:fillColor="#37474F" />
+
+    <!-- Exhaust Pipe & Turbo Flame -->
+    <path
+        android:pathData="M24,78 L12,80 L8,76 L14,74 Z"
+        android:fillColor="#FF3D00" />
+    <path
+        android:pathData="M12,78 L4,79 L7,77 Z"
+        android:fillColor="#FFEA00" />
+
+    <!-- Gas Tank & Fairing -->
+    <path
+        android:pathData="M44,56 L54,48 L68,50 L64,58 Z"
+        android:fillColor="#E53935" />
+
+    <!-- Handlebars & Front Fork -->
+    <path
+        android:pathData="M68,50 L76,74"
+        android:strokeWidth="3.5"
+        android:strokeColor="#B0BEC5" />
+    <path
+        android:pathData="M64,47 L72,45"
+        android:strokeWidth="3"
+        android:strokeColor="#FFFFFF" />
+
+    <!-- Biker Torso (leaning forward aggressively) -->
+    <path
+        android:pathData="M40,54 L52,40 L60,42 L50,56 Z"
+        android:fillColor="#212121" />
+
+    <!-- Biker Racing Helmet with Tinted Visor -->
+    <path
+        android:pathData="M56,36 m-8,0 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0"
+        android:fillColor="#D32F2F" />
+    <path
+        android:pathData="M58,34 L64,36 L62,39 L56,38 Z"
+        android:fillColor="#00E5FF" />
+
+    <!-- Biker Punching Arm & Weapon / Chain accent -->
+    <path
+        android:pathData="M52,42 L66,38 L74,32"
+        android:strokeWidth="3.5"
+        android:strokeColor="#FFA726" />
+    <path
+        android:pathData="M74,32 L78,34 L76,38 L72,36 Z"
+        android:fillColor="#ECEFF1" />
+
+    <!-- Road Rash Badge Underline -->
+    <path
+        android:pathData="M20,90 L88,90"
+        android:strokeWidth="3"
+        android:strokeColor="#FFC107" />
+    <path
+        android:pathData="M30,94 L78,94"
+        android:strokeWidth="2"
+        android:strokeColor="#FF5722" />
+</vector>

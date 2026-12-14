@@ -1,0 +1,6 @@
+{
+  "name": "Road Rash",
+  "description": "Game balap motor retro 3D gaya Road Rash dengan pertarungan jalanan seru, polisi, upgrade motor, dan multiplayer online real-time.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
