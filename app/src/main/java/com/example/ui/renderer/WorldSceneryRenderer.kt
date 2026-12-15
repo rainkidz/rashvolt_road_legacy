@@ -1200,7 +1200,7 @@ fun DrawScope.drawDetailedTrafficCar(
             }
         }
 
-        // Resolve Batch 1 car turning sprite sheets automatically for SEDAN, SPORTS_CAR, SUV, and TRUCK
+        // Resolve Batch 1 + Batch 2 car turning sprite sheets automatically for all 8 CarTypes
         val activeTurnSheet: SpriteSheetStrip?
         val effectiveSymmetric: Boolean
         val fillRatio: Float
@@ -1208,10 +1208,10 @@ fun DrawScope.drawDetailedTrafficCar(
             activeTurnSheet = carTurnSheet
             effectiveSymmetric = isSymmetricTurnSheet
             fillRatio = when (car.type) {
-                CarType.SEDAN, CarType.SPORTS_CAR -> 248f / 288f
-                CarType.SUV -> 256f / 288f
+                CarType.SEDAN, CarType.SPORTS_CAR, CarType.TAXI, CarType.POLICE_CRUISER -> 248f / 288f
+                CarType.SUV, CarType.PICKUP -> 256f / 288f
+                CarType.MINIBUS -> 288f / 320f
                 CarType.TRUCK -> 324f / 360f
-                else -> 1f
             }
         } else {
             when (car.type) {
@@ -1230,15 +1230,30 @@ fun DrawScope.drawDetailedTrafficCar(
                     effectiveSymmetric = true
                     fillRatio = 256f / 288f
                 }
+                CarType.PICKUP -> {
+                    activeTurnSheet = if (car.isOncoming) sprites.carPickupFrontSheet else sprites.carPickupRearSheet
+                    effectiveSymmetric = true
+                    fillRatio = 256f / 288f
+                }
+                CarType.MINIBUS -> {
+                    activeTurnSheet = if (car.isOncoming) sprites.carMinibusFrontSheet else sprites.carMinibusRearSheet
+                    effectiveSymmetric = true
+                    fillRatio = 288f / 320f
+                }
+                CarType.TAXI -> {
+                    activeTurnSheet = if (car.isOncoming) sprites.carTaxiFrontSheet else sprites.carTaxiRearSheet
+                    effectiveSymmetric = false
+                    fillRatio = 248f / 288f
+                }
                 CarType.TRUCK -> {
                     activeTurnSheet = if (car.isOncoming) sprites.carTruckFrontSheet else sprites.carTruckRearSheet
                     effectiveSymmetric = false
                     fillRatio = 324f / 360f
                 }
-                else -> {
-                    activeTurnSheet = null
-                    effectiveSymmetric = true
-                    fillRatio = 1f
+                CarType.POLICE_CRUISER -> {
+                    activeTurnSheet = if (car.isOncoming) sprites.carPoliceFrontSheet else sprites.carPoliceRearSheet
+                    effectiveSymmetric = false
+                    fillRatio = 248f / 288f
                 }
             }
         }
@@ -1336,12 +1351,31 @@ fun DrawScope.drawDetailedTrafficCar(
                         1 -> { centerNorm = -0.065f * dirSign; spanNorm = 0.540f; shadowSpanNorm = 0.68f }
                         else -> { centerNorm = -0.265f * dirSign; spanNorm = 0.450f; shadowSpanNorm = 0.92f }
                     }
+                    CarType.PICKUP -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.517f; shadowSpanNorm = 0.56f }
+                        1 -> { centerNorm = -0.155f * dirSign; spanNorm = 0.430f; shadowSpanNorm = 0.78f }
+                        else -> { centerNorm = -0.245f * dirSign; spanNorm = 0.410f; shadowSpanNorm = 0.94f }
+                    }
+                    CarType.MINIBUS -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.491f; shadowSpanNorm = 0.53f }
+                        1 -> { centerNorm = -0.045f * dirSign; spanNorm = 0.445f; shadowSpanNorm = 0.56f }
+                        else -> { centerNorm = -0.290f * dirSign; spanNorm = 0.360f; shadowSpanNorm = 0.94f }
+                    }
+                    CarType.TAXI -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.535f; shadowSpanNorm = 0.58f }
+                        1 -> { centerNorm = 0f; spanNorm = 0.555f; shadowSpanNorm = 0.60f }
+                        else -> { centerNorm = -0.250f * dirSign; spanNorm = 0.450f; shadowSpanNorm = 0.94f }
+                    }
                     CarType.TRUCK -> when (angleTier) {
                         0 -> { centerNorm = 0f; spanNorm = 0.450f; shadowSpanNorm = 0.48f }
                         1 -> { centerNorm = -0.150f * dirSign; spanNorm = 0.410f; shadowSpanNorm = 0.64f }
                         else -> { centerNorm = -0.235f * dirSign; spanNorm = 0.370f; shadowSpanNorm = 0.78f }
                     }
-                    else -> { centerNorm = 0f; spanNorm = 1f; shadowSpanNorm = 1f }
+                    CarType.POLICE_CRUISER -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.540f; shadowSpanNorm = 0.58f }
+                        1 -> { centerNorm = -0.155f * dirSign; spanNorm = 0.490f; shadowSpanNorm = 0.80f }
+                        else -> { centerNorm = -0.250f * dirSign; spanNorm = 0.455f; shadowSpanNorm = 0.94f }
+                    }
                 }
             } else {
                 when (car.type) {
@@ -1360,12 +1394,31 @@ fun DrawScope.drawDetailedTrafficCar(
                         1 -> { centerNorm = -0.070f * dirSign; spanNorm = 0.495f; shadowSpanNorm = 0.65f }
                         else -> { centerNorm = -0.292f * dirSign; spanNorm = 0.400f; shadowSpanNorm = 0.92f }
                     }
+                    CarType.PICKUP -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.430f; shadowSpanNorm = 0.47f }
+                        1 -> { centerNorm = -0.165f * dirSign; spanNorm = 0.430f; shadowSpanNorm = 0.80f }
+                        else -> { centerNorm = -0.265f * dirSign; spanNorm = 0.390f; shadowSpanNorm = 0.94f }
+                    }
+                    CarType.MINIBUS -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.424f; shadowSpanNorm = 0.46f }
+                        1 -> { centerNorm = -0.065f * dirSign; spanNorm = 0.420f; shadowSpanNorm = 0.56f }
+                        else -> { centerNorm = -0.282f * dirSign; spanNorm = 0.380f; shadowSpanNorm = 0.93f }
+                    }
+                    CarType.TAXI -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.555f; shadowSpanNorm = 0.60f }
+                        1 -> { centerNorm = 0f; spanNorm = 0.560f; shadowSpanNorm = 0.60f }
+                        else -> { centerNorm = -0.245f * dirSign; spanNorm = 0.455f; shadowSpanNorm = 0.94f }
+                    }
                     CarType.TRUCK -> when (angleTier) {
                         0 -> { centerNorm = 0f; spanNorm = 0.414f; shadowSpanNorm = 0.45f }
                         1 -> { centerNorm = -0.149f * dirSign; spanNorm = 0.390f; shadowSpanNorm = 0.74f }
                         else -> { centerNorm = -0.283f * dirSign; spanNorm = 0.340f; shadowSpanNorm = 0.92f }
                     }
-                    else -> { centerNorm = 0f; spanNorm = 1f; shadowSpanNorm = 1f }
+                    CarType.POLICE_CRUISER -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.532f; shadowSpanNorm = 0.57f }
+                        1 -> { centerNorm = -0.068f * dirSign; spanNorm = 0.540f; shadowSpanNorm = 0.68f }
+                        else -> { centerNorm = -0.260f * dirSign; spanNorm = 0.420f; shadowSpanNorm = 0.94f }
+                    }
                 }
             }
             nearFaceCenterX = centerNorm * targetW
@@ -1606,7 +1659,7 @@ fun DrawScope.drawDetailedTrafficCar(
                         fogAlpha = fogAlpha * treadAlphaMul
                     )
                 }
-                if (useSheet && (angleTier == 2 || (angleTier == 1 && (car.type == CarType.TRUCK || car.type == CarType.SUV)))) {
+                if (useSheet && (angleTier == 2 || (angleTier == 1 && (car.type == CarType.TRUCK || car.type == CarType.SUV || car.type == CarType.PICKUP || (car.type == CarType.POLICE_CRUISER && car.isOncoming))))) {
                     drawSheetSideWheelsSpinOverlay(
                         car = car,
                         angleTier = angleTier,
@@ -1654,11 +1707,23 @@ fun DrawScope.drawDetailedTrafficCar(
                     CarType.SEDAN -> { headXRatio = 0.33f; headYRatio = 0.35f; headRadius = 34f * s }
                     CarType.SPORTS_CAR -> { headXRatio = 0.35f; headYRatio = 0.39f; headRadius = 34f * s }
                     CarType.SUV -> { headXRatio = 0.29f; headYRatio = 0.45f; headRadius = 34f * s }
-                    CarType.PICKUP -> { headXRatio = 0.37f; headYRatio = 0.43f; headRadius = 36f * s }
+                    CarType.PICKUP -> {
+                        headXRatio = 0.37f
+                        headYRatio = if (useSheet && angleTier > 0) 0.47f else 0.43f
+                        headRadius = 36f * s
+                    }
                     CarType.MINIBUS -> { headXRatio = 0.32f; headYRatio = 0.36f; headRadius = 32f * s }
-                    CarType.TAXI -> { headXRatio = 0.31f; headYRatio = 0.32f; headRadius = 34f * s }
+                    CarType.TAXI -> {
+                        headXRatio = 0.31f
+                        headYRatio = if (useSheet && angleTier == 2) 0.35f else 0.32f
+                        headRadius = 34f * s
+                    }
                     CarType.TRUCK -> { headXRatio = 0.39f; headYRatio = 0.30f; headRadius = 32f * s }
-                    CarType.POLICE_CRUISER -> { headXRatio = 0.35f; headYRatio = 0.35f; headRadius = 34f * s }
+                    CarType.POLICE_CRUISER -> {
+                        headXRatio = 0.35f
+                        headYRatio = if (useSheet && angleTier > 0) 0.38f else 0.35f
+                        headRadius = 34f * s
+                    }
                 }
                 val headY = groundYLocal - bodyH * headYRatio
                 val leftLampX = nearFaceCenterX - nearFaceW * headXRatio
@@ -1732,15 +1797,27 @@ fun DrawScope.drawDetailedTrafficCar(
                         tailYRatio = if (useSheet) 0.58f else 0.56f
                         tailRadius = 21f * s
                     }
-                    CarType.PICKUP -> { tailXRatio = 0.41f; tailYRatio = 0.44f; tailRadius = 20f * s }
+                    CarType.PICKUP -> {
+                        tailXRatio = 0.41f
+                        tailYRatio = if (useSheet && angleTier > 0) 0.52f else 0.44f
+                        tailRadius = 20f * s
+                    }
                     CarType.MINIBUS -> { tailXRatio = 0.37f; tailYRatio = 0.38f; tailRadius = 20f * s }
-                    CarType.TAXI -> { tailXRatio = 0.36f; tailYRatio = 0.35f; tailRadius = 21f * s }
+                    CarType.TAXI -> {
+                        tailXRatio = 0.36f
+                        tailYRatio = if (useSheet && angleTier == 2) 0.37f else 0.35f
+                        tailRadius = 21f * s
+                    }
                     CarType.TRUCK -> {
                         tailXRatio = 0.31f
                         tailYRatio = if (useSheet) 0.20f else 0.17f
                         tailRadius = 20f * s
                     }
-                    CarType.POLICE_CRUISER -> { tailXRatio = 0.35f; tailYRatio = 0.36f; tailRadius = 20f * s }
+                    CarType.POLICE_CRUISER -> {
+                        tailXRatio = 0.35f
+                        tailYRatio = if (useSheet && angleTier > 0) 0.42f else 0.36f
+                        tailRadius = 20f * s
+                    }
                 }
                 val baseTailY = groundYLocal - bodyH * tailYRatio
                 val tiltLift = if (useSheet && angleTier == 2 && (car.type == CarType.SEDAN || car.type == CarType.SPORTS_CAR)) {
@@ -1797,11 +1874,11 @@ fun DrawScope.drawDetailedTrafficCar(
                         CarType.SEDAN -> if (useSheet && angleTier > 0) 0.39f else 0.32f
                         CarType.SPORTS_CAR -> if (useSheet && angleTier > 0) 0.43f else 0.37f
                         CarType.SUV -> if (useSheet) 0.56f else 0.54f
-                        CarType.PICKUP -> 0.42f
+                        CarType.PICKUP -> if (useSheet && angleTier > 0) 0.49f else 0.42f
                         CarType.MINIBUS -> 0.36f
-                        CarType.TAXI -> 0.33f
+                        CarType.TAXI -> if (useSheet && angleTier == 2) 0.35f else 0.33f
                         CarType.TRUCK -> 0.33f
-                        CarType.POLICE_CRUISER -> 0.33f
+                        CarType.POLICE_CRUISER -> if (useSheet && angleTier > 0) 0.39f else 0.33f
                     }
                     val hazY = groundYLocal - bodyH * hazYRatio
                     val hazXOff = nearFaceW * 0.45f
@@ -1914,17 +1991,22 @@ fun DrawScope.drawDetailedTrafficCar(
                     )
                 }
             } else if (!isFarDistant && car.type == CarType.TAXI) {
+                val roofX = if (useSheet && angleTier == 2) {
+                    (if (car.isOncoming) 0.05f else 0.03f) * sideSign * targetW
+                } else {
+                    nearFaceCenterX
+                }
                 val roofY = groundYLocal - bodyH * 0.91f
                 val roofAlpha = (if (isNight) 0.65f else 0.32f) * fogAlpha
                 val glowR = 20f * s
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(Color(0xFFFFEE58).copy(alpha = roofAlpha), Color.Transparent),
-                        center = Offset(nearFaceCenterX, roofY),
+                        center = Offset(roofX, roofY),
                         radius = glowR
                     ),
                     radius = glowR,
-                    center = Offset(nearFaceCenterX, roofY)
+                    center = Offset(roofX, roofY)
                 )
             } else if (car.type == CarType.POLICE_CRUISER) {
                 val blink = (System.currentTimeMillis() / 160) % 2 == 0L
@@ -1932,8 +2014,23 @@ fun DrawScope.drawDetailedTrafficCar(
                 val rightCol = if (blink) Color(0xFF2979FF) else Color(0xFFFF1744)
                 val barY = groundYLocal - bodyH * 0.94f
                 val barAlpha = (if (isNight) 0.62f else 0.38f) * fogAlpha
-                val leftBarX = nearFaceCenterX - nearFaceW * 0.14f
-                val rightBarX = nearFaceCenterX + nearFaceW * 0.14f
+                val barCenterX: Float
+                val barHalfSpan: Float
+                if (useSheet && angleTier > 0) {
+                    val cNorm = if (car.isOncoming) {
+                        if (angleTier == 1) 0.06f else 0.09f
+                    } else {
+                        if (angleTier == 1) 0.03f else 0.05f
+                    }
+                    val sNorm = if (car.isOncoming) 0.075f else if (angleTier == 1) 0.080f else 0.070f
+                    barCenterX = cNorm * sideSign * targetW
+                    barHalfSpan = sNorm * targetW
+                } else {
+                    barCenterX = nearFaceCenterX
+                    barHalfSpan = nearFaceW * 0.14f
+                }
+                val leftBarX = barCenterX - barHalfSpan
+                val rightBarX = barCenterX + barHalfSpan
                 if (isFarDistant) {
                     drawCircle(leftCol.copy(alpha = barAlpha * 0.75f), 14f * s, Offset(leftBarX, barY))
                     drawCircle(rightCol.copy(alpha = barAlpha * 0.75f), 14f * s, Offset(rightBarX, barY))
@@ -2330,13 +2427,66 @@ private fun DrawScope.drawSheetSideWheelsSpinOverlay(
                 }
             }
         }
-        else -> return
+        CarType.PICKUP -> {
+            if (angleTier == 1) {
+                if (car.isOncoming) {
+                    nearCxNorm = 0.080f; nearCyNorm = 0.175f; nearRxNorm = 0.052f; nearRyNorm = 0.140f
+                    farCxNorm = 0.312f; farCyNorm = 0.275f; farRxNorm = 0.032f; farRyNorm = 0.105f
+                } else {
+                    nearCxNorm = 0.135f; nearCyNorm = 0.175f; nearRxNorm = 0.045f; nearRyNorm = 0.120f
+                    farCxNorm = 0.335f; farCyNorm = 0.275f; farRxNorm = 0.028f; farRyNorm = 0.095f
+                }
+            } else {
+                if (car.isOncoming) {
+                    nearCxNorm = -0.008f; nearCyNorm = 0.180f; nearRxNorm = 0.058f; nearRyNorm = 0.145f
+                    farCxNorm = 0.365f; farCyNorm = 0.295f; farRxNorm = 0.042f; farRyNorm = 0.115f
+                } else {
+                    nearCxNorm = 0.032f; nearCyNorm = 0.175f; nearRxNorm = 0.055f; nearRyNorm = 0.140f
+                    farCxNorm = 0.398f; farCyNorm = 0.290f; farRxNorm = 0.038f; farRyNorm = 0.110f
+                }
+            }
+        }
+        CarType.MINIBUS -> {
+            if (angleTier < 2) return
+            if (car.isOncoming) {
+                nearCxNorm = -0.082f; nearCyNorm = 0.145f; nearRxNorm = 0.048f; nearRyNorm = 0.110f
+                farCxNorm = 0.335f; farCyNorm = 0.195f; farRxNorm = 0.034f; farRyNorm = 0.095f
+            } else {
+                nearCxNorm = 0.025f; nearCyNorm = 0.145f; nearRxNorm = 0.044f; nearRyNorm = 0.105f
+                farCxNorm = 0.392f; farCyNorm = 0.205f; farRxNorm = 0.032f; farRyNorm = 0.088f
+            }
+        }
+        CarType.TAXI -> {
+            if (angleTier < 2) return
+            if (car.isOncoming) {
+                nearCxNorm = 0.036f; nearCyNorm = 0.165f; nearRxNorm = 0.048f; nearRyNorm = 0.125f
+                farCxNorm = 0.346f; farCyNorm = 0.295f; farRxNorm = 0.030f; farRyNorm = 0.100f
+            } else {
+                nearCxNorm = 0.112f; nearCyNorm = 0.165f; nearRxNorm = 0.044f; nearRyNorm = 0.125f
+                farCxNorm = 0.382f; farCyNorm = 0.265f; farRxNorm = 0.030f; farRyNorm = 0.100f
+            }
+        }
+        CarType.POLICE_CRUISER -> {
+            if (angleTier == 1) {
+                if (!car.isOncoming) return
+                nearCxNorm = 0.135f; nearCyNorm = 0.170f; nearRxNorm = 0.032f; nearRyNorm = 0.115f
+                farCxNorm = 0.320f; farCyNorm = 0.265f; farRxNorm = 0.022f; farRyNorm = 0.095f
+            } else {
+                if (car.isOncoming) {
+                    nearCxNorm = 0.056f; nearCyNorm = 0.175f; nearRxNorm = 0.048f; nearRyNorm = 0.125f
+                    farCxNorm = 0.366f; farCyNorm = 0.290f; farRxNorm = 0.032f; farRyNorm = 0.105f
+                } else {
+                    nearCxNorm = 0.072f; nearCyNorm = 0.165f; nearRxNorm = 0.048f; nearRyNorm = 0.125f
+                    farCxNorm = 0.390f; farCyNorm = 0.285f; farRxNorm = 0.032f; farRyNorm = 0.105f
+                }
+            }
+        }
     }
 
     val fogT = (fogFactor * 0.50f).coerceIn(0f, 0.58f)
     val rotDir = dirSign * (if (car.isOncoming) -1f else 1f)
     val spinPhase = car.wheelPhase * 1.45f * rotDir
-    val spokes = if (car.type == CarType.TRUCK) 4 else 5
+    val spokes = if (car.type == CarType.TRUCK || car.type == CarType.MINIBUS || car.type == CarType.TAXI) 4 else 5
 
     drawSheetWheelRimSpin(
         cx = nearCxNorm * dirSign * targetW,

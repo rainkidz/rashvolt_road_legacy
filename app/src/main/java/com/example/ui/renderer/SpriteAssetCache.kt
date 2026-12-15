@@ -112,7 +112,15 @@ data class WorldSpriteBundle(
     val carSuvRearSheet: SpriteSheetStrip,
     val carSuvFrontSheet: SpriteSheetStrip,
     val carTruckRearSheet: SpriteSheetStrip,
-    val carTruckFrontSheet: SpriteSheetStrip
+    val carTruckFrontSheet: SpriteSheetStrip,
+    val carPickupRearSheet: SpriteSheetStrip,
+    val carPickupFrontSheet: SpriteSheetStrip,
+    val carMinibusRearSheet: SpriteSheetStrip,
+    val carMinibusFrontSheet: SpriteSheetStrip,
+    val carTaxiRearSheet: SpriteSheetStrip,
+    val carTaxiFrontSheet: SpriteSheetStrip,
+    val carPoliceRearSheet: SpriteSheetStrip,
+    val carPoliceFrontSheet: SpriteSheetStrip
 )
 
 @Composable
@@ -179,6 +187,14 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
     val carSuvFrontSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_suv_front)
     val carTruckRearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_truck_rear)
     val carTruckFrontSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_truck_front)
+    val carPickupRearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_pickup_rear)
+    val carPickupFrontSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_pickup_front)
+    val carMinibusRearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_minibus_rear)
+    val carMinibusFrontSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_minibus_front)
+    val carTaxiRearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_taxi_rear)
+    val carTaxiFrontSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_taxi_front)
+    val carPoliceRearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_police_rear)
+    val carPoliceFrontSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_police_front)
 
     return remember(
         playerBike,
@@ -242,7 +258,15 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
         carSuvRearSheetBmp,
         carSuvFrontSheetBmp,
         carTruckRearSheetBmp,
-        carTruckFrontSheetBmp
+        carTruckFrontSheetBmp,
+        carPickupRearSheetBmp,
+        carPickupFrontSheetBmp,
+        carMinibusRearSheetBmp,
+        carMinibusFrontSheetBmp,
+        carTaxiRearSheetBmp,
+        carTaxiFrontSheetBmp,
+        carPoliceRearSheetBmp,
+        carPoliceFrontSheetBmp
     ) {
         val playerRagdollParts = buildPlayerRagdollParts(playerWipeoutRider)
         val rivalRagdollParts = buildRivalRagdollParts(rivalWipeoutRider)
@@ -342,6 +366,54 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             frameWidth = carTruckFrontSheetBmp.width / 5,
             frameHeight = carTruckFrontSheetBmp.height
         )
+        val carPickupRearSheet = SpriteSheetStrip(
+            bitmap = carPickupRearSheetBmp,
+            frameCount = 3,
+            frameWidth = carPickupRearSheetBmp.width / 3,
+            frameHeight = carPickupRearSheetBmp.height
+        )
+        val carPickupFrontSheet = SpriteSheetStrip(
+            bitmap = carPickupFrontSheetBmp,
+            frameCount = 3,
+            frameWidth = carPickupFrontSheetBmp.width / 3,
+            frameHeight = carPickupFrontSheetBmp.height
+        )
+        val carMinibusRearSheet = SpriteSheetStrip(
+            bitmap = carMinibusRearSheetBmp,
+            frameCount = 3,
+            frameWidth = carMinibusRearSheetBmp.width / 3,
+            frameHeight = carMinibusRearSheetBmp.height
+        )
+        val carMinibusFrontSheet = SpriteSheetStrip(
+            bitmap = carMinibusFrontSheetBmp,
+            frameCount = 3,
+            frameWidth = carMinibusFrontSheetBmp.width / 3,
+            frameHeight = carMinibusFrontSheetBmp.height
+        )
+        val carTaxiRearSheet = SpriteSheetStrip(
+            bitmap = carTaxiRearSheetBmp,
+            frameCount = 5,
+            frameWidth = carTaxiRearSheetBmp.width / 5,
+            frameHeight = carTaxiRearSheetBmp.height
+        )
+        val carTaxiFrontSheet = SpriteSheetStrip(
+            bitmap = carTaxiFrontSheetBmp,
+            frameCount = 5,
+            frameWidth = carTaxiFrontSheetBmp.width / 5,
+            frameHeight = carTaxiFrontSheetBmp.height
+        )
+        val carPoliceRearSheet = SpriteSheetStrip(
+            bitmap = carPoliceRearSheetBmp,
+            frameCount = 5,
+            frameWidth = carPoliceRearSheetBmp.width / 5,
+            frameHeight = carPoliceRearSheetBmp.height
+        )
+        val carPoliceFrontSheet = SpriteSheetStrip(
+            bitmap = carPoliceFrontSheetBmp,
+            frameCount = 5,
+            frameWidth = carPoliceFrontSheetBmp.width / 5,
+            frameHeight = carPoliceFrontSheetBmp.height
+        )
         WorldSpriteBundle(
             playerBike = playerBike,
             playerStand = playerStand,
@@ -406,7 +478,15 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             carSuvRearSheet = carSuvRearSheet,
             carSuvFrontSheet = carSuvFrontSheet,
             carTruckRearSheet = carTruckRearSheet,
-            carTruckFrontSheet = carTruckFrontSheet
+            carTruckFrontSheet = carTruckFrontSheet,
+            carPickupRearSheet = carPickupRearSheet,
+            carPickupFrontSheet = carPickupFrontSheet,
+            carMinibusRearSheet = carMinibusRearSheet,
+            carMinibusFrontSheet = carMinibusFrontSheet,
+            carTaxiRearSheet = carTaxiRearSheet,
+            carTaxiFrontSheet = carTaxiFrontSheet,
+            carPoliceRearSheet = carPoliceRearSheet,
+            carPoliceFrontSheet = carPoliceFrontSheet
         )
     }
 }
