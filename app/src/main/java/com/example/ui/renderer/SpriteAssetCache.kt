@@ -41,6 +41,13 @@ data class RagdollSpriteParts(
     val neckLiftRatio: Float
 )
 
+data class SpriteSheetStrip(
+    val bitmap: ImageBitmap,
+    val frameCount: Int,
+    val frameWidth: Int,
+    val frameHeight: Int
+)
+
 data class WorldSpriteBundle(
     val playerBike: ImageBitmap,
     val playerStand: ImageBitmap,
@@ -89,7 +96,15 @@ data class WorldSpriteBundle(
     val startMarshalMid: ImageBitmap,
     val startMarshalGo: ImageBitmap,
     val playerRagdollParts: RagdollSpriteParts,
-    val rivalRagdollParts: RagdollSpriteParts
+    val rivalRagdollParts: RagdollSpriteParts,
+    val playerLeanSheet: SpriteSheetStrip,
+    val playerPunchSheet: SpriteSheetStrip,
+    val playerKickSheet: SpriteSheetStrip,
+    val rivalLeanSheet: SpriteSheetStrip,
+    val rivalPunchSheet: SpriteSheetStrip,
+    val rivalKickSheet: SpriteSheetStrip,
+    val playerWipeoutSheet: SpriteSheetStrip,
+    val rivalWipeoutSheet: SpriteSheetStrip
 )
 
 @Composable
@@ -140,6 +155,14 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
     val startMarshalPrep = ImageBitmap.imageResource(id = R.drawable.img_sprite_start_marshal_prep)
     val startMarshalMid = ImageBitmap.imageResource(id = R.drawable.img_sprite_start_marshal_mid)
     val startMarshalGo = ImageBitmap.imageResource(id = R.drawable.img_sprite_start_marshal_go)
+    val playerLeanSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_player_lean)
+    val playerPunchSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_player_punch)
+    val playerKickSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_player_kick)
+    val rivalLeanSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rival_lean)
+    val rivalPunchSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rival_punch)
+    val rivalKickSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rival_kick)
+    val playerWipeoutSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_player_wipeout)
+    val rivalWipeoutSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rival_wipeout)
 
     return remember(
         playerBike,
@@ -187,10 +210,66 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
         startMarshalReady,
         startMarshalPrep,
         startMarshalMid,
-        startMarshalGo
+        startMarshalGo,
+        playerLeanSheetBmp,
+        playerPunchSheetBmp,
+        playerKickSheetBmp,
+        rivalLeanSheetBmp,
+        rivalPunchSheetBmp,
+        rivalKickSheetBmp,
+        playerWipeoutSheetBmp,
+        rivalWipeoutSheetBmp
     ) {
         val playerRagdollParts = buildPlayerRagdollParts(playerWipeoutRider)
         val rivalRagdollParts = buildRivalRagdollParts(rivalWipeoutRider)
+        val playerLeanSheet = SpriteSheetStrip(
+            bitmap = playerLeanSheetBmp,
+            frameCount = 9,
+            frameWidth = playerLeanSheetBmp.width / 9,
+            frameHeight = playerLeanSheetBmp.height
+        )
+        val playerPunchSheet = SpriteSheetStrip(
+            bitmap = playerPunchSheetBmp,
+            frameCount = 5,
+            frameWidth = playerPunchSheetBmp.width / 5,
+            frameHeight = playerPunchSheetBmp.height
+        )
+        val playerKickSheet = SpriteSheetStrip(
+            bitmap = playerKickSheetBmp,
+            frameCount = 5,
+            frameWidth = playerKickSheetBmp.width / 5,
+            frameHeight = playerKickSheetBmp.height
+        )
+        val rivalLeanSheet = SpriteSheetStrip(
+            bitmap = rivalLeanSheetBmp,
+            frameCount = 9,
+            frameWidth = rivalLeanSheetBmp.width / 9,
+            frameHeight = rivalLeanSheetBmp.height
+        )
+        val rivalPunchSheet = SpriteSheetStrip(
+            bitmap = rivalPunchSheetBmp,
+            frameCount = 5,
+            frameWidth = rivalPunchSheetBmp.width / 5,
+            frameHeight = rivalPunchSheetBmp.height
+        )
+        val rivalKickSheet = SpriteSheetStrip(
+            bitmap = rivalKickSheetBmp,
+            frameCount = 5,
+            frameWidth = rivalKickSheetBmp.width / 5,
+            frameHeight = rivalKickSheetBmp.height
+        )
+        val playerWipeoutSheet = SpriteSheetStrip(
+            bitmap = playerWipeoutSheetBmp,
+            frameCount = 8,
+            frameWidth = playerWipeoutSheetBmp.width / 8,
+            frameHeight = playerWipeoutSheetBmp.height
+        )
+        val rivalWipeoutSheet = SpriteSheetStrip(
+            bitmap = rivalWipeoutSheetBmp,
+            frameCount = 8,
+            frameWidth = rivalWipeoutSheetBmp.width / 8,
+            frameHeight = rivalWipeoutSheetBmp.height
+        )
         WorldSpriteBundle(
             playerBike = playerBike,
             playerStand = playerStand,
@@ -239,7 +318,15 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             startMarshalMid = startMarshalMid,
             startMarshalGo = startMarshalGo,
             playerRagdollParts = playerRagdollParts,
-            rivalRagdollParts = rivalRagdollParts
+            rivalRagdollParts = rivalRagdollParts,
+            playerLeanSheet = playerLeanSheet,
+            playerPunchSheet = playerPunchSheet,
+            playerKickSheet = playerKickSheet,
+            rivalLeanSheet = rivalLeanSheet,
+            rivalPunchSheet = rivalPunchSheet,
+            rivalKickSheet = rivalKickSheet,
+            playerWipeoutSheet = playerWipeoutSheet,
+            rivalWipeoutSheet = rivalWipeoutSheet
         )
     }
 }

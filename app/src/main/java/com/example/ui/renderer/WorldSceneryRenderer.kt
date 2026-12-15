@@ -115,13 +115,15 @@ internal fun DrawScope.drawDirectionalLitSprite(
     isNight: Boolean,
     enableRelight: Boolean,
     highlightStrength: Float,
-    shadowStrength: Float
+    shadowStrength: Float,
+    srcOffset: IntOffset = IntOffset.Zero,
+    srcSize: IntSize = IntSize(image.width, image.height)
 ) {
     if (!enableRelight || dstW < 8 || dstH < 8) {
         drawImage(
             image = image,
-            srcOffset = IntOffset.Zero,
-            srcSize = IntSize(image.width, image.height),
+            srcOffset = srcOffset,
+            srcSize = srcSize,
             dstOffset = IntOffset(-(dstW / 2), -dstH),
             dstSize = IntSize(dstW, dstH),
             alpha = alpha,
@@ -140,8 +142,8 @@ internal fun DrawScope.drawDirectionalLitSprite(
         val saveCount = nativeCanvas.saveLayer(-w * 0.54f, -h * 1.04f, w * 0.54f, 4f, null)
         drawImage(
             image = image,
-            srcOffset = IntOffset.Zero,
-            srcSize = IntSize(image.width, image.height),
+            srcOffset = srcOffset,
+            srcSize = srcSize,
             dstOffset = IntOffset(-(dstW / 2), -dstH),
             dstSize = IntSize(dstW, dstH),
             alpha = alpha,

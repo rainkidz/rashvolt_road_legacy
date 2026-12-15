@@ -1601,8 +1601,8 @@ class RoadRashGameEngine(
         if (playerBiker.combatAction == CombatAction.WIPEOUT || playerBiker.combatAction == CombatAction.REMOUNTING) return
 
         playerBiker.combatAction = action
-        playerBiker.combatDuration = 0.44f
-        playerBiker.combatTimer = 0.44f
+        playerBiker.combatDuration = 0.34f
+        playerBiker.combatTimer = 0.34f
 
         when (action) {
             CombatAction.PUNCH_LEFT, CombatAction.PUNCH_RIGHT -> soundEngine.playPunch()
@@ -1701,6 +1701,8 @@ class RoadRashGameEngine(
             )
             return
         }
+
+        hitStopTimer = max(hitStopTimer, 0.045f)
 
         val event = CombatHitEvent(
             attackerName = playerBiker.name,
