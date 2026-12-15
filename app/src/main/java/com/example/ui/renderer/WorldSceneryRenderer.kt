@@ -48,6 +48,7 @@ private val sharedComposePerspMatrix = ComposeMatrix()
 
 internal class CarTurnSheetFrame(
     var frameIndex: Int = 0,
+    var rowIndex: Int = 0,
     var flipX: Boolean = false,
     var useSheet: Boolean = false
 )
@@ -66,22 +67,39 @@ private class CarShadowFootprint(
 private val sharedCarShadowFootprint = CarShadowFootprint()
 
 /**
- * Resolves frame index and horizontal flip for an optional 3/4 car turning sprite sheet
- * (3-frame mirrored [0°, +15°, +30°] or 5-frame asymmetric [-30°, -15°, 0°, +15°, +30°])
+ * Resolves column/row indices and horizontal flip for an optional car turning sprite sheet:
+ * - 1-row turn strip (3-frame mirrored [0°, +15°, +30°] or 5-frame asymmetric [-30°, -15°, 0°, +15°, +30°])
+ * - 2D animated grid (rowCount > 1, e.g. 6 angle columns [0°..30°] mirrored for negative angles x 4 wheel-spin rows)
  * with zero per-frame heap allocation.
  */
 internal fun resolveCarTurnSheetFrame(
     sheet: SpriteSheetStrip?,
     turnVis: Float,
     isSymmetric3Frame: Boolean = true,
+    smoothedAngleDeg: Float = turnVis * 30f,
+    wheelPhase: Float = 0f,
     out: CarTurnSheetFrame = sharedCarTurnFrame
 ): CarTurnSheetFrame {
     if (sheet == null || sheet.frameCount <= 1 || sheet.frameWidth <= 0 || sheet.frameHeight <= 0) {
         out.frameIndex = 0
+        out.rowIndex = 0
         out.flipX = false
         out.useSheet = false
         return out
     }
+    if (sheet.rowCount > 1) {
+        val maxDeg = sheet.maxAngleDeg.coerceAtLeast(1f)
+        val norm = (abs(smoothedAngleDeg) / maxDeg).coerceIn(0f, 1f)
+        out.frameIndex = (norm * (sheet.frameCount - 1)).roundToInt().coerceIn(0, sheet.frameCount - 1)
+        out.flipX = if (isSymmetric3Frame) smoothedAngleDeg < -1.5f else false
+        val twoPi = (2.0 * Math.PI).toFloat()
+        val wrappedPhase = ((wheelPhase % twoPi) + twoPi) % twoPi
+        out.rowIndex = (((wrappedPhase / twoPi) * sheet.rowCount).toInt() % sheet.rowCount)
+            .coerceIn(0, sheet.rowCount - 1)
+        out.useSheet = true
+        return out
+    }
+    out.rowIndex = 0
     val absTurn = abs(turnVis)
     if (isSymmetric3Frame) {
         out.flipX = turnVis < -0.08f
@@ -1181,7 +1199,8 @@ fun DrawScope.drawDetailedTrafficCar(
     lookaheadCurve: Float = roadCurve,
     relativeCameraX: Float = 0f,
     carTurnSheet: SpriteSheetStrip? = null,
-    isSymmetricTurnSheet: Boolean = true
+    isSymmetricTurnSheet: Boolean = true,
+    laneAngleDeg: Float = 0f
 ) {
     if (distanceAlpha <= 0.02f || scale < 0.016f) return
     val s = scale.coerceIn(0.014f, 3.2f)
@@ -1224,7 +1243,8 @@ fun DrawScope.drawDetailedTrafficCar(
             effectiveSymmetric = isSymmetricTurnSheet
             fillRatio = when (car.type) {
                 CarType.SEDAN, CarType.SPORTS_CAR, CarType.TAXI, CarType.POLICE_CRUISER -> 248f / 288f
-                CarType.SUV, CarType.PICKUP -> 256f / 288f
+                CarType.SUV -> if (carTurnSheet.hasBakedShadow) 124f / 168f else 256f / 288f
+                CarType.PICKUP -> 256f / 288f
                 CarType.MINIBUS -> 288f / 320f
                 CarType.TRUCK -> 324f / 360f
             }
@@ -1243,7 +1263,7 @@ fun DrawScope.drawDetailedTrafficCar(
                 CarType.SUV -> {
                     activeTurnSheet = if (car.isOncoming) sprites.carSuvFrontSheet else sprites.carSuvRearSheet
                     effectiveSymmetric = true
-                    fillRatio = 256f / 288f
+                    fillRatio = if (car.isOncoming) 256f / 288f else 124f / 168f
                 }
                 CarType.PICKUP -> {
                     activeTurnSheet = if (car.isOncoming) sprites.carPickupFrontSheet else sprites.carPickupRearSheet
@@ -1273,24 +1293,30 @@ fun DrawScope.drawDetailedTrafficCar(
             }
         }
 
-        // Calibrated 3-factor turn angle so vehicles smoothly follow the road lane tangent:
-        // - curveYaw = effectiveCurve * 0.145f (normal 2.4-3.8 curves -> 0.35-0.55 -> subtle tier 1, never broadside tier 2)
-        // - laneYawContrib = (if (isOncoming) -steerYaw else steerYaw) * 0.42f (~0.32-0.38 during lane change -> tier 1)
-        // - camOffsetContrib = (-relativeCameraX * 0.075f).coerceIn(-0.10f, 0.10f) (subtle 3D parallax, never dominates)
+        // Drive car turn angle directly from the projected screen-space lane tangent + lane-change steerYaw
         val absSpeed = abs(car.speed)
         val effectiveCurve = if (car.isCrashed) 0f else lookaheadCurve
-        val curveYaw = effectiveCurve * 0.145f
-        val laneYawContrib = (if (car.isOncoming) -car.steerYaw else car.steerYaw) * 0.42f
-        val camOffsetContrib = (-relativeCameraX * 0.075f).coerceIn(-0.10f, 0.10f)
-        val rawTurnVis = if (car.isCrashed || absSpeed < 8f) {
+        val steerAngleDeg = (if (car.isOncoming) -car.steerYaw else car.steerYaw) * 14f
+        val rawAngleDeg = if (car.isCrashed) {
             0f
+        } else if (absSpeed < 8f) {
+            laneAngleDeg.coerceIn(-38f, 38f)
         } else {
-            (laneYawContrib + curveYaw + camOffsetContrib).coerceIn(-1.15f, 1.15f)
+            (laneAngleDeg + steerAngleDeg).coerceIn(-38f, 38f)
         }
-        car.visualTurnYaw += (rawTurnVis - car.visualTurnYaw) * 0.18f
-        val turnVis = car.visualTurnYaw.coerceIn(-1.15f, 1.15f)
-        val turnFrame = resolveCarTurnSheetFrame(activeTurnSheet, turnVis, effectiveSymmetric)
+        val rawTurnVis = rawAngleDeg / 30f
+        car.visualTurnYaw += (rawTurnVis - car.visualTurnYaw) * 0.22f
+        val turnVis = car.visualTurnYaw.coerceIn(-1.27f, 1.27f)
+        val smoothedAngleDeg = turnVis * 30f
+        val turnFrame = resolveCarTurnSheetFrame(
+            sheet = activeTurnSheet,
+            turnVis = turnVis,
+            isSymmetric3Frame = effectiveSymmetric,
+            smoothedAngleDeg = smoothedAngleDeg,
+            wheelPhase = car.wheelPhase
+        )
         val useSheet = turnFrame.useSheet && activeTurnSheet != null
+        val hasBakedShadow = useSheet && activeTurnSheet != null && activeTurnSheet.hasBakedShadow
 
         val spriteImage: ImageBitmap
         val spriteSrcOffset: IntOffset
@@ -1298,7 +1324,10 @@ fun DrawScope.drawDetailedTrafficCar(
         val effectiveFill: Float
         if (useSheet && activeTurnSheet != null) {
             spriteImage = activeTurnSheet.bitmap
-            spriteSrcOffset = IntOffset(turnFrame.frameIndex * activeTurnSheet.frameWidth, 0)
+            spriteSrcOffset = IntOffset(
+                turnFrame.frameIndex * activeTurnSheet.frameWidth,
+                turnFrame.rowIndex * activeTurnSheet.frameHeight
+            )
             spriteSrcSize = IntSize(activeTurnSheet.frameWidth, activeTurnSheet.frameHeight)
             effectiveFill = fillRatio
         } else {
@@ -1336,6 +1365,17 @@ fun DrawScope.drawDetailedTrafficCar(
         val groundPinOffsetY = if (useSheet) targetH * bottomMarginNorm else 0f
         val angleTier = if (!useSheet) {
             0
+        } else if (activeTurnSheet != null && activeTurnSheet.rowCount > 1) {
+            val frac = if (activeTurnSheet.frameCount > 1) {
+                turnFrame.frameIndex.toFloat() / (activeTurnSheet.frameCount - 1).toFloat()
+            } else {
+                0f
+            }
+            when {
+                frac >= 0.7f -> 2
+                frac >= 0.25f -> 1
+                else -> 0
+            }
         } else if (effectiveSymmetric) {
             turnFrame.frameIndex.coerceIn(0, 2)
         } else {
@@ -1469,13 +1509,14 @@ fun DrawScope.drawDetailedTrafficCar(
             CarType.SUV, CarType.PICKUP -> 0.032f
             CarType.MINIBUS, CarType.TRUCK -> 0.038f
         }
-        val suspensionBobNorm = if (isFarDistant || car.isCrashed) {
+        val rawSuspBobNorm = if (isFarDistant || car.isCrashed) {
             0f
         } else if (absSpeed < 2f) {
             sin(animTime * 24f + car.id * 1.7f) * 0.0022f
         } else {
             sin(car.suspensionPhase) * suspAmp * speedBobFactor
         }
+        val suspensionBobNorm = if (hasBakedShadow) rawSuspBobNorm * 0.35f else rawSuspBobNorm
         val chassisScaleY = (1f + suspensionBobNorm - car.brakeDive * 0.042f).coerceIn(0.92f, 1.045f)
 
         val roadSpeedFactor = if (!isFarDistant && !car.isCrashed && absSpeed > 25f) {
@@ -1509,7 +1550,7 @@ fun DrawScope.drawDetailedTrafficCar(
         } else {
             0f
         }
-        val bodyRoll = if (car.isCrashed) 0f else car.bodyRollDeg
+        val bodyRoll = if (car.isCrashed || hasBakedShadow) 0f else car.bodyRollDeg
         val renderX = x + crashShakeX + roadJitterX
         val renderY = y + crashShakeY
         val fogAlpha = ((1f - fogFactor * 0.30f) * distanceAlpha).coerceIn(0f, 1f)
@@ -1552,25 +1593,27 @@ fun DrawScope.drawDetailedTrafficCar(
         }
 
         // 1. Grounded 3D perspective footprint + per-wheel contact occlusion shadows (zero-alloc)
-        drawTrafficCarShadow(
-            car = car,
-            x = shadowCenterX,
-            y = shadowBaseY,
-            s = s,
-            useSheet = useSheet,
-            angleTier = angleTier,
-            dirSign = sideSign,
-            targetW = targetW,
-            nearFaceCenterX = nearFaceCenterX,
-            nearFaceW = nearFaceW,
-            shadowSpanW = shadowSpanW,
-            hasBottomBand = hasBottomBand,
-            sheetBottomLeftX = sheetBottomLeftX,
-            sheetBottomRightX = sheetBottomRightX,
-            footprint = sharedCarShadowFootprint,
-            isFarDistant = isFarDistant,
-            fogAlpha = fogAlpha
-        )
+        if (!hasBakedShadow) {
+            drawTrafficCarShadow(
+                car = car,
+                x = shadowCenterX,
+                y = shadowBaseY,
+                s = s,
+                useSheet = useSheet,
+                angleTier = angleTier,
+                dirSign = sideSign,
+                targetW = targetW,
+                nearFaceCenterX = nearFaceCenterX,
+                nearFaceW = nearFaceW,
+                shadowSpanW = shadowSpanW,
+                hasBottomBand = hasBottomBand,
+                sheetBottomLeftX = sheetBottomLeftX,
+                sheetBottomRightX = sheetBottomRightX,
+                footprint = sharedCarShadowFootprint,
+                isFarDistant = isFarDistant,
+                fogAlpha = fogAlpha
+            )
+        }
 
         // 1.5 Subtle live tire-contact road dust & air-turbulence shimmer on moving cars
         if (!isFarDistant && !car.isCrashed && absSpeed > 25f) {
@@ -1624,10 +1667,14 @@ fun DrawScope.drawDetailedTrafficCar(
         }
 
         // 3. Vehicle paint tint + atmospheric horizon haze + 3D Horizon Vanishing-Point Transform
-        val basePaintTint = when (car.type) {
-            CarType.SEDAN, CarType.SPORTS_CAR, CarType.SUV, CarType.PICKUP, CarType.MINIBUS ->
-                lerpColor(Color.White, Color(car.color), 0.70f)
-            CarType.TRUCK, CarType.POLICE_CRUISER, CarType.TAXI -> Color.White
+        val basePaintTint = if (hasBakedShadow) {
+            Color.White
+        } else {
+            when (car.type) {
+                CarType.SEDAN, CarType.SPORTS_CAR, CarType.SUV, CarType.PICKUP, CarType.MINIBUS ->
+                    lerpColor(Color.White, Color(car.color), 0.70f)
+                CarType.TRUCK, CarType.POLICE_CRUISER, CarType.TAXI -> Color.White
+            }
         }
         val finalTint = lerpColor(basePaintTint, fogColor, (fogFactor * 0.52f).coerceIn(0f, 0.62f))
         val colorFilter = if (basePaintTint == Color.White && fogFactor <= 0.04f) {
@@ -1636,7 +1683,7 @@ fun DrawScope.drawDetailedTrafficCar(
             ColorFilter.tint(finalTint, BlendMode.Modulate)
         }
 
-        val perspMatrix = if (horizonY > 0f && renderY > horizonY + 8f) {
+        val perspMatrix = if (!hasBakedShadow && horizonY > 0f && renderY > horizonY + 8f) {
             buildHorizonPerspectiveMatrix(
                 screenX = renderX + nearFaceCenterX,
                 groundY = renderY,
@@ -1702,7 +1749,7 @@ fun DrawScope.drawDetailedTrafficCar(
                         colorFilter = colorFilter,
                         sunLocalSign = spriteSunSign,
                         isNight = isNight,
-                        enableRelight = !isFarDistant,
+                        enableRelight = !isFarDistant && !hasBakedShadow,
                         highlightStrength = 0.14f,
                         shadowStrength = 0.18f,
                         srcOffset = spriteSrcOffset,
@@ -1718,7 +1765,7 @@ fun DrawScope.drawDetailedTrafficCar(
                     colorFilter = colorFilter,
                     sunLocalSign = 1f,
                     isNight = isNight,
-                    enableRelight = !isFarDistant,
+                    enableRelight = !isFarDistant && !hasBakedShadow,
                     highlightStrength = 0.14f,
                     shadowStrength = 0.18f,
                     srcOffset = spriteSrcOffset,
@@ -1727,7 +1774,7 @@ fun DrawScope.drawDetailedTrafficCar(
             }
 
             // 3.7 Animated spinning tire treads on near tires + spinning alloy spokes on 3/4 sheet side wheels
-            if (!isFarDistant && absSpeed >= 2f) {
+            if (!isFarDistant && absSpeed >= 2f && !hasBakedShadow) {
                 val treadAlphaMul = when {
                     !useSheet || isStraightSheetFrame -> 1f
                     angleTier == 1 -> 0.58f
@@ -1885,7 +1932,7 @@ fun DrawScope.drawDetailedTrafficCar(
                     }
                     CarType.SUV -> {
                         tailXRatio = if (useSheet) 0.33f else 0.35f
-                        tailYRatio = if (useSheet) 0.58f else 0.56f
+                        tailYRatio = if (hasBakedShadow) 0.44f else if (useSheet) 0.58f else 0.56f
                         tailRadius = 21f * s
                     }
                     CarType.PICKUP -> {

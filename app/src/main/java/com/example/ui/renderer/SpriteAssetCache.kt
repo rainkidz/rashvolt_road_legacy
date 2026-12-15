@@ -48,7 +48,10 @@ data class SpriteSheetStrip(
     val frameHeight: Int,
     val frameBottomMarginNorm: FloatArray? = null,
     val frameBottomLeftNorm: FloatArray? = null,
-    val frameBottomRightNorm: FloatArray? = null
+    val frameBottomRightNorm: FloatArray? = null,
+    val rowCount: Int = 1,
+    val maxAngleDeg: Float = 30f,
+    val hasBakedShadow: Boolean = false
 )
 
 data class WorldSpriteBundle(
@@ -325,7 +328,13 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
         val carSedanFrontSheet = buildCarTurnSheetStrip(carSedanFrontSheetBmp, 3)
         val carSportsRearSheet = buildCarTurnSheetStrip(carSportsRearSheetBmp, 3)
         val carSportsFrontSheet = buildCarTurnSheetStrip(carSportsFrontSheetBmp, 3)
-        val carSuvRearSheet = buildCarTurnSheetStrip(carSuvRearSheetBmp, 3)
+        val carSuvRearSheet = buildCarTurnSheetStrip(
+            bitmap = carSuvRearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
         val carSuvFrontSheet = buildCarTurnSheetStrip(carSuvFrontSheetBmp, 3)
         val carTruckRearSheet = buildCarTurnSheetStrip(carTruckRearSheetBmp, 5)
         val carTruckFrontSheet = buildCarTurnSheetStrip(carTruckFrontSheetBmp, 5)
@@ -684,11 +693,15 @@ private fun distPointToSegment(px: Float, py: Float, ax: Float, ay: Float, bx: F
  */
 private fun buildCarTurnSheetStrip(
     bitmap: ImageBitmap,
-    frameCount: Int
+    frameCount: Int,
+    rowCount: Int = 1,
+    maxAngleDeg: Float = 30f,
+    hasBakedShadow: Boolean = false
 ): SpriteSheetStrip {
     val count = frameCount.coerceAtLeast(1)
+    val rows = rowCount.coerceAtLeast(1)
     val fw = (bitmap.width / count).coerceAtLeast(1)
-    val fh = bitmap.height.coerceAtLeast(1)
+    val fh = (bitmap.height / rows).coerceAtLeast(1)
     val bottomMargins = FloatArray(count) { 4f / fh.toFloat() }
     val bottomLefts = FloatArray(count) { -0.25f }
     val bottomRights = FloatArray(count) { 0.25f }
@@ -703,6 +716,7 @@ private fun buildCarTurnSheetStrip(
         try {
             val scanTop = (fh * 0.65f).toInt().coerceIn(0, fh - 1)
             val bandThickness = max(4, (fh * 0.04f).toInt())
+            val alphaThreshold = if (hasBakedShadow) 200 else 64
             val rowPixels = IntArray(fw)
             val invFw = 1f / fw.toFloat()
             val invFh = 1f / fh.toFloat()
@@ -715,7 +729,7 @@ private fun buildCarTurnSheetStrip(
                     softBmp.getPixels(rowPixels, 0, fw, frameX0, y, fw, 1)
                     var rowHasOpaque = false
                     for (x in 0 until fw) {
-                        if (((rowPixels[x] ushr 24) and 0xFF) >= 64) {
+                        if (((rowPixels[x] ushr 24) and 0xFF) >= alphaThreshold) {
                             rowHasOpaque = true
                             break
                         }
@@ -733,7 +747,7 @@ private fun buildCarTurnSheetStrip(
                     for (y in bandTop..maxOpaqueY) {
                         softBmp.getPixels(rowPixels, 0, fw, frameX0, y, fw, 1)
                         for (x in 0 until fw) {
-                            if (((rowPixels[x] ushr 24) and 0xFF) >= 64) {
+                            if (((rowPixels[x] ushr 24) and 0xFF) >= alphaThreshold) {
                                 if (x < minBx) minBx = x
                                 if (x > maxBx) maxBx = x
                             }
@@ -761,7 +775,10 @@ private fun buildCarTurnSheetStrip(
         frameHeight = fh,
         frameBottomMarginNorm = bottomMargins,
         frameBottomLeftNorm = bottomLefts,
-        frameBottomRightNorm = bottomRights
+        frameBottomRightNorm = bottomRights,
+        rowCount = rows,
+        maxAngleDeg = maxAngleDeg,
+        hasBakedShadow = hasBakedShadow
     )
 }
 

@@ -35,6 +35,7 @@ import com.example.ui.renderer.drawPhotorealisticBackdrop
 import com.example.ui.renderer.rememberWorldSpriteBundle
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
@@ -741,6 +742,22 @@ fun Retro3DCanvas(
                                 }
                             }
                         }
+                        val aheadRelSeg = (relSegFloat + 1.5f).coerceAtMost(drawDistance.toFloat())
+                        val aheadSegIdxLow = aheadRelSeg.toInt().coerceIn(0, drawDistance - 1)
+                        val aheadPtLow = projectedPoints[aheadSegIdxLow]
+                        val aheadPtHigh = projectedPoints[(aheadSegIdxLow + 1).coerceAtMost(drawDistance)]
+                        val laneAngleDeg = if (aheadPtLow.valid && aheadPtHigh.valid) {
+                            val aheadFrac = (aheadRelSeg - aheadSegIdxLow).coerceIn(0f, 1f)
+                            val curCurveOff = lerpFloat(ptLow.curveOffset, ptHigh.curveOffset, frac)
+                            val aheadCurveOff = lerpFloat(aheadPtLow.curveOffset, aheadPtHigh.curveOffset, aheadFrac)
+                            val u0 = curCurveOff + car.x - player.x - gameEngine.cameraFocusOffsetX
+                            val u1 = aheadCurveOff + car.x - player.x - gameEngine.cameraFocusOffsetX
+                            val dzStep = (aheadRelSeg - relSegFloat).coerceAtLeast(0.25f) * segLength
+                            val relSlope = ((u1 - u0) / dzStep - u0 / dz) * 145f
+                            Math.toDegrees(atan(relSlope.toDouble())).toFloat().coerceIn(-38f, 38f)
+                        } else {
+                            0f
+                        }
                         drawDetailedTrafficCar(
                             car = car,
                             x = carScreenX,
@@ -757,7 +774,8 @@ fun Retro3DCanvas(
                             horizonY = horizonY,
                             roadCurve = actorSegCurve,
                             lookaheadCurve = lookaheadCurve,
-                            relativeCameraX = relativeCameraX
+                            relativeCameraX = relativeCameraX,
+                            laneAngleDeg = laneAngleDeg
                         )
                     }
                 } else if (op != null) {
