@@ -883,6 +883,8 @@ class RoadRashGameEngine(
                 car.isAbortingOvertake = false
                 car.brakeDive += (0.38f - car.brakeDive) * min(1f, dt * 6f)
                 car.steerYaw *= (1f - dt * 4f).coerceIn(0f, 1f)
+                car.bodyRollDeg *= (1f - dt * 6f).coerceIn(0f, 1f)
+                car.brakeSmokeTimer = max(0f, car.brakeSmokeTimer - dt)
                 continue
             }
 
@@ -1048,6 +1050,72 @@ class RoadRashGameEngine(
 
             val dist = (car.speed / 3.6f) * dt * 15f
             car.z += dist
+
+            val absSpeed = abs(car.speed)
+            if (absSpeed > 0.5f) {
+                car.wheelPhase = (car.wheelPhase + abs(dist) * 0.10f) % 1000f
+            }
+            if (absSpeed >= 2f) {
+                val suspRate = 6.5f + (absSpeed / 90f).coerceIn(0f, 1.5f) * 7.5f
+                car.suspensionPhase = (car.suspensionPhase + dt * suspRate) % (Math.PI.toFloat() * 200f)
+            }
+
+            // Lookahead road curvature (segIdx + up to 2 segments ahead along car's travel direction)
+            val carSegIdx = ((car.z / TrackGenerator.SEGMENT_LENGTH).toInt()).coerceIn(0, segments.size - 1)
+            val midSegIdx = if (car.isOncoming) {
+                (carSegIdx - 1).coerceAtLeast(0)
+            } else {
+                (carSegIdx + 1).coerceAtMost(segments.size - 1)
+            }
+            val aheadSegIdx = if (car.isOncoming) {
+                (carSegIdx - 2).coerceAtLeast(0)
+            } else {
+                (carSegIdx + 2).coerceAtMost(segments.size - 1)
+            }
+            val lookaheadCurve = segments[carSegIdx].curve * 0.45f +
+                segments[midSegIdx].curve * 0.35f +
+                segments[aheadSegIdx].curve * 0.20f
+
+            val maxRoll: Float
+            val rollSpring: Float
+            when (car.type) {
+                CarType.SPORTS_CAR -> {
+                    maxRoll = 1.8f
+                    rollSpring = 10.5f
+                }
+                CarType.SEDAN, CarType.TAXI, CarType.POLICE_CRUISER -> {
+                    maxRoll = 3.2f
+                    rollSpring = 8.0f
+                }
+                CarType.SUV, CarType.PICKUP -> {
+                    maxRoll = 4.6f
+                    rollSpring = 6.5f
+                }
+                CarType.MINIBUS, CarType.TRUCK -> {
+                    maxRoll = 6.0f
+                    rollSpring = 5.2f
+                }
+            }
+
+            // Centrifugal roll tilts AWAY from the turn direction in screen space:
+            // lookaheadCurve > 0 curves road right (+X), pushing both forward (+Z) and oncoming (-Z) chassis left (-X);
+            // steerYaw > 0 steers right (+X), pushing chassis left (-X).
+            val curveSpeedScale = (absSpeed / 85f).coerceIn(0f, 1.15f)
+            val steerSpeedScale = (absSpeed / 60f).coerceIn(0f, 1.10f)
+            val curveRollG = (lookaheadCurve / 3.5f) * curveSpeedScale
+            val steerRollG = car.steerYaw * steerSpeedScale
+            val targetBodyRollDeg = (-(curveRollG * 0.85f + steerRollG * 0.80f) * maxRoll)
+                .coerceIn(-maxRoll, maxRoll)
+            car.bodyRollDeg += (targetBodyRollDeg - car.bodyRollDeg) * min(1f, dt * rollSpring)
+
+            if (car.brakeStopTimer > 0f ||
+                car.isAbortingOvertake ||
+                (car.isTrafficBraking && absSpeed > 25f)
+            ) {
+                car.brakeSmokeTimer = max(car.brakeSmokeTimer, 0.32f)
+            } else {
+                car.brakeSmokeTimer = max(0f, car.brakeSmokeTimer - dt)
+            }
         }
 
         // Resolve non-penetration across BOTH same-direction traffic and opposite-direction head-on/overlap impacts
@@ -1135,6 +1203,10 @@ class RoadRashGameEngine(
                 car.crashSparkSide = 0f
                 car.isAbortingOvertake = false
                 car.steerYaw = 0f
+                car.wheelPhase = 0f
+                car.suspensionPhase = car.id * 1.7f
+                car.bodyRollDeg = 0f
+                car.brakeSmokeTimer = 0f
             }
         }
     }

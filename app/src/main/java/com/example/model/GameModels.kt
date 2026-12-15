@@ -218,7 +218,11 @@ data class TrafficVehicle(
     var crashRollSign: Float = 1f,
     var crashSparkSide: Float = 0f,
     var isAbortingOvertake: Boolean = false,
-    var steerYaw: Float = 0f
+    var steerYaw: Float = 0f,
+    var wheelPhase: Float = 0f,
+    var suspensionPhase: Float = id * 1.7f,
+    var bodyRollDeg: Float = 0f,
+    var brakeSmokeTimer: Float = 0f
 )
 
 data class Biker(

@@ -711,6 +711,20 @@ fun Retro3DCanvas(
                         val carScale = (playerSpriteScale * ((cameraDepth / dz) / carAnchorProjScale))
                             .coerceAtMost(playerSpriteScale * 1.12f)
                         val carSegIdx = ((car.z / segLength).toInt()).coerceIn(0, segments.size - 1)
+                        val midSegIdx = if (car.isOncoming) {
+                            (carSegIdx - 1).coerceAtLeast(0)
+                        } else {
+                            (carSegIdx + 1).coerceAtMost(segments.size - 1)
+                        }
+                        val aheadSegIdx = if (car.isOncoming) {
+                            (carSegIdx - 2).coerceAtLeast(0)
+                        } else {
+                            (carSegIdx + 2).coerceAtMost(segments.size - 1)
+                        }
+                        val lookaheadCurve = segments[carSegIdx].curve * 0.45f +
+                            segments[midSegIdx].curve * 0.35f +
+                            segments[aheadSegIdx].curve * 0.20f
+                        val relativeCameraX = (car.x - player.x).coerceIn(-1.6f, 1.6f)
                         val puddles = segments[carSegIdx].puddles
                         var inPuddle = false
                         if (distRatio < 0.55f) {
@@ -736,7 +750,9 @@ fun Retro3DCanvas(
                             distanceAlpha = distanceAlpha,
                             vanishingX = horizonVpX,
                             horizonY = horizonY,
-                            roadCurve = actorSegCurve
+                            roadCurve = actorSegCurve,
+                            lookaheadCurve = lookaheadCurve,
+                            relativeCameraX = relativeCameraX
                         )
                     }
                 } else if (op != null) {

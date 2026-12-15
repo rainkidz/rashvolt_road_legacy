@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import android.graphics.Matrix as AndroidMatrix
 import androidx.compose.ui.graphics.Matrix as ComposeMatrix
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
@@ -34,6 +35,7 @@ private val scratchCarGlassPath = Path()
 private val scratchCarTrimPath = Path()
 private val palmFrondAngles = floatArrayOf(-1.05f, -0.7f, -0.35f, 0.35f, 0.7f, 1.05f)
 private val truckMarkerOffsets = floatArrayOf(-0.11f, 0f, 0.11f)
+private val carTireBlurLanes = floatArrayOf(-0.55f, 0f, 0.55f)
 private val crashSparkDirX = floatArrayOf(-0.95f, -0.78f, -0.48f, -0.15f, 0.22f, 0.56f, 0.84f, 0.98f)
 private val crashSparkDirY = floatArrayOf(-0.22f, -0.62f, -0.88f, -0.98f, -0.96f, -0.82f, -0.52f, -0.18f)
 private val crashSparkSpeed = floatArrayOf(1.05f, 1.32f, 0.94f, 1.40f, 1.18f, 1.28f, 0.92f, 1.12f)
@@ -42,6 +44,53 @@ private val sharedAndroidSrcPts = FloatArray(8)
 private val sharedAndroidDstPts = FloatArray(8)
 private val sharedAndroidMatrixValues = FloatArray(9)
 private val sharedComposePerspMatrix = ComposeMatrix()
+
+internal class CarTurnSheetFrame(
+    var frameIndex: Int = 0,
+    var flipX: Boolean = false,
+    var useSheet: Boolean = false
+)
+
+private val sharedCarTurnFrame = CarTurnSheetFrame()
+
+/**
+ * Resolves frame index and horizontal flip for an optional 3/4 car turning sprite sheet
+ * (3-frame mirrored [0°, +15°, +30°] or 5-frame asymmetric [-30°, -15°, 0°, +15°, +30°])
+ * with zero per-frame heap allocation.
+ */
+internal fun resolveCarTurnSheetFrame(
+    sheet: SpriteSheetStrip?,
+    turnVis: Float,
+    isSymmetric3Frame: Boolean = true,
+    out: CarTurnSheetFrame = sharedCarTurnFrame
+): CarTurnSheetFrame {
+    if (sheet == null || sheet.frameCount <= 1 || sheet.frameWidth <= 0 || sheet.frameHeight <= 0) {
+        out.frameIndex = 0
+        out.flipX = false
+        out.useSheet = false
+        return out
+    }
+    val absTurn = abs(turnVis)
+    if (isSymmetric3Frame) {
+        out.flipX = turnVis < -0.08f
+        out.frameIndex = when {
+            absTurn >= 0.56f -> 2.coerceAtMost(sheet.frameCount - 1)
+            absTurn >= 0.22f -> 1.coerceAtMost(sheet.frameCount - 1)
+            else -> 0
+        }
+    } else {
+        out.flipX = false
+        out.frameIndex = when {
+            turnVis <= -0.56f -> 0
+            turnVis <= -0.22f -> 1
+            turnVis < 0.22f -> 2
+            turnVis < 0.56f -> 3
+            else -> 4
+        }.coerceIn(0, sheet.frameCount - 1)
+    }
+    out.useSheet = true
+    return out
+}
 
 /**
  * Builds a zero-allocation 2D projective warp matrix anchored at local ground contact (0, 0)
@@ -1113,7 +1162,11 @@ fun DrawScope.drawDetailedTrafficCar(
     distanceAlpha: Float = 1f,
     vanishingX: Float = x,
     horizonY: Float = 0f,
-    roadCurve: Float = 0f
+    roadCurve: Float = 0f,
+    lookaheadCurve: Float = roadCurve,
+    relativeCameraX: Float = 0f,
+    carTurnSheet: SpriteSheetStrip? = null,
+    isSymmetricTurnSheet: Boolean = true
 ) {
     if (distanceAlpha <= 0.02f || scale < 0.016f) return
     val s = scale.coerceIn(0.014f, 3.2f)
@@ -1121,46 +1174,130 @@ fun DrawScope.drawDetailedTrafficCar(
 
     if (sprites != null) {
         // Audited automotive proportions relative to unchanged 166f motorcycle+rider (~1.45m) and current road width
-        val (bmp, baseHeight) = if (car.isOncoming) {
+        val bmp: ImageBitmap
+        val baseHeight: Float
+        if (car.isOncoming) {
             when (car.type) {
-                CarType.SEDAN -> sprites.carSedanFront to 172f
-                CarType.SPORTS_CAR -> sprites.carSportsFront to 148f
-                CarType.SUV -> sprites.carSuvFront to 208f
-                CarType.PICKUP -> sprites.carPickupFront to 202f
-                CarType.MINIBUS -> sprites.carMinibusFront to 262f
-                CarType.TAXI -> sprites.carTaxiFront to 184f
-                CarType.TRUCK -> sprites.carTruckFront to 306f
-                CarType.POLICE_CRUISER -> sprites.carPoliceFront to 170f
+                CarType.SEDAN -> { bmp = sprites.carSedanFront; baseHeight = 172f }
+                CarType.SPORTS_CAR -> { bmp = sprites.carSportsFront; baseHeight = 148f }
+                CarType.SUV -> { bmp = sprites.carSuvFront; baseHeight = 208f }
+                CarType.PICKUP -> { bmp = sprites.carPickupFront; baseHeight = 202f }
+                CarType.MINIBUS -> { bmp = sprites.carMinibusFront; baseHeight = 262f }
+                CarType.TAXI -> { bmp = sprites.carTaxiFront; baseHeight = 184f }
+                CarType.TRUCK -> { bmp = sprites.carTruckFront; baseHeight = 306f }
+                CarType.POLICE_CRUISER -> { bmp = sprites.carPoliceFront; baseHeight = 170f }
             }
         } else {
             when (car.type) {
-                CarType.SEDAN -> sprites.carSedan to 176f
-                CarType.SPORTS_CAR -> sprites.carSports to 144f
-                CarType.SUV -> sprites.carSuv to 212f
-                CarType.PICKUP -> sprites.carPickup to 206f
-                CarType.MINIBUS -> sprites.carMinibus to 268f
-                CarType.TAXI -> sprites.carTaxi to 182f
-                CarType.TRUCK -> sprites.carTruck to 314f
-                CarType.POLICE_CRUISER -> sprites.carPolice to 172f
+                CarType.SEDAN -> { bmp = sprites.carSedan; baseHeight = 176f }
+                CarType.SPORTS_CAR -> { bmp = sprites.carSports; baseHeight = 144f }
+                CarType.SUV -> { bmp = sprites.carSuv; baseHeight = 212f }
+                CarType.PICKUP -> { bmp = sprites.carPickup; baseHeight = 206f }
+                CarType.MINIBUS -> { bmp = sprites.carMinibus; baseHeight = 268f }
+                CarType.TAXI -> { bmp = sprites.carTaxi; baseHeight = 182f }
+                CarType.TRUCK -> { bmp = sprites.carTruck; baseHeight = 314f }
+                CarType.POLICE_CRUISER -> { bmp = sprites.carPolice; baseHeight = 172f }
             }
         }
-        val targetH = baseHeight * s
+
+        // Resolve Batch 1 car turning sprite sheets automatically for SEDAN, SPORTS_CAR, SUV, and TRUCK
+        val activeTurnSheet: SpriteSheetStrip?
+        val effectiveSymmetric: Boolean
+        val fillRatio: Float
+        if (carTurnSheet != null) {
+            activeTurnSheet = carTurnSheet
+            effectiveSymmetric = isSymmetricTurnSheet
+            fillRatio = when (car.type) {
+                CarType.SEDAN, CarType.SPORTS_CAR -> 248f / 288f
+                CarType.SUV -> 256f / 288f
+                CarType.TRUCK -> 324f / 360f
+                else -> 1f
+            }
+        } else {
+            when (car.type) {
+                CarType.SEDAN -> {
+                    activeTurnSheet = if (car.isOncoming) sprites.carSedanFrontSheet else sprites.carSedanRearSheet
+                    effectiveSymmetric = true
+                    fillRatio = 248f / 288f
+                }
+                CarType.SPORTS_CAR -> {
+                    activeTurnSheet = if (car.isOncoming) sprites.carSportsFrontSheet else sprites.carSportsRearSheet
+                    effectiveSymmetric = true
+                    fillRatio = 248f / 288f
+                }
+                CarType.SUV -> {
+                    activeTurnSheet = if (car.isOncoming) sprites.carSuvFrontSheet else sprites.carSuvRearSheet
+                    effectiveSymmetric = true
+                    fillRatio = 256f / 288f
+                }
+                CarType.TRUCK -> {
+                    activeTurnSheet = if (car.isOncoming) sprites.carTruckFrontSheet else sprites.carTruckRearSheet
+                    effectiveSymmetric = false
+                    fillRatio = 324f / 360f
+                }
+                else -> {
+                    activeTurnSheet = null
+                    effectiveSymmetric = true
+                    fillRatio = 1f
+                }
+            }
+        }
+
+        // Rich 3-factor turn angle:
+        // - curveYaw = effectiveCurve * 0.28f (same screen sign for forward & oncoming so far ends align along road bend)
+        // - laneYawContrib = -car.steerYaw for oncoming (closer nose turns right -> far tail swings left) vs +car.steerYaw for forward
+        // - camOffsetContrib = -relativeCameraX * 0.26f (cars to player's right reveal their screen-left flank)
+        val effectiveCurve = if (car.isCrashed) 0f else lookaheadCurve
+        val curveYaw = effectiveCurve * 0.28f
+        val laneYawContrib = if (car.isOncoming) -car.steerYaw else car.steerYaw
+        val camOffsetContrib = -relativeCameraX * 0.26f
+        val turnVis = (laneYawContrib + curveYaw + camOffsetContrib).coerceIn(-1.15f, 1.15f)
+        val turnFrame = resolveCarTurnSheetFrame(activeTurnSheet, turnVis, effectiveSymmetric)
+        val useSheet = turnFrame.useSheet && activeTurnSheet != null
+
+        val spriteImage: ImageBitmap
+        val spriteSrcOffset: IntOffset
+        val spriteSrcSize: IntSize
+        val effectiveFill: Float
+        if (useSheet && activeTurnSheet != null) {
+            spriteImage = activeTurnSheet.bitmap
+            spriteSrcOffset = IntOffset(turnFrame.frameIndex * activeTurnSheet.frameWidth, 0)
+            spriteSrcSize = IntSize(activeTurnSheet.frameWidth, activeTurnSheet.frameHeight)
+            effectiveFill = fillRatio
+        } else {
+            spriteImage = bmp
+            spriteSrcOffset = IntOffset.Zero
+            spriteSrcSize = IntSize(bmp.width, bmp.height)
+            effectiveFill = 1f
+        }
+
+        val targetH = (baseHeight / effectiveFill) * s
         if (targetH < 2.5f) return
-        val aspect = bmp.width.toFloat() / bmp.height.toFloat()
+        val aspect = spriteSrcSize.width.toFloat() / spriteSrcSize.height.toFloat()
         val targetW = targetH * aspect
 
-        // Combined 3D turning yaw from lane changes/overtakes + road curvature (aligned so oncoming cars turn with the bend)
-        val signedRoadCurve = if (car.isOncoming) -roadCurve else roadCurve
-        val curveYaw = if (car.isCrashed) 0f else signedRoadCurve * 0.16f
-        val laneYawContrib = if (car.isOncoming) -car.steerYaw else car.steerYaw
-        val turnVis = (laneYawContrib + curveYaw).coerceIn(-1.12f, 1.12f)
         val absTurn = abs(turnVis)
         val sideSign = if (turnVis >= 0f) 1f else -1f
         val yawRad = absTurn * 0.44f
-        val faceScaleX = cos(yawRad).coerceIn(0.84f, 1f)
+        val faceScaleX = if (useSheet) 1f else cos(yawRad).coerceIn(0.84f, 1f)
         val faceW = targetW * faceScaleX
         val dstW = faceW.roundToInt().coerceAtLeast(1)
         val dstH = targetH.roundToInt().coerceAtLeast(1)
+
+        val bodyH = baseHeight * s
+        val groundYLocal = if (useSheet) -targetH * 0.011f else 0f
+        val angleTier = if (!useSheet) {
+            0
+        } else if (effectiveSymmetric) {
+            turnFrame.frameIndex.coerceIn(0, 2)
+        } else {
+            when (turnFrame.frameIndex) {
+                2 -> 0
+                1, 3 -> 1
+                else -> 2
+            }
+        }
+        val isStraightSheetFrame = useSheet && angleTier == 0
 
         val sideLengthRatio = when (car.type) {
             CarType.TRUCK -> 0.72f
@@ -1170,10 +1307,94 @@ fun DrawScope.drawDetailedTrafficCar(
             CarType.SEDAN, CarType.TAXI, CarType.POLICE_CRUISER -> 0.50f
             CarType.SPORTS_CAR -> 0.48f
         }
-        val sideProjW = targetW * sideLengthRatio * sin(yawRad)
-        val faceCenterOffsetX = if (absTurn > 0.04f) -sideSign * sideProjW * 0.34f else 0f
+        val sideProjW = if (useSheet) 0f else targetW * sideLengthRatio * sin(yawRad)
+        val faceCenterOffsetX = if (!useSheet && absTurn > 0.04f) -sideSign * sideProjW * 0.34f else 0f
 
-        val suspensionBobY = if (isFarDistant || car.isCrashed) 0f else kotlin.math.sin(animTime * 11f + car.id * 1.7f) * 0.65f * s
+        val nearFaceCenterX: Float
+        val nearFaceW: Float
+        val shadowSpanW: Float
+        val shadowCenterOffsetX: Float
+        if (useSheet) {
+            val dirSign = if (turnVis >= 0f) 1f else -1f
+            val centerNorm: Float
+            val spanNorm: Float
+            val shadowSpanNorm: Float
+            if (car.isOncoming) {
+                when (car.type) {
+                    CarType.SEDAN -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.520f; shadowSpanNorm = 0.56f }
+                        1 -> { centerNorm = 0f; spanNorm = 0.525f; shadowSpanNorm = 0.58f }
+                        else -> { centerNorm = -0.215f * dirSign; spanNorm = 0.450f; shadowSpanNorm = 0.88f }
+                    }
+                    CarType.SPORTS_CAR -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.598f; shadowSpanNorm = 0.64f }
+                        1 -> { centerNorm = -0.055f * dirSign; spanNorm = 0.560f; shadowSpanNorm = 0.70f }
+                        else -> { centerNorm = -0.215f * dirSign; spanNorm = 0.480f; shadowSpanNorm = 0.90f }
+                    }
+                    CarType.SUV -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.592f; shadowSpanNorm = 0.62f }
+                        1 -> { centerNorm = -0.065f * dirSign; spanNorm = 0.540f; shadowSpanNorm = 0.68f }
+                        else -> { centerNorm = -0.265f * dirSign; spanNorm = 0.450f; shadowSpanNorm = 0.92f }
+                    }
+                    CarType.TRUCK -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.450f; shadowSpanNorm = 0.48f }
+                        1 -> { centerNorm = -0.150f * dirSign; spanNorm = 0.410f; shadowSpanNorm = 0.64f }
+                        else -> { centerNorm = -0.235f * dirSign; spanNorm = 0.370f; shadowSpanNorm = 0.78f }
+                    }
+                    else -> { centerNorm = 0f; spanNorm = 1f; shadowSpanNorm = 1f }
+                }
+            } else {
+                when (car.type) {
+                    CarType.SEDAN -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.500f; shadowSpanNorm = 0.54f }
+                        1 -> { centerNorm = 0f; spanNorm = 0.520f; shadowSpanNorm = 0.58f }
+                        else -> { centerNorm = -0.250f * dirSign; spanNorm = 0.460f; shadowSpanNorm = 0.92f }
+                    }
+                    CarType.SPORTS_CAR -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.659f; shadowSpanNorm = 0.68f }
+                        1 -> { centerNorm = -0.064f * dirSign; spanNorm = 0.610f; shadowSpanNorm = 0.76f }
+                        else -> { centerNorm = -0.260f * dirSign; spanNorm = 0.520f; shadowSpanNorm = 0.94f }
+                    }
+                    CarType.SUV -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.516f; shadowSpanNorm = 0.56f }
+                        1 -> { centerNorm = -0.070f * dirSign; spanNorm = 0.495f; shadowSpanNorm = 0.65f }
+                        else -> { centerNorm = -0.292f * dirSign; spanNorm = 0.400f; shadowSpanNorm = 0.92f }
+                    }
+                    CarType.TRUCK -> when (angleTier) {
+                        0 -> { centerNorm = 0f; spanNorm = 0.414f; shadowSpanNorm = 0.45f }
+                        1 -> { centerNorm = -0.149f * dirSign; spanNorm = 0.390f; shadowSpanNorm = 0.74f }
+                        else -> { centerNorm = -0.283f * dirSign; spanNorm = 0.340f; shadowSpanNorm = 0.92f }
+                    }
+                    else -> { centerNorm = 0f; spanNorm = 1f; shadowSpanNorm = 1f }
+                }
+            }
+            nearFaceCenterX = centerNorm * targetW
+            nearFaceW = spanNorm * targetW
+            shadowSpanW = targetW * shadowSpanNorm
+            shadowCenterOffsetX = -nearFaceW * 0.08f
+        } else {
+            nearFaceCenterX = faceCenterOffsetX
+            nearFaceW = faceW
+            shadowSpanW = targetW + sideProjW * 0.68f
+            shadowCenterOffsetX = -targetW * 0.11f + sideSign * sideProjW * 0.14f
+        }
+
+        val absSpeed = abs(car.speed)
+        val speedBobFactor = (absSpeed / 90f).coerceIn(0f, 1f)
+        val suspAmp = when (car.type) {
+            CarType.SPORTS_CAR -> 0.36f
+            CarType.SEDAN, CarType.TAXI, CarType.POLICE_CRUISER -> 0.62f
+            CarType.SUV, CarType.PICKUP -> 0.92f
+            CarType.MINIBUS, CarType.TRUCK -> 1.05f
+        }
+        val suspensionBobY = if (isFarDistant || car.isCrashed) {
+            0f
+        } else if (absSpeed < 2f) {
+            sin(animTime * 24f + car.id * 1.7f) * 0.07f * s
+        } else {
+            sin(car.suspensionPhase) * suspAmp * speedBobFactor * s
+        }
+
         val impactEnv = if (car.isCrashed && car.crashImpactTimer > 0f) {
             (car.crashImpactTimer / 1.25f).coerceIn(0f, 1f)
         } else {
@@ -1194,50 +1415,44 @@ fun DrawScope.drawDetailedTrafficCar(
         } else {
             0f
         }
-        val turnRollDeg = if (car.isCrashed) {
-            0f
-        } else {
-            (-car.steerYaw * 2.4f - roadCurve * 0.35f).coerceIn(-3.2f, 3.2f)
-        }
-        val totalBodyTiltDeg = crashTiltDeg + turnRollDeg
+        val bodyRoll = if (car.isCrashed) 0f else car.bodyRollDeg
+        val totalBodyTiltDeg = crashTiltDeg + bodyRoll
         val diveY = car.brakeDive * 5.2f * s
         val renderX = x + crashShakeX
         val renderY = y + suspensionBobY + diveY + crashShakeY
         val fogAlpha = ((1f - fogFactor * 0.30f) * distanceAlpha).coerceIn(0f, 1f)
         if (fogAlpha <= 0.02f) return
 
-        // Uniform leftward cast shadow from the single upper-right sun, stretched when body turns
-        val shadowShiftX = -targetW * 0.11f + sideSign * sideProjW * 0.14f
-        val shadowSpanW = targetW + sideProjW * 0.68f
-
         // 1. Grounded chassis & dual tire contact shadows (solid oval when distant)
         if (isFarDistant) {
             drawOval(
                 color = Color(0x88000000).copy(alpha = 0.56f * fogAlpha),
-                topLeft = Offset(x + shadowShiftX - shadowSpanW * 0.48f, y - 7f * s),
+                topLeft = Offset(x + shadowCenterOffsetX - shadowSpanW * 0.48f, y - 7f * s),
                 size = Size(shadowSpanW * 1.02f, 14f * s)
             )
         } else {
             drawOval(
                 brush = Brush.radialGradient(
                     colors = listOf(Color(0xC8000000), Color(0x62000000), Color.Transparent),
-                    center = Offset(x + shadowShiftX, y + 1.5f * s),
+                    center = Offset(x + shadowCenterOffsetX, y + 1.5f * s),
                     radius = shadowSpanW * 0.60f
                 ),
-                topLeft = Offset(x + shadowShiftX - shadowSpanW * 0.56f, y - 10f * s),
+                topLeft = Offset(x + shadowCenterOffsetX - shadowSpanW * 0.56f, y - 10f * s),
                 size = Size(shadowSpanW * 1.14f, 22f * s),
                 alpha = fogAlpha
             )
-            drawOval(
-                color = Color(0x96000000).copy(alpha = 0.60f * fogAlpha),
-                topLeft = Offset(x + faceCenterOffsetX - faceW * 0.44f, y - 5f * s),
-                size = Size(faceW * 0.24f, 10f * s)
-            )
-            drawOval(
-                color = Color(0x96000000).copy(alpha = 0.60f * fogAlpha),
-                topLeft = Offset(x + faceCenterOffsetX + faceW * 0.20f, y - 5f * s),
-                size = Size(faceW * 0.24f, 10f * s)
-            )
+            if (!useSheet || angleTier <= 1) {
+                drawOval(
+                    color = Color(0x96000000).copy(alpha = 0.60f * fogAlpha),
+                    topLeft = Offset(x + nearFaceCenterX - nearFaceW * 0.44f, y - 5f * s),
+                    size = Size(nearFaceW * 0.24f, 10f * s)
+                )
+                drawOval(
+                    color = Color(0x96000000).copy(alpha = 0.60f * fogAlpha),
+                    topLeft = Offset(x + nearFaceCenterX + nearFaceW * 0.20f, y - 5f * s),
+                    size = Size(nearFaceW * 0.24f, 10f * s)
+                )
+            }
         }
 
         // 2. Wet puddle tire mist behind wheels when splashing through puddles
@@ -1245,7 +1460,7 @@ fun DrawScope.drawDetailedTrafficCar(
             val mistAlpha = (inPuddleSpray * 0.48f * fogAlpha).coerceIn(0f, 0.50f)
             for (sideIdx in 0..1) {
                 val side = if (sideIdx == 0) -1f else 1f
-                val wx = x + faceCenterOffsetX + side * faceW * 0.34f
+                val wx = x + nearFaceCenterX + side * nearFaceW * 0.34f
                 for (k in 0..2) {
                     val drift = ((animTime * 4f + k * 0.33f + car.id) % 1f)
                     drawCircle(
@@ -1255,6 +1470,20 @@ fun DrawScope.drawDetailedTrafficCar(
                     )
                 }
             }
+        }
+
+        // 2.5 Hard-braking tire friction smoke wisps behind tires
+        if (!isFarDistant && car.brakeSmokeTimer > 0f && absSpeed > 12f) {
+            drawCarBrakeSmokeWisps(
+                car = car,
+                baseX = x + nearFaceCenterX,
+                groundY = y,
+                faceW = nearFaceW,
+                s = s,
+                absSpeed = absSpeed,
+                animTime = animTime,
+                fogAlpha = fogAlpha
+            )
         }
 
         // 3. Vehicle paint tint + atmospheric horizon haze + 3D Horizon Vanishing-Point Transform
@@ -1272,16 +1501,16 @@ fun DrawScope.drawDetailedTrafficCar(
 
         val perspMatrix = if (horizonY > 0f && renderY > horizonY + 8f) {
             buildHorizonPerspectiveMatrix(
-                screenX = renderX + faceCenterOffsetX,
+                screenX = renderX + nearFaceCenterX,
                 groundY = renderY,
                 vanishingX = vanishingX,
                 horizonY = horizonY,
-                spriteW = faceW,
-                spriteH = targetH,
-                depthFactor = if (car.isOncoming) 0.16f else 0.15f,
-                curveTangent = signedRoadCurve,
+                spriteW = if (useSheet) shadowSpanW else faceW,
+                spriteH = bodyH,
+                depthFactor = if (useSheet) 0.06f else if (car.isOncoming) 0.16f else 0.15f,
+                curveTangent = if (useSheet) effectiveCurve * 0.45f else effectiveCurve,
                 yawHint = 0f,
-                topTaper = if (car.type == CarType.TRUCK || car.type == CarType.MINIBUS) 0.95f else 0.92f
+                topTaper = if (useSheet) 0.97f else if (car.type == CarType.TRUCK || car.type == CarType.MINIBUS) 0.95f else 0.92f
             )
         } else null
 
@@ -1294,8 +1523,8 @@ fun DrawScope.drawDetailedTrafficCar(
                 rotate(degrees = totalBodyTiltDeg, pivot = Offset.Zero)
             }
         }) {
-            // 3.5 Extruded 3D side body panel, windows, trim & steered wheel when turning or cornering
-            if (sideProjW > 2.2f * s) {
+            // 3.5 Extruded 3D side body panel, windows, trim & steered wheel for single-sprite vehicles
+            if (!useSheet && sideProjW > 2.2f * s) {
                 drawTrafficSideFlank3D(
                     car = car,
                     s = s,
@@ -1305,7 +1534,7 @@ fun DrawScope.drawDetailedTrafficCar(
                     sideSign = sideSign,
                     sideProjW = sideProjW,
                     absTurn = absTurn,
-                    roadCurve = roadCurve,
+                    lookaheadCurve = effectiveCurve,
                     fogFactor = fogFactor,
                     fogColor = fogColor,
                     fogAlpha = fogAlpha,
@@ -1314,26 +1543,34 @@ fun DrawScope.drawDetailedTrafficCar(
                 )
             }
 
-            if (faceCenterOffsetX != 0f) {
+            val spriteSunSign = if (turnFrame.flipX) -1f else 1f
+            if (faceCenterOffsetX != 0f || turnFrame.flipX) {
                 withTransform({
-                    translate(left = faceCenterOffsetX, top = 0f)
+                    if (faceCenterOffsetX != 0f) {
+                        translate(left = faceCenterOffsetX, top = 0f)
+                    }
+                    if (turnFrame.flipX) {
+                        scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+                    }
                 }) {
                     drawDirectionalLitSprite(
-                        image = bmp,
+                        image = spriteImage,
                         dstW = dstW,
                         dstH = dstH,
                         alpha = fogAlpha,
                         colorFilter = colorFilter,
-                        sunLocalSign = 1f,
+                        sunLocalSign = spriteSunSign,
                         isNight = isNight,
                         enableRelight = !isFarDistant,
                         highlightStrength = 0.14f,
-                        shadowStrength = 0.18f
+                        shadowStrength = 0.18f,
+                        srcOffset = spriteSrcOffset,
+                        srcSize = spriteSrcSize
                     )
                 }
             } else {
                 drawDirectionalLitSprite(
-                    image = bmp,
+                    image = spriteImage,
                     dstW = dstW,
                     dstH = dstH,
                     alpha = fogAlpha,
@@ -1342,25 +1579,90 @@ fun DrawScope.drawDetailedTrafficCar(
                     isNight = isNight,
                     enableRelight = !isFarDistant,
                     highlightStrength = 0.14f,
-                    shadowStrength = 0.18f
+                    shadowStrength = 0.18f,
+                    srcOffset = spriteSrcOffset,
+                    srcSize = spriteSrcSize
+                )
+            }
+
+            // 3.7 Animated spinning tire treads on near tires + spinning alloy spokes on 3/4 sheet side wheels
+            if (!isFarDistant && absSpeed >= 2f) {
+                val treadAlphaMul = when {
+                    !useSheet || isStraightSheetFrame -> 1f
+                    angleTier == 1 -> 0.55f
+                    else -> 0f
+                }
+                if (treadAlphaMul > 0.02f) {
+                    drawCarSpinningTiresOverlay(
+                        car = car,
+                        faceCenterX = nearFaceCenterX,
+                        faceW = nearFaceW,
+                        bodyH = bodyH,
+                        groundYLocal = groundYLocal,
+                        s = s,
+                        absSpeed = absSpeed,
+                        fogFactor = fogFactor,
+                        fogColor = fogColor,
+                        fogAlpha = fogAlpha * treadAlphaMul
+                    )
+                }
+                if (useSheet && (angleTier == 2 || (angleTier == 1 && (car.type == CarType.TRUCK || car.type == CarType.SUV)))) {
+                    drawSheetSideWheelsSpinOverlay(
+                        car = car,
+                        angleTier = angleTier,
+                        dirSign = sideSign,
+                        targetW = targetW,
+                        targetH = targetH,
+                        s = s,
+                        absSpeed = absSpeed,
+                        fogFactor = fogFactor,
+                        fogColor = fogColor,
+                        fogAlpha = fogAlpha
+                    )
+                }
+            }
+
+            // 3.8 Heavy truck details: animated mudflap sway + faint diesel exhaust wisps
+            if (!isFarDistant && car.type == CarType.TRUCK) {
+                val mudflapAlphaMul = when {
+                    !useSheet || isStraightSheetFrame -> 1f
+                    angleTier == 1 -> 0.58f
+                    else -> 0f
+                }
+                drawTruckHeavyDetails(
+                    car = car,
+                    faceCenterX = nearFaceCenterX,
+                    faceW = nearFaceW,
+                    bodyH = bodyH,
+                    groundYLocal = groundYLocal,
+                    s = s,
+                    absSpeed = absSpeed,
+                    animTime = animTime,
+                    fogFactor = fogFactor,
+                    fogColor = fogColor,
+                    fogAlpha = fogAlpha,
+                    mudflapAlphaMul = mudflapAlphaMul
                 )
             }
 
             // 4. Headlights for oncoming vehicles vs red taillights & brake lamps for forward traffic
             if (car.isOncoming) {
-                val (headXRatio, headYRatio, headRadius) = when (car.type) {
-                    CarType.SEDAN -> Triple(0.33f, 0.35f, 34f * s)
-                    CarType.SPORTS_CAR -> Triple(0.35f, 0.39f, 34f * s)
-                    CarType.SUV -> Triple(0.29f, 0.45f, 34f * s)
-                    CarType.PICKUP -> Triple(0.37f, 0.43f, 36f * s)
-                    CarType.MINIBUS -> Triple(0.32f, 0.36f, 32f * s)
-                    CarType.TAXI -> Triple(0.31f, 0.32f, 34f * s)
-                    CarType.TRUCK -> Triple(0.39f, 0.30f, 32f * s)
-                    CarType.POLICE_CRUISER -> Triple(0.35f, 0.35f, 34f * s)
+                val headXRatio: Float
+                val headYRatio: Float
+                val headRadius: Float
+                when (car.type) {
+                    CarType.SEDAN -> { headXRatio = 0.33f; headYRatio = 0.35f; headRadius = 34f * s }
+                    CarType.SPORTS_CAR -> { headXRatio = 0.35f; headYRatio = 0.39f; headRadius = 34f * s }
+                    CarType.SUV -> { headXRatio = 0.29f; headYRatio = 0.45f; headRadius = 34f * s }
+                    CarType.PICKUP -> { headXRatio = 0.37f; headYRatio = 0.43f; headRadius = 36f * s }
+                    CarType.MINIBUS -> { headXRatio = 0.32f; headYRatio = 0.36f; headRadius = 32f * s }
+                    CarType.TAXI -> { headXRatio = 0.31f; headYRatio = 0.32f; headRadius = 34f * s }
+                    CarType.TRUCK -> { headXRatio = 0.39f; headYRatio = 0.30f; headRadius = 32f * s }
+                    CarType.POLICE_CRUISER -> { headXRatio = 0.35f; headYRatio = 0.35f; headRadius = 34f * s }
                 }
-                val headY = -targetH * headYRatio
-                val leftLampX = faceCenterOffsetX - faceW * headXRatio
-                val rightLampX = faceCenterOffsetX + faceW * headXRatio
+                val headY = groundYLocal - bodyH * headYRatio
+                val leftLampX = nearFaceCenterX - nearFaceW * headXRatio
+                val rightLampX = nearFaceCenterX + nearFaceW * headXRatio
                 val headAlpha = (if (isNight) 0.90f else 0.62f) * fogAlpha
 
                 if (isFarDistant) {
@@ -1411,50 +1713,76 @@ fun DrawScope.drawDetailedTrafficCar(
             } else {
                 val isBraking = car.isCrashed || car.brakeStopTimer > 0f || car.isTrafficBraking
                 val tailAlpha = (if (isNight || isBraking) 0.78f else 0.26f) * fogAlpha
-                val (tailXRatio, tailYRatio, tailRadius) = when (car.type) {
-                    CarType.SEDAN -> Triple(0.35f, 0.34f, 20f * s)
-                    CarType.SPORTS_CAR -> Triple(0.33f, 0.43f, 22f * s)
-                    CarType.SUV -> Triple(0.35f, 0.56f, 21f * s)
-                    CarType.PICKUP -> Triple(0.41f, 0.44f, 20f * s)
-                    CarType.MINIBUS -> Triple(0.37f, 0.38f, 20f * s)
-                    CarType.TAXI -> Triple(0.36f, 0.35f, 21f * s)
-                    CarType.TRUCK -> Triple(0.31f, 0.17f, 20f * s)
-                    CarType.POLICE_CRUISER -> Triple(0.35f, 0.36f, 20f * s)
+                val tailXRatio: Float
+                val tailYRatio: Float
+                val tailRadius: Float
+                when (car.type) {
+                    CarType.SEDAN -> {
+                        tailXRatio = 0.35f
+                        tailYRatio = if (useSheet && angleTier > 0) 0.41f else 0.34f
+                        tailRadius = 20f * s
+                    }
+                    CarType.SPORTS_CAR -> {
+                        tailXRatio = if (useSheet) 0.31f else 0.33f
+                        tailYRatio = if (useSheet && angleTier > 0) 0.46f else 0.43f
+                        tailRadius = 22f * s
+                    }
+                    CarType.SUV -> {
+                        tailXRatio = if (useSheet) 0.33f else 0.35f
+                        tailYRatio = if (useSheet) 0.58f else 0.56f
+                        tailRadius = 21f * s
+                    }
+                    CarType.PICKUP -> { tailXRatio = 0.41f; tailYRatio = 0.44f; tailRadius = 20f * s }
+                    CarType.MINIBUS -> { tailXRatio = 0.37f; tailYRatio = 0.38f; tailRadius = 20f * s }
+                    CarType.TAXI -> { tailXRatio = 0.36f; tailYRatio = 0.35f; tailRadius = 21f * s }
+                    CarType.TRUCK -> {
+                        tailXRatio = 0.31f
+                        tailYRatio = if (useSheet) 0.20f else 0.17f
+                        tailRadius = 20f * s
+                    }
+                    CarType.POLICE_CRUISER -> { tailXRatio = 0.35f; tailYRatio = 0.36f; tailRadius = 20f * s }
                 }
-                val tailY = -targetH * tailYRatio
-                val leftTailX = faceCenterOffsetX - faceW * tailXRatio
-                val rightTailX = faceCenterOffsetX + faceW * tailXRatio
+                val baseTailY = groundYLocal - bodyH * tailYRatio
+                val tiltLift = if (useSheet && angleTier == 2 && (car.type == CarType.SEDAN || car.type == CarType.SPORTS_CAR)) {
+                    bodyH * 0.028f * sideSign
+                } else {
+                    0f
+                }
+                val leftTailY = baseTailY - tiltLift
+                val rightTailY = baseTailY + tiltLift
+                val leftTailX = nearFaceCenterX - nearFaceW * tailXRatio
+                val rightTailX = nearFaceCenterX + nearFaceW * tailXRatio
                 if (isFarDistant) {
                     if (isNight || isBraking || fogAlpha > 0.35f) {
                         val dotCol = Color(0xFFFF1744).copy(alpha = tailAlpha * 0.85f)
-                        drawCircle(dotCol, (tailRadius * 0.48f).coerceAtLeast(1f), Offset(leftTailX, tailY))
-                        drawCircle(dotCol, (tailRadius * 0.48f).coerceAtLeast(1f), Offset(rightTailX, tailY))
+                        drawCircle(dotCol, (tailRadius * 0.48f).coerceAtLeast(1f), Offset(leftTailX, leftTailY))
+                        drawCircle(dotCol, (tailRadius * 0.48f).coerceAtLeast(1f), Offset(rightTailX, rightTailY))
                     }
                 } else {
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(Color(0xFFFF1744).copy(alpha = tailAlpha), Color.Transparent),
-                            center = Offset(leftTailX, tailY),
+                            center = Offset(leftTailX, leftTailY),
                             radius = tailRadius
                         ),
                         radius = tailRadius,
-                        center = Offset(leftTailX, tailY)
+                        center = Offset(leftTailX, leftTailY)
                     )
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(Color(0xFFFF1744).copy(alpha = tailAlpha), Color.Transparent),
-                            center = Offset(rightTailX, tailY),
+                            center = Offset(rightTailX, rightTailY),
                             radius = tailRadius
                         ),
                         radius = tailRadius,
-                        center = Offset(rightTailX, tailY)
+                        center = Offset(rightTailX, rightTailY)
                     )
                     if (isBraking) {
                         val coreW = 11f * s
                         val coreH = 5.5f * s
                         val coreCol = Color(0xFFFF8A80).copy(alpha = (0.85f * fogAlpha).coerceIn(0f, 1f))
-                        drawOval(coreCol, Offset(leftTailX - coreW * 0.5f, tailY - coreH * 0.5f), Size(coreW, coreH))
-                        drawOval(coreCol, Offset(rightTailX - coreW * 0.5f, tailY - coreH * 0.5f), Size(coreW, coreH))
+                        drawOval(coreCol, Offset(leftTailX - coreW * 0.5f, leftTailY - coreH * 0.5f), Size(coreW, coreH))
+                        drawOval(coreCol, Offset(rightTailX - coreW * 0.5f, rightTailY - coreH * 0.5f), Size(coreW, coreH))
                     }
                 }
             }
@@ -1466,40 +1794,40 @@ fun DrawScope.drawDetailedTrafficCar(
                     val showLeft = car.isCrashed || car.hazardTimer > 0f || car.turnSignalDir < 0
                     val showRight = car.isCrashed || car.hazardTimer > 0f || car.turnSignalDir > 0
                     val hazYRatio = when (car.type) {
-                        CarType.SEDAN -> 0.32f
-                        CarType.SPORTS_CAR -> 0.37f
-                        CarType.SUV -> 0.54f
+                        CarType.SEDAN -> if (useSheet && angleTier > 0) 0.39f else 0.32f
+                        CarType.SPORTS_CAR -> if (useSheet && angleTier > 0) 0.43f else 0.37f
+                        CarType.SUV -> if (useSheet) 0.56f else 0.54f
                         CarType.PICKUP -> 0.42f
                         CarType.MINIBUS -> 0.36f
                         CarType.TAXI -> 0.33f
                         CarType.TRUCK -> 0.33f
                         CarType.POLICE_CRUISER -> 0.33f
                     }
-                    val hazY = -targetH * hazYRatio
-                    val hazXOff = faceW * 0.45f
+                    val hazY = groundYLocal - bodyH * hazYRatio
+                    val hazXOff = nearFaceW * 0.45f
                     val hazR = 26f * s
                     val hazAlpha = 0.86f * fogAlpha
                     if (isFarDistant) {
                         if (showLeft) {
-                            drawCircle(Color(0xFFFFAB00).copy(alpha = hazAlpha), (hazR * 0.4f).coerceAtLeast(2f), Offset(faceCenterOffsetX - hazXOff, hazY))
+                            drawCircle(Color(0xFFFFAB00).copy(alpha = hazAlpha), (hazR * 0.4f).coerceAtLeast(2f), Offset(nearFaceCenterX - hazXOff, hazY))
                         }
                         if (showRight) {
-                            drawCircle(Color(0xFFFFAB00).copy(alpha = hazAlpha), (hazR * 0.4f).coerceAtLeast(2f), Offset(faceCenterOffsetX + hazXOff, hazY))
+                            drawCircle(Color(0xFFFFAB00).copy(alpha = hazAlpha), (hazR * 0.4f).coerceAtLeast(2f), Offset(nearFaceCenterX + hazXOff, hazY))
                         }
                     } else {
                         if (showLeft) {
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(Color(0xFFFFAB00).copy(alpha = hazAlpha), Color(0xFFFF6D00).copy(alpha = hazAlpha * 0.4f), Color.Transparent),
-                                    center = Offset(faceCenterOffsetX - hazXOff, hazY),
+                                    center = Offset(nearFaceCenterX - hazXOff, hazY),
                                     radius = hazR
                                 ),
                                 radius = hazR,
-                                center = Offset(faceCenterOffsetX - hazXOff, hazY)
+                                center = Offset(nearFaceCenterX - hazXOff, hazY)
                             )
                             drawOval(
                                 color = Color(0xFFFFE57F).copy(alpha = hazAlpha),
-                                topLeft = Offset(faceCenterOffsetX - hazXOff - 5f * s, hazY - 4f * s),
+                                topLeft = Offset(nearFaceCenterX - hazXOff - 5f * s, hazY - 4f * s),
                                 size = Size(10f * s, 8f * s)
                             )
                         }
@@ -1507,15 +1835,15 @@ fun DrawScope.drawDetailedTrafficCar(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(Color(0xFFFFAB00).copy(alpha = hazAlpha), Color(0xFFFF6D00).copy(alpha = hazAlpha * 0.4f), Color.Transparent),
-                                    center = Offset(faceCenterOffsetX + hazXOff, hazY),
+                                    center = Offset(nearFaceCenterX + hazXOff, hazY),
                                     radius = hazR
                                 ),
                                 radius = hazR,
-                                center = Offset(faceCenterOffsetX + hazXOff, hazY)
+                                center = Offset(nearFaceCenterX + hazXOff, hazY)
                             )
                             drawOval(
                                 color = Color(0xFFFFE57F).copy(alpha = hazAlpha),
-                                topLeft = Offset(faceCenterOffsetX + hazXOff - 5f * s, hazY - 4f * s),
+                                topLeft = Offset(nearFaceCenterX + hazXOff - 5f * s, hazY - 4f * s),
                                 size = Size(10f * s, 8f * s)
                             )
                         }
@@ -1525,8 +1853,8 @@ fun DrawScope.drawDetailedTrafficCar(
 
             // 4.6 Metallic collision sparks & impact flash at the contact corner/bumper
             if (car.isCrashed && car.crashImpactTimer > 0.12f && !isFarDistant) {
-                val sparkOriginX = faceCenterOffsetX + car.crashSparkSide * faceW * 0.28f
-                val sparkOriginY = -targetH * 0.24f
+                val sparkOriginX = nearFaceCenterX + car.crashSparkSide * nearFaceW * 0.28f
+                val sparkOriginY = groundYLocal - bodyH * 0.24f
                 val sparkAge = (1f - (car.crashImpactTimer / 1.25f)).coerceIn(0f, 1f)
                 if (car.crashImpactTimer > 0.72f) {
                     val flashAlpha = (((car.crashImpactTimer - 0.72f) / 0.53f) * 0.85f * fogAlpha).coerceIn(0f, 0.90f)
@@ -1570,10 +1898,10 @@ fun DrawScope.drawDetailedTrafficCar(
             }
 
             if (!isFarDistant && car.type == CarType.TRUCK && (isNight || fogFactor < 0.6f)) {
-                val topY = -targetH * 0.89f
+                val topY = groundYLocal - bodyH * 0.89f
                 val markerAlpha = (if (isNight) 0.55f else 0.28f) * fogAlpha
                 for (mIdx in truckMarkerOffsets.indices) {
-                    val mx = faceCenterOffsetX + faceW * truckMarkerOffsets[mIdx]
+                    val mx = nearFaceCenterX + nearFaceW * truckMarkerOffsets[mIdx]
                     val col = if (truckMarkerOffsets[mIdx] == 0f) Color(0xFFFF3D00) else Color(0xFFFFAB00)
                     drawCircle(
                         brush = Brush.radialGradient(
@@ -1586,26 +1914,26 @@ fun DrawScope.drawDetailedTrafficCar(
                     )
                 }
             } else if (!isFarDistant && car.type == CarType.TAXI) {
-                val roofY = -targetH * 0.91f
+                val roofY = groundYLocal - bodyH * 0.91f
                 val roofAlpha = (if (isNight) 0.65f else 0.32f) * fogAlpha
                 val glowR = 20f * s
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(Color(0xFFFFEE58).copy(alpha = roofAlpha), Color.Transparent),
-                        center = Offset(faceCenterOffsetX, roofY),
+                        center = Offset(nearFaceCenterX, roofY),
                         radius = glowR
                     ),
                     radius = glowR,
-                    center = Offset(faceCenterOffsetX, roofY)
+                    center = Offset(nearFaceCenterX, roofY)
                 )
             } else if (car.type == CarType.POLICE_CRUISER) {
                 val blink = (System.currentTimeMillis() / 160) % 2 == 0L
                 val leftCol = if (blink) Color(0xFFFF1744) else Color(0xFF2979FF)
                 val rightCol = if (blink) Color(0xFF2979FF) else Color(0xFFFF1744)
-                val barY = -targetH * 0.94f
+                val barY = groundYLocal - bodyH * 0.94f
                 val barAlpha = (if (isNight) 0.62f else 0.38f) * fogAlpha
-                val leftBarX = faceCenterOffsetX - faceW * 0.14f
-                val rightBarX = faceCenterOffsetX + faceW * 0.14f
+                val leftBarX = nearFaceCenterX - nearFaceW * 0.14f
+                val rightBarX = nearFaceCenterX + nearFaceW * 0.14f
                 if (isFarDistant) {
                     drawCircle(leftCol.copy(alpha = barAlpha * 0.75f), 14f * s, Offset(leftBarX, barY))
                     drawCircle(rightCol.copy(alpha = barAlpha * 0.75f), 14f * s, Offset(rightBarX, barY))
@@ -1756,6 +2084,559 @@ fun DrawScope.drawDetailedTrafficCar(
     }
 }
 
+private fun DrawScope.drawCarBrakeSmokeWisps(
+    car: TrafficVehicle,
+    baseX: Float,
+    groundY: Float,
+    faceW: Float,
+    s: Float,
+    absSpeed: Float,
+    animTime: Float,
+    fogAlpha: Float
+) {
+    val smokeEnv = (car.brakeSmokeTimer / 0.32f).coerceIn(0f, 1f) *
+        ((absSpeed - 12f) / 60f).coerceIn(0.28f, 1f)
+    val baseAlpha = (0.36f * smokeEnv * fogAlpha).coerceIn(0f, 0.42f)
+    if (baseAlpha <= 0.015f) return
+
+    val tireXRatio = when (car.type) {
+        CarType.TRUCK -> if (car.isOncoming) 0.384f else 0.358f
+        CarType.MINIBUS -> if (car.isOncoming) 0.355f else 0.380f
+        CarType.SUV -> if (car.isOncoming) 0.367f else 0.402f
+        CarType.TAXI -> 0.381f
+        else -> 0.405f
+    }
+
+    for (sideIdx in 0..1) {
+        val side = if (sideIdx == 0) -1f else 1f
+        val wx = baseX + side * faceW * tireXRatio
+        for (k in 0..3) {
+            val drift = ((animTime * 4.4f + k * 0.25f + car.id * 0.37f + sideIdx * 0.13f) % 1f)
+            val puffX = wx + side * (2.5f + drift * 13.5f) * s + sin(animTime * 8.5f + k * 1.9f) * 2.2f * s
+            val puffY = groundY - (2.0f + drift * 17.5f) * s
+            val puffR = (4.2f + drift * 8.2f) * s
+            val puffAlpha = baseAlpha * (1f - drift)
+            if (puffAlpha > 0.015f) {
+                drawCircle(
+                    color = Color(0xFFD5DCE4).copy(alpha = puffAlpha * 0.48f),
+                    radius = puffR * 1.32f,
+                    center = Offset(puffX, puffY)
+                )
+                drawCircle(
+                    color = Color(0xFFF2F5F8).copy(alpha = puffAlpha * 0.72f),
+                    radius = puffR * 0.74f,
+                    center = Offset(puffX, puffY)
+                )
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawCarSpinningTiresOverlay(
+    car: TrafficVehicle,
+    faceCenterX: Float,
+    faceW: Float,
+    bodyH: Float,
+    groundYLocal: Float = 0f,
+    s: Float,
+    absSpeed: Float,
+    fogFactor: Float,
+    fogColor: Color,
+    fogAlpha: Float
+) {
+    if (absSpeed < 2f || fogAlpha <= 0.01f) return
+    val speedRatio = (absSpeed / 100f).coerceIn(0f, 1.4f)
+    val treadPhase = (car.wheelPhase * 0.22f) % 1f
+    val fogT = (fogFactor * 0.50f).coerceIn(0f, 0.58f)
+
+    if (!car.isOncoming && (car.type == CarType.TRUCK || car.type == CarType.MINIBUS)) {
+        val outerCx: Float
+        val innerCx: Float
+        val tireHalfW: Float
+        val botYRatio: Float
+        val topYRatio: Float
+        if (car.type == CarType.TRUCK) {
+            outerCx = 0.418f
+            innerCx = 0.295f
+            tireHalfW = 0.054f
+            botYRatio = 0.004f
+            topYRatio = 0.062f
+        } else {
+            outerCx = 0.431f
+            innerCx = 0.328f
+            tireHalfW = 0.047f
+            botYRatio = 0.004f
+            topYRatio = 0.120f
+        }
+        val halfW = faceW * tireHalfW
+        val botY = groundYLocal - bodyH * botYRatio
+        val topY = groundYLocal - bodyH * topYRatio
+        for (sideIdx in 0..1) {
+            val side = if (sideIdx == 0) -1f else 1f
+            drawSingleTireTreadBand(
+                cx = faceCenterX + side * faceW * outerCx,
+                halfW = halfW,
+                botY = botY,
+                topY = topY,
+                s = s,
+                treadPhase = treadPhase,
+                speedRatio = speedRatio,
+                fogT = fogT,
+                fogColor = fogColor,
+                fogAlpha = fogAlpha
+            )
+            drawSingleTireTreadBand(
+                cx = faceCenterX + side * faceW * innerCx,
+                halfW = halfW,
+                botY = botY,
+                topY = topY,
+                s = s,
+                treadPhase = (treadPhase + 0.35f) % 1f,
+                speedRatio = speedRatio,
+                fogT = fogT,
+                fogColor = fogColor,
+                fogAlpha = fogAlpha
+            )
+        }
+        return
+    }
+
+    val cxRatio: Float
+    val halfWRatio: Float
+    val botYRatio = 0.004f
+    val topYRatio: Float
+    if (car.isOncoming) {
+        when (car.type) {
+            CarType.SEDAN -> { cxRatio = 0.408f; halfWRatio = 0.064f; topYRatio = 0.102f }
+            CarType.SPORTS_CAR -> { cxRatio = 0.410f; halfWRatio = 0.068f; topYRatio = 0.075f }
+            CarType.SUV -> { cxRatio = 0.367f; halfWRatio = 0.082f; topYRatio = 0.245f }
+            CarType.PICKUP -> { cxRatio = 0.401f; halfWRatio = 0.068f; topYRatio = 0.245f }
+            CarType.MINIBUS -> { cxRatio = 0.355f; halfWRatio = 0.052f; topYRatio = 0.135f }
+            CarType.TAXI -> { cxRatio = 0.382f; halfWRatio = 0.056f; topYRatio = 0.108f }
+            CarType.TRUCK -> { cxRatio = 0.384f; halfWRatio = 0.060f; topYRatio = 0.132f }
+            CarType.POLICE_CRUISER -> { cxRatio = 0.410f; halfWRatio = 0.064f; topYRatio = 0.112f }
+        }
+    } else {
+        when (car.type) {
+            CarType.SEDAN -> { cxRatio = 0.410f; halfWRatio = 0.064f; topYRatio = 0.112f }
+            CarType.SPORTS_CAR -> { cxRatio = 0.408f; halfWRatio = 0.072f; topYRatio = 0.130f }
+            CarType.SUV -> { cxRatio = 0.402f; halfWRatio = 0.078f; topYRatio = 0.220f }
+            CarType.PICKUP -> { cxRatio = 0.400f; halfWRatio = 0.068f; topYRatio = 0.112f }
+            CarType.TAXI -> { cxRatio = 0.381f; halfWRatio = 0.056f; topYRatio = 0.155f }
+            CarType.POLICE_CRUISER -> { cxRatio = 0.410f; halfWRatio = 0.062f; topYRatio = 0.118f }
+            CarType.MINIBUS -> { cxRatio = 0.380f; halfWRatio = 0.095f; topYRatio = 0.120f }
+            CarType.TRUCK -> { cxRatio = 0.358f; halfWRatio = 0.105f; topYRatio = 0.062f }
+        }
+    }
+
+    val halfW = faceW * halfWRatio
+    val botY = groundYLocal - bodyH * botYRatio
+    val topY = groundYLocal - bodyH * topYRatio
+    for (sideIdx in 0..1) {
+        val side = if (sideIdx == 0) -1f else 1f
+        drawSingleTireTreadBand(
+            cx = faceCenterX + side * faceW * cxRatio,
+            halfW = halfW,
+            botY = botY,
+            topY = topY,
+            s = s,
+            treadPhase = treadPhase,
+            speedRatio = speedRatio,
+            fogT = fogT,
+            fogColor = fogColor,
+            fogAlpha = fogAlpha
+        )
+    }
+}
+
+private fun DrawScope.drawSheetSideWheelsSpinOverlay(
+    car: TrafficVehicle,
+    angleTier: Int,
+    dirSign: Float,
+    targetW: Float,
+    targetH: Float,
+    s: Float,
+    absSpeed: Float,
+    fogFactor: Float,
+    fogColor: Color,
+    fogAlpha: Float
+) {
+    if (absSpeed < 2f || fogAlpha <= 0.01f) return
+    val nearCxNorm: Float
+    val nearCyNorm: Float
+    val nearRxNorm: Float
+    val nearRyNorm: Float
+    val farCxNorm: Float
+    val farCyNorm: Float
+    val farRxNorm: Float
+    val farRyNorm: Float
+
+    when (car.type) {
+        CarType.SEDAN -> {
+            if (angleTier < 2) return
+            if (car.isOncoming) {
+                nearCxNorm = 0.015f; nearCyNorm = 0.165f; nearRxNorm = 0.034f; nearRyNorm = 0.085f
+                farCxNorm = 0.390f; farCyNorm = 0.340f; farRxNorm = 0.024f; farRyNorm = 0.070f
+            } else {
+                nearCxNorm = 0.052f; nearCyNorm = 0.160f; nearRxNorm = 0.036f; nearRyNorm = 0.088f
+                farCxNorm = 0.415f; farCyNorm = 0.340f; farRxNorm = 0.024f; farRyNorm = 0.072f
+            }
+        }
+        CarType.SPORTS_CAR -> {
+            if (angleTier < 2) return
+            if (car.isOncoming) {
+                nearCxNorm = 0.060f; nearCyNorm = 0.170f; nearRxNorm = 0.040f; nearRyNorm = 0.090f
+                farCxNorm = 0.390f; farCyNorm = 0.360f; farRxNorm = 0.026f; farRyNorm = 0.078f
+            } else {
+                nearCxNorm = 0.072f; nearCyNorm = 0.170f; nearRxNorm = 0.042f; nearRyNorm = 0.092f
+                farCxNorm = 0.405f; farCyNorm = 0.370f; farRxNorm = 0.028f; farRyNorm = 0.080f
+            }
+        }
+        CarType.SUV -> {
+            if (angleTier == 1) {
+                if (car.isOncoming) {
+                    nearCxNorm = 0.174f; nearCyNorm = 0.185f; nearRxNorm = 0.026f; nearRyNorm = 0.088f
+                    farCxNorm = 0.270f; farCyNorm = 0.250f; farRxNorm = 0.016f; farRyNorm = 0.065f
+                } else {
+                    nearCxNorm = 0.175f; nearCyNorm = 0.185f; nearRxNorm = 0.028f; nearRyNorm = 0.088f
+                    farCxNorm = 0.265f; farCyNorm = 0.250f; farRxNorm = 0.016f; farRyNorm = 0.065f
+                }
+            } else {
+                if (car.isOncoming) {
+                    nearCxNorm = -0.022f; nearCyNorm = 0.185f; nearRxNorm = 0.044f; nearRyNorm = 0.092f
+                    farCxNorm = 0.375f; farCyNorm = 0.270f; farRxNorm = 0.030f; farRyNorm = 0.080f
+                } else {
+                    nearCxNorm = 0.018f; nearCyNorm = 0.190f; nearRxNorm = 0.042f; nearRyNorm = 0.092f
+                    farCxNorm = 0.395f; farCyNorm = 0.250f; farRxNorm = 0.030f; farRyNorm = 0.080f
+                }
+            }
+        }
+        CarType.TRUCK -> {
+            if (angleTier == 1) {
+                if (car.isOncoming) {
+                    nearCxNorm = 0.088f; nearCyNorm = 0.145f; nearRxNorm = 0.018f; nearRyNorm = 0.070f
+                    farCxNorm = 0.248f; farCyNorm = 0.190f; farRxNorm = 0.016f; farRyNorm = 0.062f
+                } else {
+                    nearCxNorm = 0.082f; nearCyNorm = 0.145f; nearRxNorm = 0.022f; nearRyNorm = 0.076f
+                    farCxNorm = 0.305f; farCyNorm = 0.240f; farRxNorm = 0.014f; farRyNorm = 0.060f
+                }
+            } else {
+                if (car.isOncoming) {
+                    nearCxNorm = -0.022f; nearCyNorm = 0.150f; nearRxNorm = 0.024f; nearRyNorm = 0.075f
+                    farCxNorm = 0.272f; farCyNorm = 0.200f; farRxNorm = 0.024f; farRyNorm = 0.068f
+                } else {
+                    nearCxNorm = 0.011f; nearCyNorm = 0.145f; nearRxNorm = 0.032f; nearRyNorm = 0.078f
+                    farCxNorm = 0.415f; farCyNorm = 0.230f; farRxNorm = 0.022f; farRyNorm = 0.066f
+                }
+            }
+        }
+        else -> return
+    }
+
+    val fogT = (fogFactor * 0.50f).coerceIn(0f, 0.58f)
+    val rotDir = dirSign * (if (car.isOncoming) -1f else 1f)
+    val spinPhase = car.wheelPhase * 1.45f * rotDir
+    val spokes = if (car.type == CarType.TRUCK) 4 else 5
+
+    drawSheetWheelRimSpin(
+        cx = nearCxNorm * dirSign * targetW,
+        cy = -nearCyNorm * targetH,
+        rx = nearRxNorm * targetW,
+        ry = nearRyNorm * targetH,
+        s = s,
+        absSpeed = absSpeed,
+        spinPhase = spinPhase,
+        spokes = spokes,
+        depthWeight = 1f,
+        fogT = fogT,
+        fogColor = fogColor,
+        fogAlpha = fogAlpha
+    )
+    drawSheetWheelRimSpin(
+        cx = farCxNorm * dirSign * targetW,
+        cy = -farCyNorm * targetH,
+        rx = farRxNorm * targetW,
+        ry = farRyNorm * targetH,
+        s = s,
+        absSpeed = absSpeed,
+        spinPhase = spinPhase + 0.9f,
+        spokes = spokes,
+        depthWeight = 0.80f,
+        fogT = fogT,
+        fogColor = fogColor,
+        fogAlpha = fogAlpha
+    )
+}
+
+private fun DrawScope.drawSheetWheelRimSpin(
+    cx: Float,
+    cy: Float,
+    rx: Float,
+    ry: Float,
+    s: Float,
+    absSpeed: Float,
+    spinPhase: Float,
+    spokes: Int,
+    depthWeight: Float,
+    fogT: Float,
+    fogColor: Color,
+    fogAlpha: Float
+) {
+    if (rx < 1.2f || ry < 1.2f) return
+    val rimRx = rx * 0.54f
+    val rimRy = ry * 0.54f
+    val hubRx = rx * 0.16f
+    val hubRy = ry * 0.16f
+    val speedNorm = (absSpeed / 125f).coerceIn(0f, 1f)
+    val blurT = ((absSpeed - 60f) / 65f).coerceIn(0f, 1f)
+
+    val alloyCol = lerpColor(Color(0xFFDDE6F2), fogColor, fogT)
+    val darkCol = lerpColor(Color(0xFF141820), fogColor, fogT)
+
+    // Translucent spinning alloy spokes + shadow edge
+    val spokeAlpha = (0.38f - speedNorm * 0.14f) * fogAlpha * depthWeight
+    val spokeStep = 6.2831855f / spokes
+    val darkW = (rx * 0.22f).coerceAtLeast(1.1f * s).coerceAtLeast(1.0f)
+    val brightW = (rx * 0.13f).coerceAtLeast(0.8f * s).coerceAtLeast(0.7f)
+    for (i in 0 until spokes) {
+        val ang = spinPhase + i * spokeStep
+        val dx = kotlin.math.cos(ang)
+        val dy = kotlin.math.sin(ang)
+        drawLine(
+            color = darkCol.copy(alpha = spokeAlpha * 0.65f),
+            start = Offset(cx + dx * hubRx, cy + dy * hubRy),
+            end = Offset(cx + dx * rimRx * 0.96f, cy + dy * rimRy * 0.96f),
+            strokeWidth = darkW
+        )
+        drawLine(
+            color = alloyCol.copy(alpha = spokeAlpha),
+            start = Offset(cx + dx * hubRx, cy + dy * hubRy),
+            end = Offset(cx + dx * rimRx * 0.92f, cy + dy * rimRy * 0.92f),
+            strokeWidth = brightW
+        )
+    }
+
+    // Center hub cap glint
+    drawOval(
+        color = alloyCol.copy(alpha = 0.28f * fogAlpha * depthWeight),
+        topLeft = Offset(cx - hubRx, cy - hubRy),
+        size = Size(hubRx * 2f, hubRy * 2f)
+    )
+
+    // High-speed spin blur ring + rotating tread glint arcs (>60 km/h)
+    if (blurT > 0.02f) {
+        val ringAlpha = blurT * 0.36f * fogAlpha * depthWeight
+        val ringW = (rx * 0.18f).coerceAtLeast(1.0f)
+        val ringRx = rimRx * 0.78f
+        val ringRy = rimRy * 0.78f
+        val step = 0.7853982f // PI / 4 (8-segment zero-alloc blur ring)
+        var prevX = cx + ringRx
+        var prevY = cy
+        for (k in 1..8) {
+            val a = k * step
+            val nx = cx + kotlin.math.cos(a) * ringRx
+            val ny = cy + kotlin.math.sin(a) * ringRy
+            drawLine(
+                color = alloyCol.copy(alpha = ringAlpha),
+                start = Offset(prevX, prevY),
+                end = Offset(nx, ny),
+                strokeWidth = ringW
+            )
+            prevX = nx
+            prevY = ny
+        }
+
+        // Dual opposing outer shoulder motion streaks
+        val streakAlpha = blurT * 0.26f * fogAlpha * depthWeight
+        val treadRx = rx * 0.84f
+        val treadRy = ry * 0.84f
+        for (arcIdx in 0..1) {
+            val a0 = spinPhase * 1.4f + arcIdx * 3.1415927f
+            val a1 = a0 + 0.55f
+            drawLine(
+                color = alloyCol.copy(alpha = streakAlpha),
+                start = Offset(cx + kotlin.math.cos(a0) * treadRx, cy + kotlin.math.sin(a0) * treadRy),
+                end = Offset(cx + kotlin.math.cos(a1) * treadRx, cy + kotlin.math.sin(a1) * treadRy),
+                strokeWidth = (rx * 0.12f).coerceAtLeast(0.8f)
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawSingleTireTreadBand(
+    cx: Float,
+    halfW: Float,
+    botY: Float,
+    topY: Float,
+    s: Float,
+    treadPhase: Float,
+    speedRatio: Float,
+    fogT: Float,
+    fogColor: Color,
+    fogAlpha: Float
+) {
+    val tireH = botY - topY
+    if (halfW < 1.1f || tireH < 1.4f) return
+
+    clipRect(left = cx - halfW, top = topY, right = cx + halfW, bottom = botY) {
+        if (speedRatio > 0.25f) {
+            val blurAlpha = ((speedRatio - 0.25f) * 0.42f * fogAlpha).coerceIn(0f, 0.36f)
+            val blurCol = lerpColor(Color(0xFF282D35), fogColor, fogT).copy(alpha = blurAlpha)
+            drawRect(
+                color = blurCol,
+                topLeft = Offset(cx - halfW * 0.56f, topY),
+                size = Size(halfW * 1.12f, tireH)
+            )
+        }
+
+        val bandCount = if (tireH > 16f * s) 4 else 3
+        val step = tireH / (bandCount - 1).toFloat()
+        val grooveAlpha = ((0.66f - speedRatio * 0.22f) * fogAlpha).coerceIn(0.24f, 0.66f)
+        val sheenAlpha = ((0.18f + speedRatio * 0.14f) * fogAlpha).coerceIn(0.10f, 0.32f)
+        val grooveStroke = (1.35f * s + speedRatio * 0.65f * s).coerceIn(0.8f, 3.4f)
+        val sheenStroke = (1.05f * s + speedRatio * 0.45f * s).coerceIn(0.65f, 2.4f)
+
+        val grooveCol = lerpColor(Color(0xFF07080A), fogColor, fogT * 0.45f).copy(alpha = grooveAlpha)
+        val sipeCol = grooveCol.copy(alpha = grooveAlpha * 0.68f)
+
+        for (i in -1 until bandCount) {
+            val cy = topY + (i + treadPhase) * step
+            val normY = ((cy - topY) / tireH).coerceIn(0f, 1f)
+            val sheenBell = (0.35f + 0.65f * sin(normY * Math.PI.toFloat())).coerceIn(0f, 1f)
+            val sheenCol = lerpColor(Color(0xFFD6DDE6), fogColor, fogT).copy(alpha = sheenAlpha * sheenBell)
+
+            drawLine(
+                color = sheenCol,
+                start = Offset(cx - halfW * 0.72f, cy - 1.3f * s),
+                end = Offset(cx + halfW * 0.72f, cy - 1.3f * s),
+                strokeWidth = sheenStroke,
+                cap = StrokeCap.Round
+            )
+
+            val bow = (1.45f * s) * (0.4f + normY * 0.8f)
+            drawLine(
+                color = grooveCol,
+                start = Offset(cx - halfW * 0.84f, cy),
+                end = Offset(cx, cy + bow),
+                strokeWidth = grooveStroke,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = grooveCol,
+                start = Offset(cx, cy + bow),
+                end = Offset(cx + halfW * 0.84f, cy),
+                strokeWidth = grooveStroke,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = sipeCol,
+                start = Offset(cx, cy - step * 0.22f),
+                end = Offset(cx, cy + step * 0.34f),
+                strokeWidth = (1.0f * s).coerceAtLeast(0.6f),
+                cap = StrokeCap.Round
+            )
+        }
+
+        if (speedRatio > 0.45f) {
+            val streakAlpha = ((speedRatio - 0.45f) * 0.46f * fogAlpha).coerceIn(0f, 0.34f)
+            val shimmerShift = ((treadPhase * 2f) % 1f) * (tireH * 0.35f)
+            val streakCol = lerpColor(Color(0xFFDDE4EC), fogColor, fogT).copy(alpha = streakAlpha)
+            val streakW = (1.0f * s).coerceAtLeast(0.7f)
+            for (lIdx in carTireBlurLanes.indices) {
+                val lx = cx + halfW * carTireBlurLanes[lIdx]
+                drawLine(
+                    color = streakCol,
+                    start = Offset(lx, topY + shimmerShift * 0.4f),
+                    end = Offset(lx, botY - 1.0f * s),
+                    strokeWidth = streakW,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawTruckHeavyDetails(
+    car: TrafficVehicle,
+    faceCenterX: Float,
+    faceW: Float,
+    bodyH: Float,
+    groundYLocal: Float = 0f,
+    s: Float,
+    absSpeed: Float,
+    animTime: Float,
+    fogFactor: Float,
+    fogColor: Color,
+    fogAlpha: Float,
+    mudflapAlphaMul: Float = 1f
+) {
+    val sp = (absSpeed / 90f).coerceIn(0f, 1.25f)
+    val fogT = (fogFactor * 0.50f).coerceIn(0f, 0.58f)
+
+    // 1. Rear mudflap sway fluttering with road speed & body roll
+    if (!car.isOncoming && absSpeed >= 4f && mudflapAlphaMul > 0.02f) {
+        val flapW = faceW * 0.214f
+        val flapH = bodyH * 0.022f
+        val trimH = bodyH * 0.011f
+        val flapBaseY = groundYLocal - bodyH * 0.072f
+        val rollSwayX = -car.bodyRollDeg * 0.32f * s
+        val flapBodyCol = lerpColor(Color(0xFF171B22), fogColor, fogT).copy(alpha = 0.82f * fogAlpha * mudflapAlphaMul)
+        val flapTrimCol = lerpColor(Color(0xFFD5E1EC), fogColor, fogT).copy(alpha = 0.85f * fogAlpha * mudflapAlphaMul)
+
+        for (sideIdx in 0..1) {
+            val side = if (sideIdx == 0) -1f else 1f
+            val flutter = sin(animTime * (14f + sp * 9f) + car.id * 1.3f + sideIdx * 0.85f) *
+                (0.9f + sp * 2.0f) * s
+            val liftY = -abs(flutter) * 0.32f
+            val fx = faceCenterX + side * faceW * 0.357f + rollSwayX + flutter
+            val fy = flapBaseY + liftY
+            drawRect(
+                color = flapBodyCol,
+                topLeft = Offset(fx - flapW * 0.5f, fy - flapH),
+                size = Size(flapW, flapH)
+            )
+            drawRect(
+                color = flapTrimCol,
+                topLeft = Offset(fx - flapW * 0.46f, fy - trimH),
+                size = Size(flapW * 0.92f, trimH)
+            )
+        }
+    }
+
+    // 2. Faint diesel exhaust soot puffs when cruising or accelerating
+    if (absSpeed > 15f && !car.isCrashed) {
+        val throttleFactor = if (car.isTrafficBraking || car.brakeStopTimer > 0f) 0.35f else 1.0f
+        val exhaustAlpha = (0.20f * throttleFactor * fogAlpha).coerceIn(0f, 0.24f)
+        if (exhaustAlpha > 0.015f) {
+            val exX = faceCenterX - faceW * (if (car.isOncoming) 0.40f else 0.24f)
+            val exY = groundYLocal - bodyH * (if (car.isOncoming) 0.14f else 0.10f)
+            val puffRate = 2.6f + sp * 1.8f
+            val sootColOuter = lerpColor(Color(0xFF424850), fogColor, fogT)
+            val sootColInner = lerpColor(Color(0xFF5D6570), fogColor, fogT)
+
+            for (k in 0..2) {
+                val drift = ((animTime * puffRate + k * 0.33f + car.id * 0.29f) % 1f)
+                val px = exX - drift * (10f + sp * 6f) * s + sin(animTime * 5f + k * 2.1f) * 2.2f * s
+                val py = exY - drift * (18f + sp * 10f) * s
+                val r = (3.4f + drift * 7.2f) * s
+                val alpha = exhaustAlpha * (1f - drift)
+                if (alpha > 0.01f) {
+                    drawCircle(
+                        color = sootColOuter.copy(alpha = alpha * 0.65f),
+                        radius = r * 1.25f,
+                        center = Offset(px, py)
+                    )
+                    drawCircle(
+                        color = sootColInner.copy(alpha = alpha),
+                        radius = r * 0.72f,
+                        center = Offset(px, py)
+                    )
+                }
+            }
+        }
+    }
+}
+
 private fun DrawScope.drawTrafficSideFlank3D(
     car: TrafficVehicle,
     s: Float,
@@ -1765,7 +2646,7 @@ private fun DrawScope.drawTrafficSideFlank3D(
     sideSign: Float,
     sideProjW: Float,
     absTurn: Float,
-    roadCurve: Float,
+    lookaheadCurve: Float,
     fogFactor: Float,
     fogColor: Color,
     fogAlpha: Float,
@@ -2024,51 +2905,106 @@ private fun DrawScope.drawTrafficSideFlank3D(
         }
     }
 
-    // 4. Side wheels (front tire steers dynamically into lane changes & road curves)
+    // 4. Side wheels with rotating wheelPhase spokes, high-speed spin blur rings (>75 km/h),
+    // and realistic upright horizontal steering foreshortening/offset (no 2D Z-seesaw tilt)
     val tireColor = lerpColor(Color(0xFF141619), fogColor, fogT).copy(alpha = fogAlpha)
     val rimColor = lerpColor(Color(0xFF9AA3AD), fogColor, fogT).copy(alpha = 0.88f * fogAlpha)
-    val wheelSteerInput = car.steerYaw + (if (car.isCrashed) 0f else roadCurve * 0.16f)
-    val tireSteerDeg = ((if (car.isOncoming) -wheelSteerInput else wheelSteerInput) * 15f).coerceIn(-18f, 18f)
+    val wheelSteerInput = if (car.isCrashed) 0f else (car.steerYaw + lookaheadCurve * 0.16f).coerceIn(-1f, 1f)
+    val rotDir = sideSign * (if (car.isOncoming) -1f else 1f)
+    val spinRad = car.wheelPhase * 0.55f * rotDir
+    val absCarSpeed = abs(car.speed)
+    val spinBlurRatio = ((absCarSpeed - 75f) / 45f).coerceIn(0f, 1f)
+    val spokeCount = when (car.type) {
+        CarType.TRUCK, CarType.MINIBUS, CarType.TAXI -> 4
+        else -> 5
+    }
+    val spokeStepRad = (2f * Math.PI.toFloat()) / spokeCount.toFloat()
+    val hubBackColor = lerpColor(Color(0xFF20252C), fogColor, fogT).copy(alpha = fogAlpha)
+    val spokeColor = lerpColor(Color(0xFFD8E0E8), fogColor, fogT)
+        .copy(alpha = ((0.88f - spinBlurRatio * 0.45f) * fogAlpha).coerceIn(0f, 1f))
+    val hubCapColor = lerpColor(Color(0xFFE5ECF2), fogColor, fogT).copy(alpha = 0.92f * fogAlpha)
+    val blurRingColor = lerpColor(Color(0xFFC4CED8), fogColor, fogT)
+        .copy(alpha = (0.48f * spinBlurRatio * fogAlpha).coerceIn(0f, 0.50f))
+    val treadCrescentCol = lerpColor(Color(0xFF0A0C0E), fogColor, fogT).copy(alpha = 0.72f * fogAlpha)
+
     for (wIdx in 0..1) {
         val isFrontWheel = wIdx == 1
         val tWheel = if (isFrontWheel) 0.81f else 0.19f
         val uWheel = uFromT(tWheel)
         val scaleAtU = 1f - (1f - farScale) * uWheel
-        val wheelW = (sideProjW * 0.22f).coerceIn(2.6f * s, targetH * 0.22f) * scaleAtU
+        val baseWheelW = (sideProjW * 0.22f).coerceIn(2.6f * s, targetH * 0.22f) * scaleAtU
         val wheelH = targetH * (if (car.type == CarType.TRUCK || car.type == CarType.SUV || car.type == CarType.PICKUP) 0.23f else 0.20f) * scaleAtU
-        val wx = pxT(tWheel)
+        val steerAmt = if (isFrontWheel && !isFarDistant) wheelSteerInput else 0f
+        val wheelW = baseWheelW * (1f + abs(steerAmt) * 0.26f)
+        val steerShiftX = steerAmt * (baseWheelW * 0.24f)
+        val wx = pxT(tWheel) + steerShiftX
         val groundY = farGroundY * uWheel
         val topY = groundY - wheelH
-        val steerPivotAngle = if (isFrontWheel && !isFarDistant && abs(tireSteerDeg) > 0.8f) tireSteerDeg else 0f
+        val cy = groundY - wheelH * 0.5f
 
-        if (steerPivotAngle != 0f) {
-            withTransform({
-                rotate(degrees = steerPivotAngle, pivot = Offset(wx, groundY - wheelH * 0.5f))
-            }) {
+        drawOval(
+            color = tireColor,
+            topLeft = Offset(wx - wheelW * 0.5f, topY),
+            size = Size(wheelW, wheelH)
+        )
+        if (!isFarDistant && abs(steerAmt) > 0.14f && wheelW > 4f * s) {
+            val treadSide = if (steerAmt > 0f) 1f else -1f
+            val treadW = wheelW * 0.24f
+            drawOval(
+                color = treadCrescentCol,
+                topLeft = Offset(wx + treadSide * wheelW * 0.26f - treadW * 0.5f, topY + wheelH * 0.08f),
+                size = Size(treadW, wheelH * 0.84f)
+            )
+        }
+        if (!isFarDistant && wheelW > 4.2f * s) {
+            val rimW = wheelW * 0.56f
+            val rimH = wheelH * 0.54f
+            drawOval(
+                color = rimColor,
+                topLeft = Offset(wx - rimW * 0.5f, cy - rimH * 0.5f),
+                size = Size(rimW, rimH)
+            )
+            if (wheelW > 5.5f * s) {
+                val innerW = rimW * 0.78f
+                val innerH = rimH * 0.78f
                 drawOval(
-                    color = tireColor,
-                    topLeft = Offset(wx - wheelW * 0.5f, topY),
-                    size = Size(wheelW, wheelH)
+                    color = hubBackColor,
+                    topLeft = Offset(wx - innerW * 0.5f, cy - innerH * 0.5f),
+                    size = Size(innerW, innerH)
                 )
-                if (wheelW > 5f * s) {
+                if (spinBlurRatio > 0.05f) {
+                    val blurOuterW = rimW * 0.90f
+                    val blurOuterH = rimH * 0.90f
+                    val blurInnerW = rimW * 0.52f
+                    val blurInnerH = rimH * 0.52f
                     drawOval(
-                        color = rimColor,
-                        topLeft = Offset(wx - wheelW * 0.27f, groundY - wheelH * 0.76f),
-                        size = Size(wheelW * 0.54f, wheelH * 0.52f)
+                        color = blurRingColor,
+                        topLeft = Offset(wx - blurOuterW * 0.5f, cy - blurOuterH * 0.5f),
+                        size = Size(blurOuterW, blurOuterH)
+                    )
+                    drawOval(
+                        color = hubBackColor,
+                        topLeft = Offset(wx - blurInnerW * 0.5f, cy - blurInnerH * 0.5f),
+                        size = Size(blurInnerW, blurInnerH)
                     )
                 }
-            }
-        } else {
-            drawOval(
-                color = tireColor,
-                topLeft = Offset(wx - wheelW * 0.5f, topY),
-                size = Size(wheelW, wheelH)
-            )
-            if (!isFarDistant && wheelW > 5f * s) {
+                val rx = innerW * 0.46f
+                val ry = innerH * 0.46f
+                val spokeW = (wheelW * 0.095f).coerceIn(0.8f, 2.2f * s)
+                for (spIdx in 0 until spokeCount) {
+                    val ang = spinRad + spIdx * spokeStepRad
+                    drawLine(
+                        color = spokeColor,
+                        start = Offset(wx, cy),
+                        end = Offset(wx + cos(ang) * rx, cy + sin(ang) * ry),
+                        strokeWidth = spokeW,
+                        cap = StrokeCap.Round
+                    )
+                }
                 drawOval(
-                    color = rimColor,
-                    topLeft = Offset(wx - wheelW * 0.27f, groundY - wheelH * 0.76f),
-                    size = Size(wheelW * 0.54f, wheelH * 0.52f)
+                    color = hubCapColor,
+                    topLeft = Offset(wx - rimW * 0.14f, cy - rimH * 0.14f),
+                    size = Size(rimW * 0.28f, rimH * 0.28f)
                 )
             }
         }
