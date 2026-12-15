@@ -219,6 +219,7 @@ data class TrafficVehicle(
     var crashSparkSide: Float = 0f,
     var isAbortingOvertake: Boolean = false,
     var steerYaw: Float = 0f,
+    var visualTurnYaw: Float = 0f,
     var wheelPhase: Float = 0f,
     var suspensionPhase: Float = id * 1.7f,
     var bodyRollDeg: Float = 0f,

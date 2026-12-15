@@ -883,6 +883,7 @@ class RoadRashGameEngine(
                 car.isAbortingOvertake = false
                 car.brakeDive += (0.38f - car.brakeDive) * min(1f, dt * 6f)
                 car.steerYaw *= (1f - dt * 4f).coerceIn(0f, 1f)
+                car.visualTurnYaw *= (1f - dt * 5f).coerceIn(0f, 1f)
                 car.bodyRollDeg *= (1f - dt * 6f).coerceIn(0f, 1f)
                 car.brakeSmokeTimer = max(0f, car.brakeSmokeTimer - dt)
                 continue
@@ -986,7 +987,8 @@ class RoadRashGameEngine(
                     else -> 0
                 }
                 val dxRate = ((car.x - prevCarX) / dt.coerceAtLeast(0.001f)).coerceIn(-1.4f, 1.4f)
-                val targetSteerYaw = (dxRate * 0.72f + car.turnSignalDir * 0.14f).coerceIn(-0.95f, 0.95f)
+                val speedYawScale = (abs(car.speed) / 65f).coerceIn(0f, 1f)
+                val targetSteerYaw = ((dxRate * 0.72f + car.turnSignalDir * 0.14f) * speedYawScale).coerceIn(-0.95f, 0.95f)
                 car.steerYaw += (targetSteerYaw - car.steerYaw) * min(1f, dt * 8.0f)
 
                 // Re-evaluate vehicle ahead in current path
@@ -1052,6 +1054,10 @@ class RoadRashGameEngine(
             car.z += dist
 
             val absSpeed = abs(car.speed)
+            if (absSpeed < 8f) {
+                car.steerYaw *= (1f - dt * 6f).coerceIn(0f, 1f)
+                car.visualTurnYaw *= (1f - dt * 5f).coerceIn(0f, 1f)
+            }
             if (absSpeed > 0.5f) {
                 car.wheelPhase = (car.wheelPhase + abs(dist) * 0.10f) % 1000f
             }
@@ -1203,6 +1209,7 @@ class RoadRashGameEngine(
                 car.crashSparkSide = 0f
                 car.isAbortingOvertake = false
                 car.steerYaw = 0f
+                car.visualTurnYaw = 0f
                 car.wheelPhase = 0f
                 car.suspensionPhase = car.id * 1.7f
                 car.bodyRollDeg = 0f
