@@ -45,7 +45,10 @@ data class SpriteSheetStrip(
     val bitmap: ImageBitmap,
     val frameCount: Int,
     val frameWidth: Int,
-    val frameHeight: Int
+    val frameHeight: Int,
+    val frameBottomMarginNorm: FloatArray? = null,
+    val frameBottomLeftNorm: FloatArray? = null,
+    val frameBottomRightNorm: FloatArray? = null
 )
 
 data class WorldSpriteBundle(
@@ -318,102 +321,22 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             frameWidth = rivalWipeoutSheetBmp.width / 8,
             frameHeight = rivalWipeoutSheetBmp.height
         )
-        val carSedanRearSheet = SpriteSheetStrip(
-            bitmap = carSedanRearSheetBmp,
-            frameCount = 3,
-            frameWidth = carSedanRearSheetBmp.width / 3,
-            frameHeight = carSedanRearSheetBmp.height
-        )
-        val carSedanFrontSheet = SpriteSheetStrip(
-            bitmap = carSedanFrontSheetBmp,
-            frameCount = 3,
-            frameWidth = carSedanFrontSheetBmp.width / 3,
-            frameHeight = carSedanFrontSheetBmp.height
-        )
-        val carSportsRearSheet = SpriteSheetStrip(
-            bitmap = carSportsRearSheetBmp,
-            frameCount = 3,
-            frameWidth = carSportsRearSheetBmp.width / 3,
-            frameHeight = carSportsRearSheetBmp.height
-        )
-        val carSportsFrontSheet = SpriteSheetStrip(
-            bitmap = carSportsFrontSheetBmp,
-            frameCount = 3,
-            frameWidth = carSportsFrontSheetBmp.width / 3,
-            frameHeight = carSportsFrontSheetBmp.height
-        )
-        val carSuvRearSheet = SpriteSheetStrip(
-            bitmap = carSuvRearSheetBmp,
-            frameCount = 3,
-            frameWidth = carSuvRearSheetBmp.width / 3,
-            frameHeight = carSuvRearSheetBmp.height
-        )
-        val carSuvFrontSheet = SpriteSheetStrip(
-            bitmap = carSuvFrontSheetBmp,
-            frameCount = 3,
-            frameWidth = carSuvFrontSheetBmp.width / 3,
-            frameHeight = carSuvFrontSheetBmp.height
-        )
-        val carTruckRearSheet = SpriteSheetStrip(
-            bitmap = carTruckRearSheetBmp,
-            frameCount = 5,
-            frameWidth = carTruckRearSheetBmp.width / 5,
-            frameHeight = carTruckRearSheetBmp.height
-        )
-        val carTruckFrontSheet = SpriteSheetStrip(
-            bitmap = carTruckFrontSheetBmp,
-            frameCount = 5,
-            frameWidth = carTruckFrontSheetBmp.width / 5,
-            frameHeight = carTruckFrontSheetBmp.height
-        )
-        val carPickupRearSheet = SpriteSheetStrip(
-            bitmap = carPickupRearSheetBmp,
-            frameCount = 3,
-            frameWidth = carPickupRearSheetBmp.width / 3,
-            frameHeight = carPickupRearSheetBmp.height
-        )
-        val carPickupFrontSheet = SpriteSheetStrip(
-            bitmap = carPickupFrontSheetBmp,
-            frameCount = 3,
-            frameWidth = carPickupFrontSheetBmp.width / 3,
-            frameHeight = carPickupFrontSheetBmp.height
-        )
-        val carMinibusRearSheet = SpriteSheetStrip(
-            bitmap = carMinibusRearSheetBmp,
-            frameCount = 3,
-            frameWidth = carMinibusRearSheetBmp.width / 3,
-            frameHeight = carMinibusRearSheetBmp.height
-        )
-        val carMinibusFrontSheet = SpriteSheetStrip(
-            bitmap = carMinibusFrontSheetBmp,
-            frameCount = 3,
-            frameWidth = carMinibusFrontSheetBmp.width / 3,
-            frameHeight = carMinibusFrontSheetBmp.height
-        )
-        val carTaxiRearSheet = SpriteSheetStrip(
-            bitmap = carTaxiRearSheetBmp,
-            frameCount = 5,
-            frameWidth = carTaxiRearSheetBmp.width / 5,
-            frameHeight = carTaxiRearSheetBmp.height
-        )
-        val carTaxiFrontSheet = SpriteSheetStrip(
-            bitmap = carTaxiFrontSheetBmp,
-            frameCount = 5,
-            frameWidth = carTaxiFrontSheetBmp.width / 5,
-            frameHeight = carTaxiFrontSheetBmp.height
-        )
-        val carPoliceRearSheet = SpriteSheetStrip(
-            bitmap = carPoliceRearSheetBmp,
-            frameCount = 5,
-            frameWidth = carPoliceRearSheetBmp.width / 5,
-            frameHeight = carPoliceRearSheetBmp.height
-        )
-        val carPoliceFrontSheet = SpriteSheetStrip(
-            bitmap = carPoliceFrontSheetBmp,
-            frameCount = 5,
-            frameWidth = carPoliceFrontSheetBmp.width / 5,
-            frameHeight = carPoliceFrontSheetBmp.height
-        )
+        val carSedanRearSheet = buildCarTurnSheetStrip(carSedanRearSheetBmp, 3)
+        val carSedanFrontSheet = buildCarTurnSheetStrip(carSedanFrontSheetBmp, 3)
+        val carSportsRearSheet = buildCarTurnSheetStrip(carSportsRearSheetBmp, 3)
+        val carSportsFrontSheet = buildCarTurnSheetStrip(carSportsFrontSheetBmp, 3)
+        val carSuvRearSheet = buildCarTurnSheetStrip(carSuvRearSheetBmp, 3)
+        val carSuvFrontSheet = buildCarTurnSheetStrip(carSuvFrontSheetBmp, 3)
+        val carTruckRearSheet = buildCarTurnSheetStrip(carTruckRearSheetBmp, 5)
+        val carTruckFrontSheet = buildCarTurnSheetStrip(carTruckFrontSheetBmp, 5)
+        val carPickupRearSheet = buildCarTurnSheetStrip(carPickupRearSheetBmp, 3)
+        val carPickupFrontSheet = buildCarTurnSheetStrip(carPickupFrontSheetBmp, 3)
+        val carMinibusRearSheet = buildCarTurnSheetStrip(carMinibusRearSheetBmp, 3)
+        val carMinibusFrontSheet = buildCarTurnSheetStrip(carMinibusFrontSheetBmp, 3)
+        val carTaxiRearSheet = buildCarTurnSheetStrip(carTaxiRearSheetBmp, 5)
+        val carTaxiFrontSheet = buildCarTurnSheetStrip(carTaxiFrontSheetBmp, 5)
+        val carPoliceRearSheet = buildCarTurnSheetStrip(carPoliceRearSheetBmp, 5)
+        val carPoliceFrontSheet = buildCarTurnSheetStrip(carPoliceFrontSheetBmp, 5)
         WorldSpriteBundle(
             playerBike = playerBike,
             playerStand = playerStand,
@@ -751,3 +674,94 @@ private fun distPointToSegment(px: Float, py: Float, ax: Float, ay: Float, bx: F
     val t = c1 / c2
     return hypot(px - (ax + t * vx), py - (ay + t * vy))
 }
+
+/**
+ * Builds a car turning sprite sheet strip and scans each frame's bottom alpha band ONCE
+ * at bitmap load time to extract:
+ *  - exact transparent bottom margin (so tires sit 100% flush on the road surface), and
+ *  - exact bottom-band left/right opaque contact bounds (normalized -0.5..+0.5 of frameWidth)
+ * with zero per-frame allocations during rendering.
+ */
+private fun buildCarTurnSheetStrip(
+    bitmap: ImageBitmap,
+    frameCount: Int
+): SpriteSheetStrip {
+    val count = frameCount.coerceAtLeast(1)
+    val fw = (bitmap.width / count).coerceAtLeast(1)
+    val fh = bitmap.height.coerceAtLeast(1)
+    val bottomMargins = FloatArray(count) { 4f / fh.toFloat() }
+    val bottomLefts = FloatArray(count) { -0.25f }
+    val bottomRights = FloatArray(count) { 0.25f }
+
+    try {
+        val rawBmp = bitmap.asAndroidBitmap()
+        val softBmp = if (rawBmp.config == Bitmap.Config.HARDWARE) {
+            rawBmp.copy(Bitmap.Config.ARGB_8888, false)
+        } else {
+            rawBmp
+        }
+        try {
+            val scanTop = (fh * 0.65f).toInt().coerceIn(0, fh - 1)
+            val bandThickness = max(4, (fh * 0.04f).toInt())
+            val rowPixels = IntArray(fw)
+            val invFw = 1f / fw.toFloat()
+            val invFh = 1f / fh.toFloat()
+
+            for (f in 0 until count) {
+                val frameX0 = f * fw
+                if (frameX0 + fw > softBmp.width) break
+                var maxOpaqueY = -1
+                for (y in (fh - 1) downTo scanTop) {
+                    softBmp.getPixels(rowPixels, 0, fw, frameX0, y, fw, 1)
+                    var rowHasOpaque = false
+                    for (x in 0 until fw) {
+                        if (((rowPixels[x] ushr 24) and 0xFF) >= 64) {
+                            rowHasOpaque = true
+                            break
+                        }
+                    }
+                    if (rowHasOpaque) {
+                        maxOpaqueY = y
+                        break
+                    }
+                }
+                if (maxOpaqueY >= 0) {
+                    bottomMargins[f] = ((fh - 1 - maxOpaqueY).coerceAtLeast(0)) * invFh
+                    val bandTop = (maxOpaqueY - bandThickness).coerceAtLeast(scanTop)
+                    var minBx = fw
+                    var maxBx = -1
+                    for (y in bandTop..maxOpaqueY) {
+                        softBmp.getPixels(rowPixels, 0, fw, frameX0, y, fw, 1)
+                        for (x in 0 until fw) {
+                            if (((rowPixels[x] ushr 24) and 0xFF) >= 64) {
+                                if (x < minBx) minBx = x
+                                if (x > maxBx) maxBx = x
+                            }
+                        }
+                    }
+                    if (minBx <= maxBx) {
+                        bottomLefts[f] = minBx * invFw - 0.5f
+                        bottomRights[f] = maxBx * invFw - 0.5f
+                    }
+                }
+            }
+        } finally {
+            if (softBmp !== rawBmp) {
+                softBmp.recycle()
+            }
+        }
+    } catch (_: Throwable) {
+        // Fallback to default margin & contact bounds if bitmap pixels are unreadable
+    }
+
+    return SpriteSheetStrip(
+        bitmap = bitmap,
+        frameCount = count,
+        frameWidth = fw,
+        frameHeight = fh,
+        frameBottomMarginNorm = bottomMargins,
+        frameBottomLeftNorm = bottomLefts,
+        frameBottomRightNorm = bottomRights
+    )
+}
+

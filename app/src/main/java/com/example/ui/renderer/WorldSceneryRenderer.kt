@@ -86,17 +86,17 @@ internal fun resolveCarTurnSheetFrame(
     if (isSymmetric3Frame) {
         out.flipX = turnVis < -0.08f
         out.frameIndex = when {
-            absTurn >= 0.76f -> 2.coerceAtMost(sheet.frameCount - 1)
-            absTurn >= 0.20f -> 1.coerceAtMost(sheet.frameCount - 1)
+            absTurn >= 0.88f -> 2.coerceAtMost(sheet.frameCount - 1)
+            absTurn >= 0.26f -> 1.coerceAtMost(sheet.frameCount - 1)
             else -> 0
         }
     } else {
         out.flipX = false
         out.frameIndex = when {
-            turnVis <= -0.76f -> 0
-            turnVis <= -0.20f -> 1
-            turnVis < 0.20f -> 2
-            turnVis < 0.76f -> 3
+            turnVis <= -0.88f -> 0
+            turnVis <= -0.26f -> 1
+            turnVis < 0.26f -> 2
+            turnVis < 0.88f -> 3
             else -> 4
         }.coerceIn(0, sheet.frameCount - 1)
     }
@@ -107,7 +107,7 @@ internal fun resolveCarTurnSheetFrame(
 /**
  * Builds a zero-allocation 2D projective warp matrix anchored at local ground contact (0, 0)
  * so vehicle bodies converge along 3D perspective rays toward/from the horizon vanishing point
- * and bank into road curvature rather than appearing flat/orthographic.
+ * and bank into road curvature without lifting tires off the asphalt.
  */
 internal fun buildHorizonPerspectiveMatrix(
     screenX: Float,
@@ -119,7 +119,8 @@ internal fun buildHorizonPerspectiveMatrix(
     depthFactor: Float,
     curveTangent: Float,
     yawHint: Float = 0f,
-    topTaper: Float = 0.93f
+    topTaper: Float = 0.93f,
+    rollShearDeg: Float = 0f
 ): ComposeMatrix? {
     if (spriteW < 4f || spriteH < 4f) return null
     val dy = (groundY - horizonY).coerceAtLeast(24f)
@@ -127,7 +128,9 @@ internal fun buildHorizonPerspectiveMatrix(
     val raySlope = (dx / dy).coerceIn(-1.25f, 1.25f)
 
     val curveShift = (curveTangent * spriteH * 0.045f) + (yawHint * spriteH * 0.055f)
-    val rawTopShiftX = raySlope * spriteH * depthFactor + curveShift
+    // Ground-pinned horizontal shear for suspension body roll: keeps tires flat on y=0 while leaning the roof
+    val rollShift = -rollShearDeg * 0.017453292f * spriteH * 0.45f
+    val rawTopShiftX = raySlope * spriteH * depthFactor + curveShift + rollShift
     val maxShift = spriteW * 0.42f
     val topShiftX = rawTopShiftX.coerceIn(-maxShift, maxShift)
 
@@ -1270,21 +1273,21 @@ fun DrawScope.drawDetailedTrafficCar(
             }
         }
 
-        // Rich 3-factor turn angle (calibrated to prevent straight-road crab-walking & damped smoothly):
-        // - curveYaw = effectiveCurve * 0.24f (peaks ~0.91 on sharpest mountain curves)
-        // - laneYawContrib = (if (isOncoming) -steerYaw else steerYaw) * 0.52f (~0.38-0.48 during lane change -> ±15° tier 1)
-        // - camOffsetContrib = (-relativeCameraX * 0.20f).coerceIn(-0.24f, 0.24f) (gentle 3D parallax)
+        // Calibrated 3-factor turn angle so vehicles smoothly follow the road lane tangent:
+        // - curveYaw = effectiveCurve * 0.145f (normal 2.4-3.8 curves -> 0.35-0.55 -> subtle tier 1, never broadside tier 2)
+        // - laneYawContrib = (if (isOncoming) -steerYaw else steerYaw) * 0.42f (~0.32-0.38 during lane change -> tier 1)
+        // - camOffsetContrib = (-relativeCameraX * 0.075f).coerceIn(-0.10f, 0.10f) (subtle 3D parallax, never dominates)
         val absSpeed = abs(car.speed)
         val effectiveCurve = if (car.isCrashed) 0f else lookaheadCurve
-        val curveYaw = effectiveCurve * 0.24f
-        val laneYawContrib = (if (car.isOncoming) -car.steerYaw else car.steerYaw) * 0.52f
-        val camOffsetContrib = (-relativeCameraX * 0.20f).coerceIn(-0.24f, 0.24f)
+        val curveYaw = effectiveCurve * 0.145f
+        val laneYawContrib = (if (car.isOncoming) -car.steerYaw else car.steerYaw) * 0.42f
+        val camOffsetContrib = (-relativeCameraX * 0.075f).coerceIn(-0.10f, 0.10f)
         val rawTurnVis = if (car.isCrashed || absSpeed < 8f) {
             0f
         } else {
             (laneYawContrib + curveYaw + camOffsetContrib).coerceIn(-1.15f, 1.15f)
         }
-        car.visualTurnYaw += (rawTurnVis - car.visualTurnYaw) * 0.24f
+        car.visualTurnYaw += (rawTurnVis - car.visualTurnYaw) * 0.18f
         val turnVis = car.visualTurnYaw.coerceIn(-1.15f, 1.15f)
         val turnFrame = resolveCarTurnSheetFrame(activeTurnSheet, turnVis, effectiveSymmetric)
         val useSheet = turnFrame.useSheet && activeTurnSheet != null
@@ -1320,7 +1323,17 @@ fun DrawScope.drawDetailedTrafficCar(
 
         val bodyH = baseHeight * s
         val groundYLocal = 0f
-        val groundPinOffsetY = if (useSheet) targetH * (4f / spriteSrcSize.height.toFloat()) else 0f
+        val bottomMarginNorm = if (useSheet && activeTurnSheet != null) {
+            val margins = activeTurnSheet.frameBottomMarginNorm
+            if (margins != null && turnFrame.frameIndex in margins.indices) {
+                margins[turnFrame.frameIndex]
+            } else {
+                4f / spriteSrcSize.height.toFloat()
+            }
+        } else {
+            0f
+        }
+        val groundPinOffsetY = if (useSheet) targetH * bottomMarginNorm else 0f
         val angleTier = if (!useSheet) {
             0
         } else if (effectiveSymmetric) {
@@ -1497,7 +1510,6 @@ fun DrawScope.drawDetailedTrafficCar(
             0f
         }
         val bodyRoll = if (car.isCrashed) 0f else car.bodyRollDeg
-        val totalBodyTiltDeg = crashTiltDeg + bodyRoll
         val renderX = x + crashShakeX + roadJitterX
         val renderY = y + crashShakeY
         val fogAlpha = ((1f - fogFactor * 0.30f) * distanceAlpha).coerceIn(0f, 1f)
@@ -1505,6 +1517,27 @@ fun DrawScope.drawDetailedTrafficCar(
 
         val shadowCenterX = x + crashShakeX
         val shadowBaseY = renderY
+        val hasBottomBand = useSheet && activeTurnSheet != null &&
+            activeTurnSheet.frameBottomLeftNorm != null &&
+            activeTurnSheet.frameBottomRightNorm != null &&
+            turnFrame.frameIndex in activeTurnSheet.frameBottomLeftNorm.indices
+        val sheetBottomLeftX: Float
+        val sheetBottomRightX: Float
+        if (hasBottomBand && activeTurnSheet != null) {
+            val rawL = activeTurnSheet.frameBottomLeftNorm!![turnFrame.frameIndex]
+            val rawR = activeTurnSheet.frameBottomRightNorm!![turnFrame.frameIndex]
+            if (turnFrame.flipX) {
+                sheetBottomLeftX = -rawR * targetW
+                sheetBottomRightX = -rawL * targetW
+            } else {
+                sheetBottomLeftX = rawL * targetW
+                sheetBottomRightX = rawR * targetW
+            }
+        } else {
+            sheetBottomLeftX = nearFaceCenterX - nearFaceW * 0.48f
+            sheetBottomRightX = nearFaceCenterX + nearFaceW * 0.48f
+        }
+
         if (useSheet && angleTier > 0) {
             resolveCarShadowFootprint(
                 type = car.type,
@@ -1513,6 +1546,7 @@ fun DrawScope.drawDetailedTrafficCar(
                 dirSign = sideSign,
                 targetW = targetW,
                 targetH = targetH,
+                chassisScaleY = chassisScaleY,
                 out = sharedCarShadowFootprint
             )
         }
@@ -1530,6 +1564,9 @@ fun DrawScope.drawDetailedTrafficCar(
             nearFaceCenterX = nearFaceCenterX,
             nearFaceW = nearFaceW,
             shadowSpanW = shadowSpanW,
+            hasBottomBand = hasBottomBand,
+            sheetBottomLeftX = sheetBottomLeftX,
+            sheetBottomRightX = sheetBottomRightX,
             footprint = sharedCarShadowFootprint,
             isFarDistant = isFarDistant,
             fogAlpha = fogAlpha
@@ -1610,7 +1647,8 @@ fun DrawScope.drawDetailedTrafficCar(
                 depthFactor = if (useSheet) 0.06f else if (car.isOncoming) 0.16f else 0.15f,
                 curveTangent = if (useSheet) effectiveCurve * 0.45f else effectiveCurve,
                 yawHint = 0f,
-                topTaper = if (useSheet) 0.97f else if (car.type == CarType.TRUCK || car.type == CarType.MINIBUS) 0.95f else 0.92f
+                topTaper = if (useSheet) 0.97f else if (car.type == CarType.TRUCK || car.type == CarType.MINIBUS) 0.95f else 0.92f,
+                rollShearDeg = bodyRoll
             )
         } else null
 
@@ -1622,8 +1660,8 @@ fun DrawScope.drawDetailedTrafficCar(
             if (chassisScaleY != 1f) {
                 scale(scaleX = 1f, scaleY = chassisScaleY, pivot = Offset.Zero)
             }
-            if (totalBodyTiltDeg != 0f) {
-                rotate(degrees = totalBodyTiltDeg, pivot = Offset.Zero)
+            if (crashTiltDeg != 0f) {
+                rotate(degrees = crashTiltDeg, pivot = Offset.Zero)
             }
         }) {
             // 3.5 Extruded 3D side body panel, windows, trim & steered wheel for single-sprite vehicles
@@ -2241,6 +2279,7 @@ private fun resolveCarShadowFootprint(
     dirSign: Float,
     targetW: Float,
     targetH: Float,
+    chassisScaleY: Float,
     out: CarShadowFootprint
 ) {
     val nearOuterXNorm: Float
@@ -2252,167 +2291,167 @@ private fun resolveCarShadowFootprint(
 
     when (type) {
         CarType.SEDAN -> {
-            tireHalfWRatio = 0.045f
+            tireHalfWRatio = 0.048f
             if (angleTier == 1) {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.216f; nearOuterLiftNorm = 0.004f
-                    nearInnerXNorm = 0.203f; farXNorm = 0.238f; farLiftNorm = 0.040f
+                    nearOuterXNorm = -0.213f; nearOuterLiftNorm = 0.000f
+                    nearInnerXNorm = 0.215f; farXNorm = 0.232f; farLiftNorm = 0.014f
                 } else {
-                    nearOuterXNorm = -0.223f; nearOuterLiftNorm = 0.004f
-                    nearInnerXNorm = 0.208f; farXNorm = 0.240f; farLiftNorm = 0.038f
+                    nearOuterXNorm = -0.216f; nearOuterLiftNorm = 0.000f
+                    nearInnerXNorm = 0.229f; farXNorm = 0.242f; farLiftNorm = 0.014f
                 }
             } else {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.320f; nearOuterLiftNorm = 0.072f
-                    nearInnerXNorm = 0.015f; farXNorm = 0.390f; farLiftNorm = 0.245f
+                    nearOuterXNorm = -0.327f; nearOuterLiftNorm = 0.073f
+                    nearInnerXNorm = 0.029f; farXNorm = 0.385f; farLiftNorm = 0.235f
                 } else {
-                    nearOuterXNorm = -0.317f; nearOuterLiftNorm = 0.078f
-                    nearInnerXNorm = 0.052f; farXNorm = 0.405f; farLiftNorm = 0.245f
+                    nearOuterXNorm = -0.308f; nearOuterLiftNorm = 0.076f
+                    nearInnerXNorm = 0.062f; farXNorm = 0.395f; farLiftNorm = 0.240f
                 }
             }
         }
         CarType.SPORTS_CAR -> {
-            tireHalfWRatio = 0.048f
+            tireHalfWRatio = 0.050f
             if (angleTier == 1) {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.265f; nearOuterLiftNorm = 0.018f
-                    nearInnerXNorm = 0.215f; farXNorm = 0.258f; farLiftNorm = 0.038f
+                    nearOuterXNorm = -0.244f; nearOuterLiftNorm = 0.017f
+                    nearInnerXNorm = 0.243f; farXNorm = 0.258f; farLiftNorm = 0.018f
                 } else {
-                    nearOuterXNorm = -0.288f; nearOuterLiftNorm = 0.032f
-                    nearInnerXNorm = 0.208f; farXNorm = 0.255f; farLiftNorm = 0.038f
+                    nearOuterXNorm = -0.277f; nearOuterLiftNorm = 0.035f
+                    nearInnerXNorm = 0.258f; farXNorm = 0.270f; farLiftNorm = 0.022f
                 }
             } else {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.290f; nearOuterLiftNorm = 0.038f
-                    nearInnerXNorm = 0.062f; farXNorm = 0.390f; farLiftNorm = 0.215f
+                    nearOuterXNorm = -0.250f; nearOuterLiftNorm = 0.028f
+                    nearInnerXNorm = 0.080f; farXNorm = 0.382f; farLiftNorm = 0.219f
                 } else {
-                    nearOuterXNorm = -0.290f; nearOuterLiftNorm = 0.080f
-                    nearInnerXNorm = 0.076f; farXNorm = 0.405f; farLiftNorm = 0.235f
+                    nearOuterXNorm = -0.271f; nearOuterLiftNorm = 0.087f
+                    nearInnerXNorm = 0.093f; farXNorm = 0.390f; farLiftNorm = 0.247f
                 }
             }
         }
         CarType.SUV -> {
-            tireHalfWRatio = 0.048f
+            tireHalfWRatio = 0.052f
             if (angleTier == 1) {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.250f; nearOuterLiftNorm = 0.014f
-                    nearInnerXNorm = 0.160f; farXNorm = 0.270f; farLiftNorm = 0.105f
+                    nearOuterXNorm = -0.244f; nearOuterLiftNorm = 0.010f
+                    nearInnerXNorm = 0.193f; farXNorm = 0.272f; farLiftNorm = 0.104f
                 } else {
-                    nearOuterXNorm = -0.245f; nearOuterLiftNorm = 0.012f
-                    nearInnerXNorm = 0.160f; farXNorm = 0.265f; farLiftNorm = 0.095f
+                    nearOuterXNorm = -0.233f; nearOuterLiftNorm = 0.007f
+                    nearInnerXNorm = 0.190f; farXNorm = 0.270f; farLiftNorm = 0.083f
                 }
             } else {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.340f; nearOuterLiftNorm = 0.048f
-                    nearInnerXNorm = -0.022f; farXNorm = 0.375f; farLiftNorm = 0.095f
+                    nearOuterXNorm = -0.339f; nearOuterLiftNorm = 0.045f
+                    nearInnerXNorm = -0.004f; farXNorm = 0.367f; farLiftNorm = 0.090f
                 } else {
-                    nearOuterXNorm = -0.315f; nearOuterLiftNorm = 0.045f
-                    nearInnerXNorm = 0.017f; farXNorm = 0.395f; farLiftNorm = 0.085f
+                    nearOuterXNorm = -0.292f; nearOuterLiftNorm = 0.038f
+                    nearInnerXNorm = 0.027f; farXNorm = 0.384f; farLiftNorm = 0.080f
                 }
             }
         }
         CarType.PICKUP -> {
-            tireHalfWRatio = 0.048f
+            tireHalfWRatio = 0.050f
             if (angleTier == 1) {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.295f; nearOuterLiftNorm = 0.032f
-                    nearInnerXNorm = 0.085f; farXNorm = 0.312f; farLiftNorm = 0.167f
+                    nearOuterXNorm = -0.276f; nearOuterLiftNorm = 0.028f
+                    nearInnerXNorm = 0.094f; farXNorm = 0.324f; farLiftNorm = 0.160f
                 } else {
-                    nearOuterXNorm = -0.265f; nearOuterLiftNorm = 0.035f
-                    nearInnerXNorm = 0.106f; farXNorm = 0.333f; farLiftNorm = 0.163f
+                    nearOuterXNorm = -0.249f; nearOuterLiftNorm = 0.035f
+                    nearInnerXNorm = 0.121f; farXNorm = 0.335f; farLiftNorm = 0.163f
                 }
             } else {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.345f; nearOuterLiftNorm = 0.054f
-                    nearInnerXNorm = -0.018f; farXNorm = 0.355f; farLiftNorm = 0.155f
+                    nearOuterXNorm = -0.324f; nearOuterLiftNorm = 0.045f
+                    nearInnerXNorm = -0.008f; farXNorm = 0.358f; farLiftNorm = 0.149f
                 } else {
-                    nearOuterXNorm = -0.295f; nearOuterLiftNorm = 0.052f
-                    nearInnerXNorm = 0.025f; farXNorm = 0.395f; farLiftNorm = 0.163f
+                    nearOuterXNorm = -0.273f; nearOuterLiftNorm = 0.045f
+                    nearInnerXNorm = 0.037f; farXNorm = 0.399f; farLiftNorm = 0.160f
                 }
             }
         }
         CarType.MINIBUS -> {
-            tireHalfWRatio = 0.048f
+            tireHalfWRatio = 0.050f
             if (angleTier == 1) {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.215f; nearOuterLiftNorm = 0.010f
-                    nearInnerXNorm = 0.135f; farXNorm = 0.220f; farLiftNorm = 0.062f
+                    nearOuterXNorm = -0.202f; nearOuterLiftNorm = 0.003f
+                    nearInnerXNorm = 0.154f; farXNorm = 0.222f; farLiftNorm = 0.046f
                 } else {
-                    nearOuterXNorm = -0.215f; nearOuterLiftNorm = 0.008f
-                    nearInnerXNorm = 0.110f; farXNorm = 0.215f; farLiftNorm = 0.056f
+                    nearOuterXNorm = -0.198f; nearOuterLiftNorm = 0.003f
+                    nearInnerXNorm = 0.145f; farXNorm = 0.215f; farLiftNorm = 0.044f
                 }
             } else {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.375f; nearOuterLiftNorm = 0.030f
-                    nearInnerXNorm = -0.082f; farXNorm = 0.335f; farLiftNorm = 0.066f
+                    nearOuterXNorm = -0.358f; nearOuterLiftNorm = 0.022f
+                    nearInnerXNorm = -0.082f; farXNorm = 0.310f; farLiftNorm = 0.062f
                 } else {
-                    nearOuterXNorm = -0.260f; nearOuterLiftNorm = 0.020f
-                    nearInnerXNorm = 0.010f; farXNorm = 0.388f; farLiftNorm = 0.060f
+                    nearOuterXNorm = -0.251f; nearOuterLiftNorm = 0.016f
+                    nearInnerXNorm = 0.009f; farXNorm = 0.384f; farLiftNorm = 0.053f
                 }
             }
         }
         CarType.TAXI -> {
-            tireHalfWRatio = 0.045f
+            tireHalfWRatio = 0.048f
             if (angleTier == 1) {
-                nearOuterXNorm = -0.225f; nearOuterLiftNorm = 0.004f
-                nearInnerXNorm = 0.200f; farXNorm = 0.238f; farLiftNorm = 0.040f
+                nearOuterXNorm = -0.212f; nearOuterLiftNorm = 0.000f
+                nearInnerXNorm = 0.214f; farXNorm = 0.228f; farLiftNorm = 0.012f
             } else {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.305f; nearOuterLiftNorm = 0.066f
-                    nearInnerXNorm = 0.036f; farXNorm = 0.346f; farLiftNorm = 0.167f
+                    nearOuterXNorm = -0.290f; nearOuterLiftNorm = 0.062f
+                    nearInnerXNorm = 0.040f; farXNorm = 0.343f; farLiftNorm = 0.160f
                 } else {
-                    nearOuterXNorm = -0.270f; nearOuterLiftNorm = 0.042f
-                    nearInnerXNorm = 0.100f; farXNorm = 0.382f; farLiftNorm = 0.125f
+                    nearOuterXNorm = -0.252f; nearOuterLiftNorm = 0.038f
+                    nearInnerXNorm = 0.099f; farXNorm = 0.378f; farLiftNorm = 0.122f
                 }
             }
         }
         CarType.TRUCK -> {
-            tireHalfWRatio = 0.048f
+            tireHalfWRatio = 0.052f
             if (angleTier == 1) {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.240f; nearOuterLiftNorm = 0.014f
-                    nearInnerXNorm = 0.090f; farXNorm = 0.248f; farLiftNorm = 0.042f
+                    nearOuterXNorm = -0.241f; nearOuterLiftNorm = 0.008f
+                    nearInnerXNorm = 0.094f; farXNorm = 0.224f; farLiftNorm = 0.000f
                 } else {
-                    nearOuterXNorm = -0.205f; nearOuterLiftNorm = 0.024f
-                    nearInnerXNorm = 0.088f; farXNorm = 0.310f; farLiftNorm = 0.131f
+                    nearOuterXNorm = -0.185f; nearOuterLiftNorm = 0.019f
+                    nearInnerXNorm = 0.111f; farXNorm = 0.312f; farLiftNorm = 0.128f
                 }
             } else {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.318f; nearOuterLiftNorm = 0.020f
-                    nearInnerXNorm = -0.022f; farXNorm = 0.272f; farLiftNorm = 0.058f
+                    nearOuterXNorm = -0.312f; nearOuterLiftNorm = 0.017f
+                    nearInnerXNorm = -0.015f; farXNorm = 0.243f; farLiftNorm = 0.044f
                 } else {
-                    nearOuterXNorm = -0.245f; nearOuterLiftNorm = 0.034f
-                    nearInnerXNorm = 0.015f; farXNorm = 0.408f; farLiftNorm = 0.120f
+                    nearOuterXNorm = -0.234f; nearOuterLiftNorm = 0.036f
+                    nearInnerXNorm = 0.044f; farXNorm = 0.411f; farLiftNorm = 0.117f
                 }
             }
         }
         CarType.POLICE_CRUISER -> {
-            tireHalfWRatio = 0.046f
+            tireHalfWRatio = 0.048f
             if (angleTier == 1) {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.290f; nearOuterLiftNorm = 0.045f
-                    nearInnerXNorm = 0.130f; farXNorm = 0.320f; farLiftNorm = 0.170f
+                    nearOuterXNorm = -0.272f; nearOuterLiftNorm = 0.038f
+                    nearInnerXNorm = 0.126f; farXNorm = 0.307f; farLiftNorm = 0.167f
                 } else {
-                    nearOuterXNorm = -0.235f; nearOuterLiftNorm = 0.024f
-                    nearInnerXNorm = 0.190f; farXNorm = 0.240f; farLiftNorm = 0.045f
+                    nearOuterXNorm = -0.230f; nearOuterLiftNorm = 0.024f
+                    nearInnerXNorm = 0.208f; farXNorm = 0.236f; farLiftNorm = 0.038f
                 }
             } else {
                 if (isOncoming) {
-                    nearOuterXNorm = -0.320f; nearOuterLiftNorm = 0.062f
-                    nearInnerXNorm = 0.050f; farXNorm = 0.366f; farLiftNorm = 0.160f
+                    nearOuterXNorm = -0.311f; nearOuterLiftNorm = 0.059f
+                    nearInnerXNorm = 0.053f; farXNorm = 0.366f; farLiftNorm = 0.156f
                 } else {
-                    nearOuterXNorm = -0.285f; nearOuterLiftNorm = 0.062f
-                    nearInnerXNorm = 0.066f; farXNorm = 0.388f; farLiftNorm = 0.142f
+                    nearOuterXNorm = -0.263f; nearOuterLiftNorm = 0.059f
+                    nearInnerXNorm = 0.071f; farXNorm = 0.386f; farLiftNorm = 0.139f
                 }
             }
         }
     }
 
     out.nearOuterX = nearOuterXNorm * dirSign * targetW
-    out.nearOuterLiftY = nearOuterLiftNorm * targetH
+    out.nearOuterLiftY = nearOuterLiftNorm * targetH * chassisScaleY
     out.nearInnerX = nearInnerXNorm * dirSign * targetW
     out.farX = farXNorm * dirSign * targetW
-    out.farLiftY = farLiftNorm * targetH
+    out.farLiftY = farLiftNorm * targetH * chassisScaleY
     out.tireHalfW = tireHalfWRatio * targetW
 }
 
@@ -2428,6 +2467,9 @@ private fun DrawScope.drawTrafficCarShadow(
     nearFaceCenterX: Float,
     nearFaceW: Float,
     shadowSpanW: Float,
+    hasBottomBand: Boolean,
+    sheetBottomLeftX: Float,
+    sheetBottomRightX: Float,
     footprint: CarShadowFootprint,
     isFarDistant: Boolean,
     fogAlpha: Float
@@ -2452,45 +2494,56 @@ private fun DrawScope.drawTrafficCarShadow(
     }
 
     if (!useSheet || angleTier == 0) {
+        // Anchor straight-frame shadow directly to the frame's real bottom-band opaque tire span when available
+        val baseCenterX: Float
+        val baseSpanW: Float
+        if (useSheet && hasBottomBand) {
+            baseCenterX = (sheetBottomLeftX + sheetBottomRightX) * 0.5f
+            baseSpanW = (sheetBottomRightX - sheetBottomLeftX).coerceAtLeast(nearFaceW * 0.72f)
+        } else {
+            baseCenterX = nearFaceCenterX
+            baseSpanW = nearFaceW
+        }
+
         // 1. Soft directional sun-cast shadow falling leftward (-X, upper-right sun)
-        val castShiftX = -nearFaceW * 0.11f
+        val castShiftX = -baseSpanW * 0.11f
         drawOval(
             color = Color(0x3E000000),
-            topLeft = Offset(x + nearFaceCenterX + castShiftX - nearFaceW * 0.56f, y - 9.5f * s),
-            size = Size(nearFaceW * 1.18f, 19f * s),
+            topLeft = Offset(x + baseCenterX + castShiftX - baseSpanW * 0.56f, y - 9.5f * s),
+            size = Size(baseSpanW * 1.18f, 19f * s),
             alpha = fogAlpha
         )
         drawOval(
             color = Color(0x78000000),
-            topLeft = Offset(x + nearFaceCenterX + castShiftX * 0.65f - nearFaceW * 0.51f, y - 8f * s),
-            size = Size(nearFaceW * 1.06f, 14f * s),
+            topLeft = Offset(x + baseCenterX + castShiftX * 0.65f - baseSpanW * 0.51f, y - 8f * s),
+            size = Size(baseSpanW * 1.06f, 14f * s),
             alpha = fogAlpha
         )
 
         // 2. Deep pitch-black under-chassis core shadow tightly filling the gap between tires
         drawOval(
             color = Color(0xEB000000),
-            topLeft = Offset(x + nearFaceCenterX - nearFaceW * 0.45f, y - 7f * s),
-            size = Size(nearFaceW * 0.90f, 9f * s),
+            topLeft = Offset(x + baseCenterX - baseSpanW * 0.48f, y - 7.5f * s),
+            size = Size(baseSpanW * 0.96f, 9.8f * s),
             alpha = fogAlpha
         )
 
-        // 3. Crisp rubber-to-asphalt contact shadow ovals centered under tires
-        val contactH = (6.2f * s).coerceAtLeast(2.4f)
-        val contactTop = y - contactH * 0.58f
+        // 3. Crisp rubber-to-asphalt contact shadow ovals centered under tires (hugging upward into tire tread)
+        val contactH = (6.8f * s).coerceAtLeast(2.6f)
+        val contactTop = y - contactH * 0.68f
         if (!car.isOncoming && (car.type == CarType.TRUCK || car.type == CarType.MINIBUS)) {
             val outerCx: Float
             val innerCx: Float
             val tireW: Float
             if (car.type == CarType.TRUCK) {
-                outerCx = 0.418f; innerCx = 0.295f; tireW = nearFaceW * 0.145f
+                outerCx = 0.418f; innerCx = 0.295f; tireW = baseSpanW * 0.165f
             } else {
-                outerCx = 0.431f; innerCx = 0.328f; tireW = nearFaceW * 0.130f
+                outerCx = 0.431f; innerCx = 0.328f; tireW = baseSpanW * 0.145f
             }
             for (sideIdx in 0..1) {
                 val side = if (sideIdx == 0) -1f else 1f
-                val ox = x + nearFaceCenterX + side * nearFaceW * outerCx
-                val ix = x + nearFaceCenterX + side * nearFaceW * innerCx
+                val ox = x + baseCenterX + side * baseSpanW * outerCx
+                val ix = x + baseCenterX + side * baseSpanW * innerCx
                 drawOval(
                     color = Color(0xF2000000),
                     topLeft = Offset(ox - tireW * 0.5f, contactTop),
@@ -2505,40 +2558,28 @@ private fun DrawScope.drawTrafficCarShadow(
                 )
             }
         } else {
-            val cxRatio = if (car.isOncoming) {
-                when (car.type) {
-                    CarType.SEDAN -> 0.408f
-                    CarType.SPORTS_CAR -> 0.410f
-                    CarType.SUV -> 0.367f
-                    CarType.PICKUP -> 0.401f
-                    CarType.MINIBUS -> 0.355f
-                    CarType.TAXI -> 0.382f
-                    CarType.TRUCK -> 0.384f
-                    CarType.POLICE_CRUISER -> 0.410f
-                }
+            val tireW = baseSpanW * (if (car.type == CarType.SUV) 0.23f else 0.20f)
+            val leftTx: Float
+            val rightTx: Float
+            if (useSheet && hasBottomBand) {
+                leftTx = x + sheetBottomLeftX + tireW * 0.42f
+                rightTx = x + sheetBottomRightX - tireW * 0.42f
             } else {
-                when (car.type) {
-                    CarType.SEDAN -> 0.410f
-                    CarType.SPORTS_CAR -> 0.408f
-                    CarType.SUV -> 0.402f
-                    CarType.PICKUP -> 0.400f
-                    CarType.TAXI -> 0.381f
-                    CarType.POLICE_CRUISER -> 0.410f
-                    CarType.MINIBUS -> 0.380f
-                    CarType.TRUCK -> 0.358f
-                }
+                leftTx = x + baseCenterX - baseSpanW * 0.40f
+                rightTx = x + baseCenterX + baseSpanW * 0.40f
             }
-            val tireW = nearFaceW * (if (car.type == CarType.SUV) 0.21f else 0.18f)
-            for (sideIdx in 0..1) {
-                val side = if (sideIdx == 0) -1f else 1f
-                val tx = x + nearFaceCenterX + side * nearFaceW * cxRatio
-                drawOval(
-                    color = Color(0xF2000000),
-                    topLeft = Offset(tx - tireW * 0.5f, contactTop),
-                    size = Size(tireW, contactH),
-                    alpha = fogAlpha
-                )
-            }
+            drawOval(
+                color = Color(0xF2000000),
+                topLeft = Offset(leftTx - tireW * 0.5f, contactTop),
+                size = Size(tireW, contactH),
+                alpha = fogAlpha
+            )
+            drawOval(
+                color = Color(0xF2000000),
+                topLeft = Offset(rightTx - tireW * 0.5f, contactTop),
+                size = Size(tireW, contactH),
+                alpha = fogAlpha
+            )
         }
         return
     }
@@ -2591,32 +2632,32 @@ private fun DrawScope.drawTrafficCarShadow(
 
     // 2. Tighter deep dark under-chassis footprint polygon connecting near axle diagonally to far axle
     scratchCarShadowPath.rewind()
-    scratchCarShadowPath.moveTo(p0x - dirSign * footprint.tireHalfW * 0.35f, p0y + 1.5f * s)
-    scratchCarShadowPath.lineTo(p1x + dirSign * footprint.tireHalfW * 0.45f, p1y + 2.0f * s)
-    scratchCarShadowPath.lineTo(p2x + dirSign * footprint.tireHalfW * 0.45f, p2y + 1.2f * s)
-    scratchCarShadowPath.lineTo(p3x, p3y)
+    scratchCarShadowPath.moveTo(p0x - dirSign * footprint.tireHalfW * 0.50f, p0y + 1.4f * s)
+    scratchCarShadowPath.lineTo(p1x + dirSign * footprint.tireHalfW * 0.55f, p1y + 1.8f * s)
+    scratchCarShadowPath.lineTo(p2x + dirSign * footprint.tireHalfW * 0.55f, p2y + 1.2f * s)
+    scratchCarShadowPath.lineTo(p3x, p3y - 1.5f * s)
     scratchCarShadowPath.close()
     drawPath(path = scratchCarShadowPath, color = Color(0xE4000000), alpha = fogAlpha)
 
-    // 3. 3 crisp pitch-black tire contact occlusion patches under near-outer, near-inner, and far-side wheels
-    val tireW = footprint.tireHalfW * 2f
-    val tireH = (5.8f * s).coerceAtLeast(2.4f)
+    // 3. 3 crisp pitch-black tire contact occlusion patches tightly hugging near-outer, near-inner, and far-side wheels
+    val tireW = footprint.tireHalfW * 2.15f
+    val tireH = (6.6f * s).coerceAtLeast(2.6f)
     drawOval(
-        color = Color(0xF0000000),
-        topLeft = Offset(p0x - footprint.tireHalfW, p0y - tireH * 0.55f),
+        color = Color(0xF2000000),
+        topLeft = Offset(p0x - tireW * 0.5f, p0y - tireH * 0.64f),
         size = Size(tireW, tireH),
         alpha = fogAlpha
     )
     drawOval(
-        color = Color(0xF0000000),
-        topLeft = Offset(p1x - footprint.tireHalfW, p1y - tireH * 0.55f),
-        size = Size(tireW * 1.08f, tireH * 1.05f),
+        color = Color(0xF2000000),
+        topLeft = Offset(p1x - tireW * 0.54f, p1y - tireH * 0.66f),
+        size = Size(tireW * 1.08f, tireH * 1.08f),
         alpha = fogAlpha
     )
     drawOval(
-        color = Color(0xF0000000),
-        topLeft = Offset(p2x - footprint.tireHalfW * 0.88f, p2y - tireH * 0.50f),
-        size = Size(tireW * 0.88f, tireH * 0.90f),
+        color = Color(0xF2000000),
+        topLeft = Offset(p2x - tireW * 0.46f, p2y - tireH * 0.64f),
+        size = Size(tireW * 0.92f, tireH * 0.96f),
         alpha = fogAlpha
     )
 }
