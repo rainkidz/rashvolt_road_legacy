@@ -1,5 +1,6 @@
 package com.example.game
 
+import com.example.data.GarageRepository
 import com.example.data.PlayerProfile
 import com.example.engine.RetroSoundEngine
 import com.example.engine.TrackGenerator
@@ -15,9 +16,18 @@ import com.example.model.SceneryType
 import com.example.model.TrackTheme
 import com.example.model.TrafficVehicle
 import com.example.model.WeaponType
+import com.example.multiplayer.MultiplayerConnectionStatus
+import com.example.multiplayer.NetworkCombatEvent
 import com.example.multiplayer.OnlineMultiplayerManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -44,6 +54,15 @@ class RoadRashGameEngine(
         else -> 0xFFD62828 // Classic crimson superbike matching reference art
     }
 
+    // Selected bike chassis stats (BikeModel.baseTopSpeed/baseAccel/baseArmor) combined with garage upgrade levels.
+    // Tuned so the starter Rat Scrambler 250 at level 1 matches the previous hardcoded baseline (240 / 69 / 110 / 115).
+    private val equippedBike = GarageRepository.findBike(playerProfile.selectedBikeId)
+    private val playerTopSpeed: Float = 130f + equippedBike.baseTopSpeed * 0.5f + (playerProfile.engineLevel * 15f)
+    private val playerAccel: Float = 27f + equippedBike.baseAccel * 0.6f +
+        (playerProfile.engineLevel * 6f) + (playerProfile.gearboxLevel * 9f)
+    private val playerRiderHealth: Float = 30f + equippedBike.baseArmor + (playerProfile.armorLevel * 10f)
+    private val playerBikeDurability: Float = 30f + equippedBike.baseArmor + (playerProfile.armorLevel * 15f)
+
     // Player Biker (Slot #16 at the rear-most left zig-zag column inside the left lane)
     val playerBiker = Biker(
         id = multiplayerManager?.localPlayerId ?: "player",
@@ -52,12 +71,12 @@ class RoadRashGameEngine(
         z = 0f,
         x = -0.76f,
         speed = 0f,
-        maxSpeed = 225f + (playerProfile.engineLevel * 15f),
-        accel = 54f + (playerProfile.engineLevel * 6f) + (playerProfile.gearboxLevel * 9f),
-        health = 100f + (playerProfile.armorLevel * 10f),
-        maxHealth = 100f + (playerProfile.armorLevel * 10f),
-        bikeHealth = 100f + (playerProfile.armorLevel * 15f),
-        maxBikeHealth = 100f + (playerProfile.armorLevel * 15f),
+        maxSpeed = playerTopSpeed,
+        accel = playerAccel,
+        health = playerRiderHealth,
+        maxHealth = playerRiderHealth,
+        bikeHealth = playerBikeDurability,
+        maxBikeHealth = playerBikeDurability,
         weapon = playerProfile.selectedWeapon,
         bikeColor = equippedBikeColor,
         suitColor = 0xFF6B3E26, // Classic distressed brown racing leather
@@ -67,8 +86,20 @@ class RoadRashGameEngine(
         leftFootPlant = 1f
     )
 
+    /** Highest speed (KM/H) the player reached this race, including NOS bursts. */
+    val peakSpeedReached: Float
+        get() = playerBiker.peakSpeedReached
+
     // Opponent Bikers
     val opponentBikers: MutableList<Biker> = mutableListOf()
+
+    // Multiplayer: throttle outbound state (~20 Hz) and buffer incoming hits for the game thread
+    private var netSendAccumulatorSec: Float = 0f
+    private val incomingNetHits = ConcurrentLinkedQueue<NetworkCombatEvent>()
+    private val netScope: CoroutineScope? =
+        if (multiplayerManager != null) CoroutineScope(SupervisorJob() + Dispatchers.Default) else null
+    @Volatile
+    private var disposed: Boolean = false
 
     private val _combatEvents = MutableStateFlow<List<CombatHitEvent>>(emptyList())
     val combatEvents = _combatEvents.asStateFlow()
@@ -132,6 +163,107 @@ class RoadRashGameEngine(
     init {
         setupOpponents()
         updateRankings()
+        startNetCombatCollection()
+    }
+
+    private fun startNetCombatCollection() {
+        val mgr = multiplayerManager ?: return
+        val scope = netScope ?: return
+        scope.launch {
+            mgr.combatEvents.collect { evt ->
+                if (disposed) {
+                    scope.cancel()
+                    return@collect
+                }
+                // Only hits aimed at us from someone else (relay may echo our own HIT packets back)
+                if (evt.targetId == mgr.localPlayerId && evt.attackerId != mgr.localPlayerId) {
+                    incomingNetHits.offer(evt)
+                }
+            }
+        }
+        // Stop collecting automatically once the room is left
+        scope.launch {
+            mgr.connectionStatus.first { it == MultiplayerConnectionStatus.DISCONNECTED }
+            dispose()
+        }
+    }
+
+    /** Stops multiplayer event collection. Safe to call multiple times. */
+    fun dispose() {
+        if (disposed) return
+        disposed = true
+        incomingNetHits.clear()
+        netScope?.cancel()
+    }
+
+    private fun applyIncomingNetHits() {
+        while (true) {
+            val evt = incomingNetHits.poll() ?: break
+            val target = playerBiker
+            if (target.finished ||
+                target.combatAction == CombatAction.WIPEOUT ||
+                target.combatAction == CombatAction.REMOUNTING
+            ) continue
+
+            val attacker = opponentBikers.firstOrNull { it.id == evt.attackerId }
+            val attackerName = attacker?.name ?: "RIVAL"
+            val isKick = evt.action == CombatAction.KICK_LEFT || evt.action == CombatAction.KICK_RIGHT
+            val isWeapon = evt.action == CombatAction.WEAPON_ATTACK
+            // Attacker's knockback was computed in their frame (+ = pushed right), apply as-is
+            val hitDir = if (evt.knockback >= 0f) 1f else -1f
+            val dmg = evt.damage.coerceIn(0f, 80f)
+
+            target.health -= dmg
+            target.bikeHealth = max(0f, target.bikeHealth - dmg * 0.4f)
+            target.x = (target.x + evt.knockback.coerceIn(-1.2f, 1.2f)).coerceIn(-1.80f, 1.80f)
+            target.staggerDir = when {
+                isKick -> hitDir * 1.15f
+                isWeapon -> hitDir * 0.76f
+                else -> hitDir * 0.24f
+            }
+            val reactDur = when {
+                isKick -> 0.40f
+                isWeapon -> 0.36f
+                else -> 0.34f
+            }
+            target.hitReactionType = when {
+                isKick -> HitReactionType.KICK_SHOVE
+                isWeapon -> HitReactionType.WEAPON_SMACK
+                else -> HitReactionType.PUNCH_HEAD
+            }
+            target.hitReactionDuration = reactDur
+            target.hitReactionTimer = reactDur
+            target.hitReactionDir = hitDir
+            target.combatAction = CombatAction.HIT_STAGGER
+            target.combatDuration = reactDur
+            target.combatTimer = reactDur
+            cameraShake = max(cameraShake, 0.34f)
+            if (isKick) soundEngine.playKick() else soundEngine.playPunch()
+
+            if (target.health <= 0f) {
+                attacker?.let { it.totalKOs++ }
+                val koCrashType = if (isKick && abs(target.lean) > 0.35f) CrashType.LOWSIDE else CrashType.HIGHSIDE
+                triggerWipeout(
+                    biker = target,
+                    isPlayer = true,
+                    reason = "DIJATUHKAN ${attackerName.uppercase()}!",
+                    impactX = attacker?.x ?: (target.x - hitDir * 0.2f),
+                    attackerName = attackerName,
+                    crashType = koCrashType
+                )
+            } else {
+                val event = CombatHitEvent(
+                    attackerName = attackerName,
+                    targetName = target.name,
+                    action = evt.action,
+                    damage = dmg,
+                    wasKO = false
+                )
+                val currentEvents = _combatEvents.value.toMutableList()
+                currentEvents.add(0, event)
+                _combatEvents.value = currentEvents.take(5)
+            }
+        }
     }
 
     private fun setupOpponents() {
@@ -352,22 +484,34 @@ class RoadRashGameEngine(
                 }
             }
 
-            multiplayerManager.sendLocalState(
-                z = playerBiker.z,
-                x = playerBiker.x,
-                speed = playerBiker.speed,
-                health = playerBiker.health,
-                combatAction = playerBiker.combatAction,
-                isWipedOut = playerBiker.combatAction == CombatAction.WIPEOUT,
-                isFinished = playerBiker.finished,
-                finishTime = playerBiker.finishTimeSec
-            )
+            applyIncomingNetHits()
+
+            // Throttle outbound state from frame rate (~60 Hz) to ~20 Hz
+            netSendAccumulatorSec += dt
+            if (netSendAccumulatorSec >= NET_SEND_INTERVAL_SEC) {
+                netSendAccumulatorSec %= NET_SEND_INTERVAL_SEC
+                multiplayerManager.sendLocalState(
+                    z = playerBiker.z,
+                    x = playerBiker.x,
+                    speed = playerBiker.speed,
+                    health = playerBiker.health,
+                    combatAction = playerBiker.combatAction,
+                    isWipedOut = playerBiker.combatAction == CombatAction.WIPEOUT,
+                    isFinished = playerBiker.finished,
+                    finishTime = playerBiker.finishTimeSec
+                )
+            }
         }
 
         updateOpponents(dt)
         resolveBikeToBikeCollisions()
         updateTraffic(dt)
         updateCombatTimers(dt)
+
+        // Track peak speed after all speed modifiers this frame (throttle, NOS, bump boosts)
+        if (playerBiker.speed > playerBiker.peakSpeedReached) {
+            playerBiker.peakSpeedReached = playerBiker.speed
+        }
 
         val police = opponentBikers.find { it.isPolice }
         soundEngine.isPoliceNear = police != null && abs(police.z - playerBiker.z) < 600f
@@ -410,7 +554,21 @@ class RoadRashGameEngine(
             val stoppedAndCelebrated = playerBiker.speed <= 0.5f && playerBiker.finishAnimTimer >= 1.50f
             if (stoppedAndCelebrated || finishCelebrationTimer <= 0f) {
                 updateRankings()
+                if (isMultiplayer) {
+                    // Final state packet so peers see us as finished regardless of the send throttle
+                    multiplayerManager?.sendLocalState(
+                        z = playerBiker.z,
+                        x = playerBiker.x,
+                        speed = playerBiker.speed,
+                        health = playerBiker.health,
+                        combatAction = playerBiker.combatAction,
+                        isWipedOut = false,
+                        isFinished = playerBiker.finished,
+                        finishTime = playerBiker.finishTimeSec
+                    )
+                }
                 _raceFinished.value = true
+                dispose()
             }
         }
     }
@@ -2731,4 +2889,10 @@ class RoadRashGameEngine(
         val koBonus = playerBiker.totalKOs * 120
         return basePurse + koBonus
     }
+
+    companion object {
+        /** Outbound multiplayer state interval (~20 Hz). */
+        private const val NET_SEND_INTERVAL_SEC = 0.05f
+    }
+
 }

@@ -52,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.RoadRashGameEngine
@@ -116,23 +117,23 @@ fun LeftHandlebarControlCluster(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier,
+        modifier = if (isLandscape) modifier else modifier.alpha(0.78f),
         horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 6.dp)
     ) {
         AnalogSteeringThumbPad(
             gameEngine = gameEngine,
             steerValue = steerValue,
-            padWidth = if (isLandscape) 168.dp else 148.dp,
-            padHeight = if (isLandscape) 62.dp else 58.dp
+            padWidth = if (isLandscape) 168.dp else 136.dp,
+            padHeight = if (isLandscape) 62.dp else 52.dp
         )
 
         ChamferedBrakePedal(
             isActive = brakeActive,
             onPress = { gameEngine.brakeInput = true },
             onRelease = { gameEngine.brakeInput = false },
-            width = if (isLandscape) 124.dp else 108.dp,
-            height = 48.dp
+            width = if (isLandscape) 124.dp else 100.dp,
+            height = if (isLandscape) 48.dp else 44.dp
         )
     }
 }
@@ -474,15 +475,15 @@ fun SweptCombatAndThrottleArc(
 ) {
     val player = gameEngine.playerBiker
     val hasWeapon = player.weapon != WeaponType.FISTS
-    val gasW = if (isLandscape) 86.dp else 78.dp
-    val gasH = if (isLandscape) 60.dp else 56.dp
+    val gasW = if (isLandscape) 86.dp else 72.dp
+    val gasH = if (isLandscape) 60.dp else 52.dp
     val nosW = if (isLandscape) 68.dp else 62.dp
     val nosH = if (isLandscape) 50.dp else 48.dp
     val combatW = if (isLandscape) 56.dp else 52.dp
     val combatH = if (isLandscape) 50.dp else 48.dp
 
     Column(
-        modifier = modifier,
+        modifier = if (isLandscape) modifier else modifier.alpha(0.78f),
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 6.dp)
     ) {

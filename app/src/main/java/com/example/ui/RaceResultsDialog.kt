@@ -100,7 +100,7 @@ fun RaceResultsDialog(
             ) {
                 StatCard(label = "TIME", value = String.format("%.1fs", player.finishTimeSec), color = Color.White)
                 StatCard(label = "TOTAL KOS", value = "${player.totalKOs}", color = CyberCyan)
-                StatCard(label = "TOP SPEED", value = "${player.maxSpeed.toInt()}", color = NeonAmber)
+                StatCard(label = "TOP SPEED", value = "${(if (player.peakSpeedReached > 0f) player.peakSpeedReached else player.maxSpeed).toInt()}", color = NeonAmber)
             }
 
             Spacer(modifier = Modifier.height(16.dp))

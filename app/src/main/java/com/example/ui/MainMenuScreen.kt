@@ -274,7 +274,7 @@ fun MainMenuScreen(
             ) {
                 MenuBigButton(
                     title = "MULAI BALAPAN (SINGLE PLAYER)",
-                    sub = "${selectedTrack.title} • 8 Pembalap + Polisi",
+                    sub = "${selectedTrack.title} • 16 Pembalap + Polisi",
                     icon = Icons.Default.PlayArrow,
                     bgColor = NeonOrange,
                     textColor = Color.Black,

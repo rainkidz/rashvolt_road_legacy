@@ -99,6 +99,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // onPause() releases the AudioTrack; bring the engine loop back if we return to a live race.
+        // The loop itself stays silent (and idles cheaply) while the race is paused or sound is muted,
+        // so un-pausing / un-muting later resumes audio without needing another restart.
+        val engine = activeRaceEngine
+        if (::soundEngine.isInitialized && engine != null && !engine.raceFinished.value) {
+            soundEngine.startEngineSound()
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         clearHeldRaceKeys()
@@ -241,6 +252,7 @@ fun RoadRashApp(
     var isMultiplayerRace by remember { mutableStateOf(false) }
 
     val profile by garageRepo.profile.collectAsState()
+    val isSoundMuted by soundEngine.isMutedFlow.collectAsState()
     androidx.compose.runtime.LaunchedEffect(profile.playerName) {
         multiplayerManager.localPlayerName = profile.playerName
     }
@@ -267,7 +279,7 @@ fun RoadRashApp(
                         currentScreen = ScreenState.GARAGE
                     },
                     onToggleMute = { soundEngine.toggleMute() },
-                    isMuted = soundEngine.isMuted
+                    isMuted = isSoundMuted
                 )
             }
 
@@ -299,6 +311,10 @@ fun RoadRashApp(
                     multiplayerManager = if (isMultiplayerRace) multiplayerManager else null,
                     onActiveRaceEngineChanged = onActiveRaceEngineChanged,
                     onExitRace = {
+                        if (isMultiplayerRace) {
+                            // Reset status out of IN_RACE and stop sync jobs / websocket
+                            multiplayerManager.leaveRoom()
+                        }
                         currentScreen = ScreenState.MAIN_MENU
                     }
                 )

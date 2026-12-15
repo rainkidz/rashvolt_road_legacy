@@ -12,6 +12,10 @@ import android.os.VibratorManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -20,8 +24,21 @@ import kotlin.math.sin
 
 class RetroSoundEngine(private val context: Context) {
     private val sampleRate = 22050
+    @Volatile
     private var audioTrack: AudioTrack? = null
-    var isMuted = false
+
+    private val _isMutedFlow = MutableStateFlow(false)
+    /** Reactive mute state for UI (e.g. MainMenuScreen / PauseMenu icons). */
+    val isMutedFlow: StateFlow<Boolean> = _isMutedFlow.asStateFlow()
+
+    @Volatile
+    private var mutedFlag: Boolean = false
+    var isMuted: Boolean
+        get() = mutedFlag
+        set(value) {
+            mutedFlag = value
+            _isMutedFlow.value = value
+        }
     @Volatile
     var isPaused = false
     private val vibrator: Vibrator? by lazy {
@@ -34,13 +51,18 @@ class RetroSoundEngine(private val context: Context) {
         }
     }
 
+    @Volatile
     private var soundJob: Job? = null
     private val soundScope = CoroutineScope(Dispatchers.Default)
 
     // Dynamic engine params
+    @Volatile
     var currentSpeedRatio: Float = 0f
+    @Volatile
     var isThrottlePressed: Boolean = false
+    @Volatile
     var isNitroOn: Boolean = false
+    @Volatile
     var isPoliceNear: Boolean = false
 
     private val eventQueue = ConcurrentLinkedQueue<SoundEvent>()
@@ -119,11 +141,30 @@ class RetroSoundEngine(private val context: Context) {
             var countdownFreq = 540.0
             var countdownPhase = 0.0
 
+            var trackSuspended = false
+
             while (isActive && audioTrack != null) {
                 if (isMuted || isPaused) {
-                    buffer.fill(0)
-                    audioTrack?.write(buffer, 0, chunkSize)
+                    // Don't spin writing silence: pause the track once, then idle lightly
+                    if (!trackSuspended) {
+                        try {
+                            audioTrack?.pause()
+                            audioTrack?.flush()
+                        } catch (e: Exception) {
+                            // Ignore
+                        }
+                        trackSuspended = true
+                    }
+                    delay(40)
                     continue
+                }
+                if (trackSuspended) {
+                    try {
+                        audioTrack?.play()
+                    } catch (e: Exception) {
+                        // Ignore
+                    }
+                    trackSuspended = false
                 }
 
                 // Check for new queued events
@@ -379,14 +420,16 @@ class RetroSoundEngine(private val context: Context) {
     }
 
     fun release() {
+        // Detach the track first so the mixer loop exits its while-condition, then tear it down
+        val track = audioTrack
+        audioTrack = null
         soundJob?.cancel()
         soundJob = null
         try {
-            audioTrack?.stop()
-            audioTrack?.release()
+            track?.stop()
+            track?.release()
         } catch (e: Exception) {
             // Ignore
         }
-        audioTrack = null
     }
 }

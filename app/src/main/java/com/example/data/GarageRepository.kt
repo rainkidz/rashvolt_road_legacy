@@ -6,8 +6,10 @@ import com.example.model.WeaponType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -28,66 +30,80 @@ data class PlayerProfile(
 )
 
 class GarageRepository(context: Context) {
+    companion object {
+        const val DEFAULT_BIKE_ID = "bike_rat_250"
+
+        val BIKE_ROSTER: List<BikeModel> = listOf(
+            BikeModel(
+                id = "bike_rat_250",
+                name = "Rat Scrambler 250",
+                desc = "Lightweight vintage street thumper. Nimble cornering.",
+                engineCc = 250,
+                baseTopSpeed = 190f,
+                baseAccel = 45f,
+                baseArmor = 70f,
+                price = 0,
+                color = 0xFFFF5722,
+                unlocked = true
+            ),
+            BikeModel(
+                id = "bike_kamikaze_500",
+                name = "Kamikaze 500",
+                desc = "Aggressive 2-stroke cafe racer. High acceleration and punch.",
+                engineCc = 500,
+                baseTopSpeed = 230f,
+                baseAccel = 65f,
+                baseArmor = 90f,
+                price = 1200,
+                color = 0xFF00E5FF,
+                unlocked = false
+            ),
+            BikeModel(
+                id = "bike_diablo_750",
+                name = "Diablo Muscle 750",
+                desc = "Heavyweight beast. Unstoppable armor resistance against kicks.",
+                engineCc = 750,
+                baseTopSpeed = 260f,
+                baseAccel = 75f,
+                baseArmor = 130f,
+                price = 2800,
+                color = 0xFFFFD600,
+                unlocked = false
+            ),
+            BikeModel(
+                id = "bike_corsair_1000",
+                name = "Corsair Superbike 1000",
+                desc = "Extreme circuit monster. Blistering top speed and long nitro burn.",
+                engineCc = 1000,
+                baseTopSpeed = 295f,
+                baseAccel = 95f,
+                baseArmor = 110f,
+                price = 5500,
+                color = 0xFFFF1744,
+                unlocked = false
+            )
+        )
+
+        /** Static lookup so the race engine can resolve bike stats from a PlayerProfile alone. */
+        fun findBike(bikeId: String): BikeModel =
+            BIKE_ROSTER.firstOrNull { it.id == bikeId } ?: BIKE_ROSTER.first()
+    }
+
     private val db = AppDatabase.getDatabase(context)
     private val dao = db.garageDao()
     private val scope = CoroutineScope(Dispatchers.IO)
 
-    val bikeRoster = listOf(
-        BikeModel(
-            id = "bike_rat_250",
-            name = "Rat Scrambler 250",
-            desc = "Lightweight vintage street thumper. Nimble cornering.",
-            engineCc = 250,
-            baseTopSpeed = 190f,
-            baseAccel = 45f,
-            baseArmor = 70f,
-            price = 0,
-            color = 0xFFFF5722,
-            unlocked = true
-        ),
-        BikeModel(
-            id = "bike_kamikaze_500",
-            name = "Kamikaze 500",
-            desc = "Aggressive 2-stroke cafe racer. High acceleration and punch.",
-            engineCc = 500,
-            baseTopSpeed = 230f,
-            baseAccel = 65f,
-            baseArmor = 90f,
-            price = 1200,
-            color = 0xFF00E5FF,
-            unlocked = false
-        ),
-        BikeModel(
-            id = "bike_diablo_750",
-            name = "Diablo Muscle 750",
-            desc = "Heavyweight beast. Unstoppable armor resistance against kicks.",
-            engineCc = 750,
-            baseTopSpeed = 260f,
-            baseAccel = 75f,
-            baseArmor = 130f,
-            price = 2800,
-            color = 0xFFFFD600,
-            unlocked = false
-        ),
-        BikeModel(
-            id = "bike_corsair_1000",
-            name = "Corsair Superbike 1000",
-            desc = "Extreme circuit monster. Blistering top speed and long nitro burn.",
-            engineCc = 1000,
-            baseTopSpeed = 295f,
-            baseAccel = 95f,
-            baseArmor = 110f,
-            price = 5500,
-            color = 0xFFFF1744,
-            unlocked = false
-        )
-    )
+    val bikeRoster: List<BikeModel> = BIKE_ROSTER
 
     private val _profile = MutableStateFlow(getDefaultProfile())
     val profile = _profile.asStateFlow()
 
-    private var unlockedBikes = mutableSetOf("bike_rat_250")
-    private var unlockedWeapons = mutableSetOf(WeaponType.FISTS.name)
+    // Thread-safe, reactive unlock sets (immutable snapshots swapped atomically via StateFlow)
+    private val _unlockedBikes = MutableStateFlow<Set<String>>(setOf(DEFAULT_BIKE_ID))
+    val unlockedBikesFlow: StateFlow<Set<String>> = _unlockedBikes.asStateFlow()
+
+    private val _unlockedWeapons = MutableStateFlow<Set<String>>(setOf(WeaponType.FISTS.name))
+    val unlockedWeaponsFlow: StateFlow<Set<String>> = _unlockedWeapons.asStateFlow()
 
     init {
         scope.launch {
@@ -116,16 +132,18 @@ class GarageRepository(context: Context) {
             }
             launch {
                 dao.getUnlockedBikes().collectLatest { list ->
-                    unlockedBikes.clear()
-                    unlockedBikes.add("bike_rat_250")
-                    unlockedBikes.addAll(list.filter { it.unlocked }.map { it.bikeId })
+                    _unlockedBikes.value = buildSet {
+                        add(DEFAULT_BIKE_ID)
+                        addAll(list.filter { it.unlocked }.map { it.bikeId })
+                    }
                 }
             }
             launch {
                 dao.getUnlockedWeapons().collectLatest { list ->
-                    unlockedWeapons.clear()
-                    unlockedWeapons.add(WeaponType.FISTS.name)
-                    unlockedWeapons.addAll(list.filter { it.unlocked }.map { it.weaponName })
+                    _unlockedWeapons.value = buildSet {
+                        add(WeaponType.FISTS.name)
+                        addAll(list.filter { it.unlocked }.map { it.weaponName })
+                    }
                 }
             }
         }
@@ -189,14 +207,16 @@ class GarageRepository(context: Context) {
     }
 
     fun isBikeUnlocked(bikeId: String): Boolean {
-        if (bikeId == "bike_rat_250") return true
-        return unlockedBikes.contains(bikeId)
+        if (bikeId == DEFAULT_BIKE_ID) return true
+        return _unlockedBikes.value.contains(bikeId)
     }
 
     fun buyBike(bike: BikeModel): Boolean {
         val p = _profile.value
         if (p.cash >= bike.price && !isBikeUnlocked(bike.id)) {
             val newCash = p.cash - bike.price
+            // Optimistically publish the unlock so UI/selectBike see it before Room round-trips
+            _unlockedBikes.update { it + bike.id }
             scope.launch {
                 dao.insertBikeUnlock(BikeUnlockEntity(bike.id, true))
             }
@@ -210,6 +230,7 @@ class GarageRepository(context: Context) {
         val p = _profile.value
         if (p.cash >= weapon.price && !isWeaponUnlocked(weapon)) {
             val newCash = p.cash - weapon.price
+            _unlockedWeapons.update { it + weapon.name }
             scope.launch {
                 dao.insertWeaponUnlock(WeaponUnlockEntity(weapon.name, true))
             }
@@ -221,7 +242,7 @@ class GarageRepository(context: Context) {
 
     fun isWeaponUnlocked(weapon: WeaponType): Boolean {
         if (weapon == WeaponType.FISTS) return true
-        return unlockedWeapons.contains(weapon.name)
+        return _unlockedWeapons.value.contains(weapon.name)
     }
 
     fun selectWeapon(weapon: WeaponType) {

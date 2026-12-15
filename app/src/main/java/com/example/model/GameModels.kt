@@ -234,6 +234,7 @@ data class Biker(
     var z: Float = 0f,
     var x: Float = 0f, // -1.0 to 1.0 (0 = center)
     var speed: Float = 0f,
+    var peakSpeedReached: Float = 0f, // highest speed hit this race (incl. NOS bursts)
     var maxSpeed: Float = 240f,
     var accel: Float = 60f,
     var health: Float = 100f,

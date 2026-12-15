@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,12 +26,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material.icons.filled.Upgrade
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,6 +46,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -74,13 +80,62 @@ fun GarageScreen(
     modifier: Modifier = Modifier
 ) {
     val profile by garageRepo.profile.collectAsState()
+    val unlockedBikes by garageRepo.unlockedBikesFlow.collectAsState()
+    val unlockedWeapons by garageRepo.unlockedWeaponsFlow.collectAsState()
     var selectedTab by remember { mutableStateOf("BIKES") } // BIKES, WEAPONS, TUNING
     var editingName by remember { mutableStateOf(profile.playerName) }
+    var showNameDialog by remember { mutableStateOf(false) }
+
+    if (showNameDialog) {
+        AlertDialog(
+            onDismissRequest = { showNameDialog = false },
+            containerColor = RetroPanel,
+            title = { Text("Nama Pembalap", color = NeonOrange, fontWeight = FontWeight.Black) },
+            text = {
+                OutlinedTextField(
+                    value = editingName,
+                    onValueChange = { if (it.length <= 16) editingName = it },
+                    singleLine = true,
+                    label = { Text("Nama (maks. 16 karakter)") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = CyberCyan,
+                        unfocusedBorderColor = Color.Gray,
+                        focusedLabelColor = CyberCyan,
+                        unfocusedLabelColor = Color.Gray,
+                        cursorColor = CyberCyan
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("garage_name_field")
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = editingName.trim()
+                        if (trimmed.isNotEmpty()) {
+                            garageRepo.savePlayerName(trimmed)
+                            editingName = trimmed
+                            showNameDialog = false
+                        }
+                    },
+                    enabled = editingName.trim().isNotEmpty()
+                ) { Text("SIMPAN", color = CyberCyan, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    editingName = profile.playerName
+                    showNameDialog = false
+                }) { Text("BATAL", color = Color.LightGray) }
+            }
+        )
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(DarkAsphalt)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(16.dp)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -127,7 +182,13 @@ fun GarageScreen(
             Card(
                 colors = CardDefaults.cardColors(containerColor = RetroPanel),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        editingName = profile.playerName
+                        showNameDialog = true
+                    }
+                    .testTag("garage_edit_name")
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -136,7 +197,7 @@ fun GarageScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "RIDER: ${profile.playerName}",
+                            text = "RIDER: ${profile.playerName}  ✎",
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
@@ -192,8 +253,8 @@ fun GarageScreen(
 
             // Tab Content
             when (selectedTab) {
-                "BIKES" -> BikesTabContent(garageRepo = garageRepo, selectedBikeId = profile.selectedBikeId, cash = profile.cash)
-                "WEAPONS" -> WeaponsTabContent(garageRepo = garageRepo, selectedWeapon = profile.selectedWeapon, cash = profile.cash)
+                "BIKES" -> BikesTabContent(garageRepo = garageRepo, unlockedBikes = unlockedBikes, selectedBikeId = profile.selectedBikeId, cash = profile.cash)
+                "WEAPONS" -> WeaponsTabContent(garageRepo = garageRepo, unlockedWeapons = unlockedWeapons, selectedWeapon = profile.selectedWeapon, cash = profile.cash)
                 "TUNING" -> TuningTabContent(garageRepo = garageRepo, profile = profile)
             }
         }
@@ -226,13 +287,13 @@ private fun TabButton(
 }
 
 @Composable
-private fun BikesTabContent(garageRepo: GarageRepository, selectedBikeId: String, cash: Int) {
+private fun BikesTabContent(garageRepo: GarageRepository, unlockedBikes: Set<String>, selectedBikeId: String, cash: Int) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(garageRepo.bikeRoster) { bike ->
-            val isUnlocked = garageRepo.isBikeUnlocked(bike.id)
+            val isUnlocked = unlockedBikes.contains(bike.id)
             val isSelected = bike.id == selectedBikeId
 
             Card(
@@ -331,13 +392,13 @@ private fun BikesTabContent(garageRepo: GarageRepository, selectedBikeId: String
 }
 
 @Composable
-private fun WeaponsTabContent(garageRepo: GarageRepository, selectedWeapon: WeaponType, cash: Int) {
+private fun WeaponsTabContent(garageRepo: GarageRepository, unlockedWeapons: Set<String>, selectedWeapon: WeaponType, cash: Int) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(WeaponType.values().toList()) { weapon ->
-            val isUnlocked = garageRepo.isWeaponUnlocked(weapon)
+            val isUnlocked = unlockedWeapons.contains(weapon.name)
             val isSelected = weapon == selectedWeapon
 
             Card(

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,11 +40,11 @@ fun ActiveRaceScreen(
     onExitRace: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BackHandler { onExitRace() }
+    // Back pauses the race (opens pause menu) instead of discarding progress
+    var isPaused by remember { mutableStateOf(false) }
 
     val profile by garageRepo.profile.collectAsState()
     var raceRunKey by remember { mutableIntStateOf(0) }
-    var isPaused by remember(raceRunKey) { mutableStateOf(false) }
     var isMutedState by remember { mutableStateOf(soundEngine.isMuted) }
 
     val gameEngine = remember(theme, raceRunKey) {
@@ -56,6 +57,18 @@ fun ActiveRaceScreen(
     }
 
     val isFinished by gameEngine.raceFinished.collectAsState()
+    val trackBackdrop = rememberTrackBackdrop(theme)
+
+    BackHandler {
+        if (isFinished) {
+            onExitRace()
+        } else if (isPaused) {
+            isPaused = false
+        } else {
+            isMutedState = soundEngine.isMuted
+            isPaused = true
+        }
+    }
     val frameTickState = remember(raceRunKey) { mutableFloatStateOf(0f) }
     val hudRefreshTickState = remember(raceRunKey) { mutableIntStateOf(0) }
     var resultsRecorded by remember(raceRunKey) { mutableStateOf(false) }
@@ -123,6 +136,7 @@ fun ActiveRaceScreen(
     val density = LocalDensity.current
     val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
 
+    CompositionLocalProvider(LocalTrackBackdrop provides trackBackdrop) {
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -195,5 +209,6 @@ fun ActiveRaceScreen(
                 modifier = Modifier.align(Alignment.Center)
             )
         }
+    }
     }
 }

@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +42,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -91,8 +96,13 @@ fun MultiplayerLobbyScreen(
         TrackTheme.NEON_TOKYO
     )
 
+    val currentOnStart by rememberUpdatedState(onStartOnlineRace)
+    LaunchedEffect(connectionStatus) {
+        if (connectionStatus == MultiplayerConnectionStatus.IN_RACE) {
+            currentOnStart(tracks[selectedTrackIndex])
+        }
+    }
     if (connectionStatus == MultiplayerConnectionStatus.IN_RACE) {
-        onStartOnlineRace(tracks[selectedTrackIndex])
         return
     }
 
@@ -100,6 +110,7 @@ fun MultiplayerLobbyScreen(
         modifier = modifier
             .fillMaxSize()
             .background(DarkAsphalt)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(16.dp)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -135,6 +146,19 @@ fun MultiplayerLobbyScreen(
                         text = "Adu balap & baku hantam motor real-time",
                         color = Color.LightGray,
                         fontSize = 12.sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "PREVIEW • lawan disimulasikan (bot), bukan pemain sungguhan",
+                        color = NeonAmber,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0x33FFB300))
+                            .border(1.dp, NeonAmber, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .testTag("lobby_preview_badge")
                     )
                 }
             }

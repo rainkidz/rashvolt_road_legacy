@@ -59,8 +59,13 @@ private val ACTOR_DEPTH_COMPARATOR = Comparator<MutableRoadActor> { a, b ->
     b.z.compareTo(a.z)
 }
 
+/** Shared backdrop provided once by ActiveRaceScreen so canvas + dashboard mirrors don't decode it twice. */
+val LocalTrackBackdrop = androidx.compose.runtime.staticCompositionLocalOf<ImageBitmap?> { null }
+
 @Composable
 fun rememberTrackBackdrop(theme: TrackTheme): ImageBitmap {
+    val shared = LocalTrackBackdrop.current
+    if (shared != null) return shared
     val resId = when (theme) {
         TrackTheme.ALPINE_VALLEY -> R.drawable.img_bg_alpine_valley
         TrackTheme.PACIFIC_COAST -> R.drawable.img_bg_pacific_coast
@@ -951,10 +956,23 @@ private fun DrawScope.drawOrganicPuddlePool(
 
     // 1. Soft damp asphalt rim darkening smoothly around the pool
     val haloPadY = (hSpan * 0.045f).coerceIn(0.35f, 22f)
+    // Layered feathered halo: wide faint ring + tighter ring so the rim fades into the asphalt
+    fillPoolPath(haloPath, scaleX = 1.26f, yPadBottom = haloPadY * 2f, yPadTop = if (suppressTopHalo) 0f else haloPadY * 2f)
+    drawPath(
+        path = haloPath,
+        color = Color(0xFF0E1217).copy(alpha = 0.10f * fade)
+    )
     fillPoolPath(haloPath, scaleX = 1.13f, yPadBottom = haloPadY, yPadTop = if (suppressTopHalo) 0f else haloPadY)
     drawPath(
         path = haloPath,
-        color = Color(0xFF0E1217).copy(alpha = 0.34f * fade)
+        color = Color(0xFF0E1217).copy(alpha = 0.16f * fade)
+    )
+
+    // Feathered shoreline: slightly larger, very faint water tint softens the hard edge
+    fillPoolPath(waterPath, scaleX = 1.07f, yPadBottom = haloPadY * 0.4f, yPadTop = if (suppressTopHalo) 0f else haloPadY * 0.4f)
+    drawPath(
+        path = waterPath,
+        color = Color(0xFF4C6F91).copy(alpha = 0.10f * fade)
     )
 
     // 2. Translucent curved water surface reflecting sky softly without distortion
@@ -983,6 +1001,13 @@ private fun DrawScope.drawOrganicPuddlePool(
             color = Color(0xFFE3F2FD).copy(alpha = 0.18f * fade * sheenFade),
             topLeft = Offset(cx[sheenIdx] - sheenW * 0.5f, sheenY - sheenH * 0.5f),
             size = Size(sheenW, sheenH)
+        )
+        // Subtle ripple ring highlight
+        drawOval(
+            color = Color.White.copy(alpha = 0.12f * fade * sheenFade),
+            topLeft = Offset(cx[sheenIdx] - sheenW * 0.32f, sheenY - sheenH * 0.3f),
+            size = Size(sheenW * 0.64f, sheenH * 0.6f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f)
         )
     }
 }
