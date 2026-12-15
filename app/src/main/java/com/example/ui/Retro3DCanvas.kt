@@ -683,6 +683,11 @@ fun Retro3DCanvas(
                 activeActors.sortWith(ACTOR_DEPTH_COMPARATOR)
             }
 
+            val actorElevScaleFactor = roadSpanY / 735f
+            val maxSegLastIdx = (segments.size - 1).coerceAtLeast(0)
+            val maxSegPrevIdx = (segments.size - 2).coerceAtLeast(0)
+            val playerRoadY = horizonY + baseProjScale * (cameraHeight - baseElev * 0.28f) * actorElevScaleFactor
+
             for (aIdx in activeActors.indices) {
                 val entry = activeActors[aIdx]
                 val relSegFloat = (entry.z - (baseSegmentIndex - 1) * segLength) / segLength
@@ -692,11 +697,19 @@ fun Retro3DCanvas(
                 if (!ptLow.valid || !ptHigh.valid) continue
 
                 val frac = (relSegFloat - segIdxLow).coerceIn(0f, 1f)
-                val roadX = lerpFloat(ptLow.x, ptHigh.x, frac)
-                val roadW = lerpFloat(ptLow.w, ptHigh.w, frac)
-                val roadY = lerpFloat(ptLow.y, ptHigh.y, frac)
+                val actorCurveOff = lerpFloat(ptLow.curveOffset, ptHigh.curveOffset, frac)
+                val elevIdxF = (entry.z / segLength).coerceIn(0f, maxSegLastIdx.toFloat())
+                val elevIdx = elevIdxF.toInt().coerceIn(0, maxSegPrevIdx)
+                val elevNextIdx = (elevIdx + 1).coerceAtMost(maxSegLastIdx)
+                val elevFrac = (elevIdxF - elevIdx).coerceIn(0f, 1f)
+                val actorElev = lerpFloat(segments[elevIdx].elevation, segments[elevNextIdx].elevation, elevFrac)
+                val actorDz = (entry.z - cameraZ).coerceAtLeast(45f)
+                val actorProjScale = (cameraDepth / actorDz).coerceIn(0.008f, 6.0f)
+                val roadW = actorProjScale * halfW * roadWidthFactor
+                val roadX = halfW + (actorCurveOff - player.x - gameEngine.cameraFocusOffsetX) * roadW
+                val roadY = horizonY + actorProjScale * (cameraHeight - (actorElev - baseElev * 0.72f)) * actorElevScaleFactor
                 val clipLimit = segClipY[segIdxLow]
-                val clipTol = if (relSegFloat < 3.5f) 24f else 5f
+                val clipTol = if (relSegFloat < 2.2f) 140f else if (relSegFloat < 3.5f) 24f else 5f
 
                 val distRatio = ((entry.z - player.z) / maxActorDistZ).coerceIn(0f, 1f)
                 val distanceAlpha = if (distRatio <= 0.64f) {
@@ -707,29 +720,35 @@ fun Retro3DCanvas(
                 }
                 if (distanceAlpha <= 0.02f) continue
 
-                val actorSegCurve = segments[(baseSegmentIndex - 1 + segIdxLow).coerceIn(0, segments.size - 1)].curve
+                val actorSegCurve = lerpFloat(segments[elevIdx].curve, segments[elevNextIdx].curve, elevFrac)
                 val car = entry.car
                 val op = entry.biker
                 if (car != null) {
                     if (roadY <= clipLimit + clipTol && roadY >= horizonY - 2f) {
-                        val dz = (car.z - cameraZ).coerceAtLeast(80f)
+                        val dz = (car.z - cameraZ).coerceAtLeast(60f)
                         val carScreenX = roadX + (car.x * roadW)
                         val carScale = (playerSpriteScale * ((cameraDepth / dz) / carAnchorProjScale))
-                            .coerceAtMost(playerSpriteScale * 1.12f)
-                        val carSegIdx = ((car.z / segLength).toInt()).coerceIn(0, segments.size - 1)
+                            .coerceAtMost(playerSpriteScale * 1.38f)
+                        val carSegIdx = elevIdx
                         val midSegIdx = if (car.isOncoming) {
                             (carSegIdx - 1).coerceAtLeast(0)
                         } else {
-                            (carSegIdx + 1).coerceAtMost(segments.size - 1)
+                            (carSegIdx + 1).coerceAtMost(maxSegLastIdx)
                         }
                         val aheadSegIdx = if (car.isOncoming) {
                             (carSegIdx - 2).coerceAtLeast(0)
                         } else {
-                            (carSegIdx + 2).coerceAtMost(segments.size - 1)
+                            (carSegIdx + 2).coerceAtMost(maxSegLastIdx)
                         }
-                        val lookaheadCurve = segments[carSegIdx].curve * 0.45f +
-                            segments[midSegIdx].curve * 0.35f +
-                            segments[aheadSegIdx].curve * 0.20f
+                        val farSegIdx = if (car.isOncoming) {
+                            (carSegIdx - 3).coerceAtLeast(0)
+                        } else {
+                            (carSegIdx + 3).coerceAtMost(maxSegLastIdx)
+                        }
+                        val curveStep0 = lerpFloat(segments[carSegIdx].curve, segments[midSegIdx].curve, elevFrac)
+                        val curveStep1 = lerpFloat(segments[midSegIdx].curve, segments[aheadSegIdx].curve, elevFrac)
+                        val curveStep2 = lerpFloat(segments[aheadSegIdx].curve, segments[farSegIdx].curve, elevFrac)
+                        val lookaheadCurve = curveStep0 * 0.45f + curveStep1 * 0.35f + curveStep2 * 0.20f
                         val relativeCameraX = (car.x - player.x).coerceIn(-1.6f, 1.6f)
                         val puddles = segments[carSegIdx].puddles
                         var inPuddle = false
@@ -748,9 +767,8 @@ fun Retro3DCanvas(
                         val aheadPtHigh = projectedPoints[(aheadSegIdxLow + 1).coerceAtMost(drawDistance)]
                         val laneAngleDeg = if (aheadPtLow.valid && aheadPtHigh.valid) {
                             val aheadFrac = (aheadRelSeg - aheadSegIdxLow).coerceIn(0f, 1f)
-                            val curCurveOff = lerpFloat(ptLow.curveOffset, ptHigh.curveOffset, frac)
                             val aheadCurveOff = lerpFloat(aheadPtLow.curveOffset, aheadPtHigh.curveOffset, aheadFrac)
-                            val u0 = curCurveOff + car.x - player.x - gameEngine.cameraFocusOffsetX
+                            val u0 = actorCurveOff + car.x - player.x - gameEngine.cameraFocusOffsetX
                             val u1 = aheadCurveOff + car.x - player.x - gameEngine.cameraFocusOffsetX
                             val dzStep = (aheadRelSeg - relSegFloat).coerceAtLeast(0.25f) * segLength
                             val relSlope = ((u1 - u0) / dzStep - u0 / dz) * 145f
@@ -784,11 +802,6 @@ fun Retro3DCanvas(
                     if (isSlightlyBehindFlank || (roadY <= clipLimit + clipTol && roadY >= horizonY - 2f)) {
                         val dz = (op.z - cameraZ).coerceAtLeast(80f)
                         val nearFactor = (1f - (abs(relZ) / 230f)).coerceIn(0f, 1f)
-                        val playerRoadY = if (projectedPoints[1].valid && projectedPoints[2].valid) {
-                            lerpFloat(projectedPoints[1].y, projectedPoints[2].y, baseFrac)
-                        } else {
-                            playerAnchorY
-                        }
                         val anchorShift = playerAnchorY - playerRoadY
                         val nearAlign = (1f - (abs(relZ) / 145f)).coerceIn(0f, 1f)
 

@@ -69,6 +69,8 @@ class RetroSoundEngine(private val context: Context) {
     @Volatile
     private var pendingHornSamples: Int = 0
     @Volatile
+    private var lastHornTriggerNanos: Long = 0L
+    @Volatile
     private var pendingScreechSamples: Int = 0
     @Volatile
     private var pendingCountdownSamples: Int = 0
@@ -368,8 +370,13 @@ class RetroSoundEngine(private val context: Context) {
         pendingScreechSamples = (sampleRate * 0.52f).toInt()
     }
 
-    fun playCarHorn() {
-        pendingHornSamples = (sampleRate * 1.45f).toInt()
+    fun playCarHorn(durationSec: Float = 1.45f, cooldownMs: Long = 1350L) {
+        if (isMuted || isPaused) return
+        val nowNanos = System.nanoTime()
+        val prevNanos = lastHornTriggerNanos
+        if (prevNanos != 0L && (nowNanos - prevNanos) < cooldownMs * 1_000_000L) return
+        lastHornTriggerNanos = nowNanos
+        pendingHornSamples = (sampleRate * durationSec.coerceIn(0.25f, 2.2f)).toInt()
     }
 
     fun playNitro() {

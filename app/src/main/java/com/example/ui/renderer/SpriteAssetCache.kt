@@ -324,10 +324,34 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             frameWidth = rivalWipeoutSheetBmp.width / 8,
             frameHeight = rivalWipeoutSheetBmp.height
         )
-        val carSedanRearSheet = buildCarTurnSheetStrip(carSedanRearSheetBmp, 3)
-        val carSedanFrontSheet = buildCarTurnSheetStrip(carSedanFrontSheetBmp, 3)
-        val carSportsRearSheet = buildCarTurnSheetStrip(carSportsRearSheetBmp, 3)
-        val carSportsFrontSheet = buildCarTurnSheetStrip(carSportsFrontSheetBmp, 3)
+        val carSedanRearSheet = buildCarTurnSheetStrip(
+            bitmap = carSedanRearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
+        val carSedanFrontSheet = buildCarTurnSheetStrip(
+            bitmap = carSedanFrontSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
+        val carSportsRearSheet = buildCarTurnSheetStrip(
+            bitmap = carSportsRearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
+        val carSportsFrontSheet = buildCarTurnSheetStrip(
+            bitmap = carSportsFrontSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
         val carSuvRearSheet = buildCarTurnSheetStrip(
             bitmap = carSuvRearSheetBmp,
             frameCount = 6,
@@ -335,17 +359,83 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             maxAngleDeg = 30f,
             hasBakedShadow = true
         )
-        val carSuvFrontSheet = buildCarTurnSheetStrip(carSuvFrontSheetBmp, 3)
-        val carTruckRearSheet = buildCarTurnSheetStrip(carTruckRearSheetBmp, 5)
-        val carTruckFrontSheet = buildCarTurnSheetStrip(carTruckFrontSheetBmp, 5)
-        val carPickupRearSheet = buildCarTurnSheetStrip(carPickupRearSheetBmp, 3)
-        val carPickupFrontSheet = buildCarTurnSheetStrip(carPickupFrontSheetBmp, 3)
-        val carMinibusRearSheet = buildCarTurnSheetStrip(carMinibusRearSheetBmp, 3)
-        val carMinibusFrontSheet = buildCarTurnSheetStrip(carMinibusFrontSheetBmp, 3)
-        val carTaxiRearSheet = buildCarTurnSheetStrip(carTaxiRearSheetBmp, 5)
-        val carTaxiFrontSheet = buildCarTurnSheetStrip(carTaxiFrontSheetBmp, 5)
-        val carPoliceRearSheet = buildCarTurnSheetStrip(carPoliceRearSheetBmp, 5)
-        val carPoliceFrontSheet = buildCarTurnSheetStrip(carPoliceFrontSheetBmp, 5)
+        val carSuvFrontSheet = buildCarTurnSheetStrip(
+            bitmap = carSuvFrontSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
+        val carTruckRearSheet = buildCarTurnSheetStrip(
+            bitmap = carTruckRearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
+        val carTruckFrontSheet = buildCarTurnSheetStrip(
+            bitmap = carTruckFrontSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
+        val carPickupRearSheet = buildCarTurnSheetStrip(
+            bitmap = carPickupRearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
+        val carPickupFrontSheet = buildCarTurnSheetStrip(
+            bitmap = carPickupFrontSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
+        val carMinibusRearSheet = buildCarTurnSheetStrip(
+            bitmap = carMinibusRearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
+        val carMinibusFrontSheet = buildCarTurnSheetStrip(
+            bitmap = carMinibusFrontSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
+        val carTaxiRearSheet = buildCarTurnSheetStrip(
+            bitmap = carTaxiRearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
+        val carTaxiFrontSheet = buildCarTurnSheetStrip(
+            bitmap = carTaxiFrontSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
+        val carPoliceRearSheet = buildCarTurnSheetStrip(
+            bitmap = carPoliceRearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
+        val carPoliceFrontSheet = buildCarTurnSheetStrip(
+            bitmap = carPoliceFrontSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 30f,
+            hasBakedShadow = true
+        )
         WorldSpriteBundle(
             playerBike = playerBike,
             playerStand = playerStand,

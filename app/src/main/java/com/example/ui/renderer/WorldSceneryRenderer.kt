@@ -1253,42 +1253,42 @@ fun DrawScope.drawDetailedTrafficCar(
                 CarType.SEDAN -> {
                     activeTurnSheet = if (car.isOncoming) sprites.carSedanFrontSheet else sprites.carSedanRearSheet
                     effectiveSymmetric = true
-                    fillRatio = 248f / 288f
+                    fillRatio = if (car.isOncoming) 105f / 168f else 101f / 168f
                 }
                 CarType.SPORTS_CAR -> {
                     activeTurnSheet = if (car.isOncoming) sprites.carSportsFrontSheet else sprites.carSportsRearSheet
                     effectiveSymmetric = true
-                    fillRatio = 248f / 288f
+                    fillRatio = if (car.isOncoming) 106f / 168f else 92f / 168f
                 }
                 CarType.SUV -> {
                     activeTurnSheet = if (car.isOncoming) sprites.carSuvFrontSheet else sprites.carSuvRearSheet
                     effectiveSymmetric = true
-                    fillRatio = if (car.isOncoming) 256f / 288f else 120f / 168f
+                    fillRatio = if (car.isOncoming) 127f / 168f else 120f / 168f
                 }
                 CarType.PICKUP -> {
                     activeTurnSheet = if (car.isOncoming) sprites.carPickupFrontSheet else sprites.carPickupRearSheet
                     effectiveSymmetric = true
-                    fillRatio = 256f / 288f
+                    fillRatio = if (car.isOncoming) 119f / 168f else 120f / 168f
                 }
                 CarType.MINIBUS -> {
                     activeTurnSheet = if (car.isOncoming) sprites.carMinibusFrontSheet else sprites.carMinibusRearSheet
                     effectiveSymmetric = true
-                    fillRatio = 288f / 320f
+                    fillRatio = if (car.isOncoming) 136f / 168f else 128f / 168f
                 }
                 CarType.TAXI -> {
                     activeTurnSheet = if (car.isOncoming) sprites.carTaxiFrontSheet else sprites.carTaxiRearSheet
-                    effectiveSymmetric = false
-                    fillRatio = 248f / 288f
+                    effectiveSymmetric = true
+                    fillRatio = if (car.isOncoming) 109f / 168f else 103f / 168f
                 }
                 CarType.TRUCK -> {
                     activeTurnSheet = if (car.isOncoming) sprites.carTruckFrontSheet else sprites.carTruckRearSheet
-                    effectiveSymmetric = false
-                    fillRatio = 324f / 360f
+                    effectiveSymmetric = true
+                    fillRatio = if (car.isOncoming) 131f / 168f else 118f / 168f
                 }
                 CarType.POLICE_CRUISER -> {
                     activeTurnSheet = if (car.isOncoming) sprites.carPoliceFrontSheet else sprites.carPoliceRearSheet
-                    effectiveSymmetric = false
-                    fillRatio = 248f / 288f
+                    effectiveSymmetric = true
+                    fillRatio = if (car.isOncoming) 127f / 168f else 106f / 168f
                 }
             }
         }
