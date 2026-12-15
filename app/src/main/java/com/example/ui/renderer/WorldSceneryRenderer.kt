@@ -1243,7 +1243,7 @@ fun DrawScope.drawDetailedTrafficCar(
             effectiveSymmetric = isSymmetricTurnSheet
             fillRatio = when (car.type) {
                 CarType.SEDAN, CarType.SPORTS_CAR, CarType.TAXI, CarType.POLICE_CRUISER -> 248f / 288f
-                CarType.SUV -> if (carTurnSheet.hasBakedShadow) 124f / 168f else 256f / 288f
+                CarType.SUV -> if (carTurnSheet.hasBakedShadow) 120f / 168f else 256f / 288f
                 CarType.PICKUP -> 256f / 288f
                 CarType.MINIBUS -> 288f / 320f
                 CarType.TRUCK -> 324f / 360f
@@ -1263,7 +1263,7 @@ fun DrawScope.drawDetailedTrafficCar(
                 CarType.SUV -> {
                     activeTurnSheet = if (car.isOncoming) sprites.carSuvFrontSheet else sprites.carSuvRearSheet
                     effectiveSymmetric = true
-                    fillRatio = if (car.isOncoming) 256f / 288f else 124f / 168f
+                    fillRatio = if (car.isOncoming) 256f / 288f else 120f / 168f
                 }
                 CarType.PICKUP -> {
                     activeTurnSheet = if (car.isOncoming) sprites.carPickupFrontSheet else sprites.carPickupRearSheet
@@ -1502,21 +1502,32 @@ fun DrawScope.drawDetailedTrafficCar(
             shadowSpanW = targetW + sideProjW * 0.68f
         }
 
-        val speedBobFactor = (absSpeed / 90f).coerceIn(0f, 1f)
         val suspAmp = when (car.type) {
             CarType.SPORTS_CAR -> 0.012f
             CarType.SEDAN, CarType.TAXI, CarType.POLICE_CRUISER -> 0.022f
             CarType.SUV, CarType.PICKUP -> 0.032f
             CarType.MINIBUS, CarType.TRUCK -> 0.038f
         }
-        val rawSuspBobNorm = if (isFarDistant || car.isCrashed) {
-            0f
-        } else if (absSpeed < 2f) {
-            sin(animTime * 24f + car.id * 1.7f) * 0.0022f
+        // Planted chassis on smooth asphalt: no constant sine-wave bobbing while cruising flat.
+        // Only apply subtle reactive pitch/bounce on puddles, hard braking, or crash impacts.
+        val puddleBounce = if (!isFarDistant && !car.isCrashed && inPuddleSpray > 0f) {
+            sin(car.suspensionPhase) * suspAmp * inPuddleSpray.coerceIn(0f, 1f) * 0.55f
         } else {
-            sin(car.suspensionPhase) * suspAmp * speedBobFactor
+            0f
         }
-        val suspensionBobNorm = if (hasBakedShadow) rawSuspBobNorm * 0.35f else rawSuspBobNorm
+        val brakeBounce = if (!isFarDistant && !car.isCrashed && car.brakeSmokeTimer > 0f) {
+            -0.016f * (car.brakeSmokeTimer / 0.32f).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val crashBounce = if (!isFarDistant && car.isCrashed && car.crashImpactTimer > 0f) {
+            val env = (car.crashImpactTimer / 1.25f).coerceIn(0f, 1f)
+            sin(animTime * 42f + car.id * 1.9f) * 0.022f * env
+        } else {
+            0f
+        }
+        val rawSuspBobNorm = puddleBounce + brakeBounce + crashBounce
+        val suspensionBobNorm = if (hasBakedShadow) rawSuspBobNorm * 0.50f else rawSuspBobNorm
         val chassisScaleY = (1f + suspensionBobNorm - car.brakeDive * 0.042f).coerceIn(0.92f, 1.045f)
 
         val roadSpeedFactor = if (!isFarDistant && !car.isCrashed && absSpeed > 25f) {
