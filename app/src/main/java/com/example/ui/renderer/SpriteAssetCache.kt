@@ -147,7 +147,41 @@ data class WorldSpriteBundle(
     val carTaxiRearFarSheet: SpriteSheetStrip? = null,
     val carTaxiFrontFarSheet: SpriteSheetStrip? = null,
     val carPoliceRearFarSheet: SpriteSheetStrip? = null,
-    val carPoliceFrontFarSheet: SpriteSheetStrip? = null
+    val carPoliceFrontFarSheet: SpriteSheetStrip? = null,
+    // Mid-far 8.8° pitch sheets (6 yaw cols 0..40°, 4 wheel rows, baked shadow).
+    val carSedanRearMidFarSheet: SpriteSheetStrip? = null,
+    val carSedanFrontMidFarSheet: SpriteSheetStrip? = null,
+    val carSportsRearMidFarSheet: SpriteSheetStrip? = null,
+    val carSportsFrontMidFarSheet: SpriteSheetStrip? = null,
+    val carSuvRearMidFarSheet: SpriteSheetStrip? = null,
+    val carSuvFrontMidFarSheet: SpriteSheetStrip? = null,
+    val carTruckRearMidFarSheet: SpriteSheetStrip? = null,
+    val carTruckFrontMidFarSheet: SpriteSheetStrip? = null,
+    val carPickupRearMidFarSheet: SpriteSheetStrip? = null,
+    val carPickupFrontMidFarSheet: SpriteSheetStrip? = null,
+    val carMinibusRearMidFarSheet: SpriteSheetStrip? = null,
+    val carMinibusFrontMidFarSheet: SpriteSheetStrip? = null,
+    val carTaxiRearMidFarSheet: SpriteSheetStrip? = null,
+    val carTaxiFrontMidFarSheet: SpriteSheetStrip? = null,
+    val carPoliceRearMidFarSheet: SpriteSheetStrip? = null,
+    val carPoliceFrontMidFarSheet: SpriteSheetStrip? = null,
+    // Mid-near 13.2° pitch sheets (6 yaw cols 0..35°, 4 wheel rows, baked shadow).
+    val carSedanRearMidNearSheet: SpriteSheetStrip? = null,
+    val carSedanFrontMidNearSheet: SpriteSheetStrip? = null,
+    val carSportsRearMidNearSheet: SpriteSheetStrip? = null,
+    val carSportsFrontMidNearSheet: SpriteSheetStrip? = null,
+    val carSuvRearMidNearSheet: SpriteSheetStrip? = null,
+    val carSuvFrontMidNearSheet: SpriteSheetStrip? = null,
+    val carTruckRearMidNearSheet: SpriteSheetStrip? = null,
+    val carTruckFrontMidNearSheet: SpriteSheetStrip? = null,
+    val carPickupRearMidNearSheet: SpriteSheetStrip? = null,
+    val carPickupFrontMidNearSheet: SpriteSheetStrip? = null,
+    val carMinibusRearMidNearSheet: SpriteSheetStrip? = null,
+    val carMinibusFrontMidNearSheet: SpriteSheetStrip? = null,
+    val carTaxiRearMidNearSheet: SpriteSheetStrip? = null,
+    val carTaxiFrontMidNearSheet: SpriteSheetStrip? = null,
+    val carPoliceRearMidNearSheet: SpriteSheetStrip? = null,
+    val carPoliceFrontMidNearSheet: SpriteSheetStrip? = null
 )
 
 @Composable
@@ -238,6 +272,38 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
     val carTaxiFrontFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_taxi_front_far)
     val carPoliceRearFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_police_rear_far)
     val carPoliceFrontFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_police_front_far)
+    val carSedanRearMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_sedan_rear_midfar)
+    val carSedanFrontMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_sedan_front_midfar)
+    val carSportsRearMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_sports_rear_midfar)
+    val carSportsFrontMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_sports_front_midfar)
+    val carSuvRearMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_suv_rear_midfar)
+    val carSuvFrontMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_suv_front_midfar)
+    val carTruckRearMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_truck_rear_midfar)
+    val carTruckFrontMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_truck_front_midfar)
+    val carPickupRearMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_pickup_rear_midfar)
+    val carPickupFrontMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_pickup_front_midfar)
+    val carMinibusRearMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_minibus_rear_midfar)
+    val carMinibusFrontMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_minibus_front_midfar)
+    val carTaxiRearMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_taxi_rear_midfar)
+    val carTaxiFrontMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_taxi_front_midfar)
+    val carPoliceRearMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_police_rear_midfar)
+    val carPoliceFrontMidFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_police_front_midfar)
+    val carSedanRearMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_sedan_rear_midnear)
+    val carSedanFrontMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_sedan_front_midnear)
+    val carSportsRearMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_sports_rear_midnear)
+    val carSportsFrontMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_sports_front_midnear)
+    val carSuvRearMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_suv_rear_midnear)
+    val carSuvFrontMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_suv_front_midnear)
+    val carTruckRearMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_truck_rear_midnear)
+    val carTruckFrontMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_truck_front_midnear)
+    val carPickupRearMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_pickup_rear_midnear)
+    val carPickupFrontMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_pickup_front_midnear)
+    val carMinibusRearMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_minibus_rear_midnear)
+    val carMinibusFrontMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_minibus_front_midnear)
+    val carTaxiRearMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_taxi_rear_midnear)
+    val carTaxiFrontMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_taxi_front_midnear)
+    val carPoliceRearMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_police_rear_midnear)
+    val carPoliceFrontMidNearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_police_front_midnear)
 
     return remember(
         playerBike,
@@ -325,7 +391,39 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
         carTaxiRearFarSheetBmp,
         carTaxiFrontFarSheetBmp,
         carPoliceRearFarSheetBmp,
-        carPoliceFrontFarSheetBmp
+        carPoliceFrontFarSheetBmp,
+        carSedanRearMidFarSheetBmp,
+        carSedanFrontMidFarSheetBmp,
+        carSportsRearMidFarSheetBmp,
+        carSportsFrontMidFarSheetBmp,
+        carSuvRearMidFarSheetBmp,
+        carSuvFrontMidFarSheetBmp,
+        carTruckRearMidFarSheetBmp,
+        carTruckFrontMidFarSheetBmp,
+        carPickupRearMidFarSheetBmp,
+        carPickupFrontMidFarSheetBmp,
+        carMinibusRearMidFarSheetBmp,
+        carMinibusFrontMidFarSheetBmp,
+        carTaxiRearMidFarSheetBmp,
+        carTaxiFrontMidFarSheetBmp,
+        carPoliceRearMidFarSheetBmp,
+        carPoliceFrontMidFarSheetBmp,
+        carSedanRearMidNearSheetBmp,
+        carSedanFrontMidNearSheetBmp,
+        carSportsRearMidNearSheetBmp,
+        carSportsFrontMidNearSheetBmp,
+        carSuvRearMidNearSheetBmp,
+        carSuvFrontMidNearSheetBmp,
+        carTruckRearMidNearSheetBmp,
+        carTruckFrontMidNearSheetBmp,
+        carPickupRearMidNearSheetBmp,
+        carPickupFrontMidNearSheetBmp,
+        carMinibusRearMidNearSheetBmp,
+        carMinibusFrontMidNearSheetBmp,
+        carTaxiRearMidNearSheetBmp,
+        carTaxiFrontMidNearSheetBmp,
+        carPoliceRearMidNearSheetBmp,
+        carPoliceFrontMidNearSheetBmp
     ) {
         val playerRagdollParts = buildPlayerRagdollParts(playerWipeoutRider)
         val rivalRagdollParts = buildRivalRagdollParts(rivalWipeoutRider)
@@ -602,6 +700,232 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             maxAngleDeg = 48f,
             hasBakedShadow = true
         )
+        // Mid-far 8.8° pitch sheets (6 yaw cols [0..40°] x 4 wheel rows, baked shadow)
+        val carSedanRearMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carSedanRearMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carSedanFrontMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carSedanFrontMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carSportsRearMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carSportsRearMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carSportsFrontMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carSportsFrontMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carSuvRearMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carSuvRearMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carSuvFrontMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carSuvFrontMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carTruckRearMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carTruckRearMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carTruckFrontMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carTruckFrontMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carPickupRearMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carPickupRearMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carPickupFrontMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carPickupFrontMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carMinibusRearMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carMinibusRearMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carMinibusFrontMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carMinibusFrontMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carTaxiRearMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carTaxiRearMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carTaxiFrontMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carTaxiFrontMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carPoliceRearMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carPoliceRearMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        val carPoliceFrontMidFarSheet = buildCarTurnSheetStrip(
+            bitmap = carPoliceFrontMidFarSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 40f,
+            hasBakedShadow = true
+        )
+        // Mid-near 13.2° pitch sheets (6 yaw cols [0..35°] x 4 wheel rows, baked shadow)
+        val carSedanRearMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carSedanRearMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carSedanFrontMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carSedanFrontMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carSportsRearMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carSportsRearMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carSportsFrontMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carSportsFrontMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carSuvRearMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carSuvRearMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carSuvFrontMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carSuvFrontMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carTruckRearMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carTruckRearMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carTruckFrontMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carTruckFrontMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carPickupRearMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carPickupRearMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carPickupFrontMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carPickupFrontMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carMinibusRearMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carMinibusRearMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carMinibusFrontMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carMinibusFrontMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carTaxiRearMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carTaxiRearMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carTaxiFrontMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carTaxiFrontMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carPoliceRearMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carPoliceRearMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
+        val carPoliceFrontMidNearSheet = buildCarTurnSheetStrip(
+            bitmap = carPoliceFrontMidNearSheetBmp,
+            frameCount = 6,
+            rowCount = 4,
+            maxAngleDeg = 35f,
+            hasBakedShadow = true
+        )
         WorldSpriteBundle(
             playerBike = playerBike,
             playerStand = playerStand,
@@ -690,7 +1014,39 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             carTaxiRearFarSheet = carTaxiRearFarSheet,
             carTaxiFrontFarSheet = carTaxiFrontFarSheet,
             carPoliceRearFarSheet = carPoliceRearFarSheet,
-            carPoliceFrontFarSheet = carPoliceFrontFarSheet
+            carPoliceFrontFarSheet = carPoliceFrontFarSheet,
+            carSedanRearMidFarSheet = carSedanRearMidFarSheet,
+            carSedanFrontMidFarSheet = carSedanFrontMidFarSheet,
+            carSportsRearMidFarSheet = carSportsRearMidFarSheet,
+            carSportsFrontMidFarSheet = carSportsFrontMidFarSheet,
+            carSuvRearMidFarSheet = carSuvRearMidFarSheet,
+            carSuvFrontMidFarSheet = carSuvFrontMidFarSheet,
+            carTruckRearMidFarSheet = carTruckRearMidFarSheet,
+            carTruckFrontMidFarSheet = carTruckFrontMidFarSheet,
+            carPickupRearMidFarSheet = carPickupRearMidFarSheet,
+            carPickupFrontMidFarSheet = carPickupFrontMidFarSheet,
+            carMinibusRearMidFarSheet = carMinibusRearMidFarSheet,
+            carMinibusFrontMidFarSheet = carMinibusFrontMidFarSheet,
+            carTaxiRearMidFarSheet = carTaxiRearMidFarSheet,
+            carTaxiFrontMidFarSheet = carTaxiFrontMidFarSheet,
+            carPoliceRearMidFarSheet = carPoliceRearMidFarSheet,
+            carPoliceFrontMidFarSheet = carPoliceFrontMidFarSheet,
+            carSedanRearMidNearSheet = carSedanRearMidNearSheet,
+            carSedanFrontMidNearSheet = carSedanFrontMidNearSheet,
+            carSportsRearMidNearSheet = carSportsRearMidNearSheet,
+            carSportsFrontMidNearSheet = carSportsFrontMidNearSheet,
+            carSuvRearMidNearSheet = carSuvRearMidNearSheet,
+            carSuvFrontMidNearSheet = carSuvFrontMidNearSheet,
+            carTruckRearMidNearSheet = carTruckRearMidNearSheet,
+            carTruckFrontMidNearSheet = carTruckFrontMidNearSheet,
+            carPickupRearMidNearSheet = carPickupRearMidNearSheet,
+            carPickupFrontMidNearSheet = carPickupFrontMidNearSheet,
+            carMinibusRearMidNearSheet = carMinibusRearMidNearSheet,
+            carMinibusFrontMidNearSheet = carMinibusFrontMidNearSheet,
+            carTaxiRearMidNearSheet = carTaxiRearMidNearSheet,
+            carTaxiFrontMidNearSheet = carTaxiFrontMidNearSheet,
+            carPoliceRearMidNearSheet = carPoliceRearMidNearSheet,
+            carPoliceFrontMidNearSheet = carPoliceFrontMidNearSheet
         )
     }
 }

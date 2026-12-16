@@ -54,7 +54,147 @@ internal class CarTurnSheetFrame(
 )
 
 private val sharedCarTurnFrame = CarTurnSheetFrame()
-private val sharedFarCarTurnFrame = CarTurnSheetFrame()
+
+private fun SpriteSheetStrip?.isUsableSheet(): Boolean =
+    this != null && frameWidth > 0 && frameHeight > 0
+
+/**
+ * Selects a single solid pitch-tier sprite sheet for a traffic car based on [perspectiveElevationT]:
+ * - `< 0.24f` -> Tier 0: Far (`4.2°`, `maxAngleDeg = 48°`)
+ * - `< 0.48f` -> Tier 1: Mid-Far (`8.8°`, `maxAngleDeg = 40°`)
+ * - `< 0.72f` -> Tier 2: Mid-Near (`13.2°`, `maxAngleDeg = 35°`)
+ * - `>= 0.72f` -> Tier 3: Near (`17.57°`, `maxAngleDeg = 30°`)
+ * Falls back gracefully to the nearest non-null usable sheet if any tier is missing.
+ * Zero heap allocations.
+ */
+private fun selectCarPitchTierSheet(
+    sprites: WorldSpriteBundle,
+    carType: CarType,
+    isOncoming: Boolean,
+    perspectiveElevationT: Float,
+    nearSheet: SpriteSheetStrip
+): SpriteSheetStrip {
+    val tier = when {
+        perspectiveElevationT < 0.24f -> 0
+        perspectiveElevationT < 0.48f -> 1
+        perspectiveElevationT < 0.72f -> 2
+        else -> 3
+    }
+    if (tier == 3) return nearSheet
+
+    val farSheet: SpriteSheetStrip?
+    val midFarSheet: SpriteSheetStrip?
+    val midNearSheet: SpriteSheetStrip?
+    if (isOncoming) {
+        when (carType) {
+            CarType.SEDAN -> {
+                farSheet = sprites.carSedanFrontFarSheet
+                midFarSheet = sprites.carSedanFrontMidFarSheet
+                midNearSheet = sprites.carSedanFrontMidNearSheet
+            }
+            CarType.SPORTS_CAR -> {
+                farSheet = sprites.carSportsFrontFarSheet
+                midFarSheet = sprites.carSportsFrontMidFarSheet
+                midNearSheet = sprites.carSportsFrontMidNearSheet
+            }
+            CarType.SUV -> {
+                farSheet = sprites.carSuvFrontFarSheet
+                midFarSheet = sprites.carSuvFrontMidFarSheet
+                midNearSheet = sprites.carSuvFrontMidNearSheet
+            }
+            CarType.PICKUP -> {
+                farSheet = sprites.carPickupFrontFarSheet
+                midFarSheet = sprites.carPickupFrontMidFarSheet
+                midNearSheet = sprites.carPickupFrontMidNearSheet
+            }
+            CarType.MINIBUS -> {
+                farSheet = sprites.carMinibusFrontFarSheet
+                midFarSheet = sprites.carMinibusFrontMidFarSheet
+                midNearSheet = sprites.carMinibusFrontMidNearSheet
+            }
+            CarType.TAXI -> {
+                farSheet = sprites.carTaxiFrontFarSheet
+                midFarSheet = sprites.carTaxiFrontMidFarSheet
+                midNearSheet = sprites.carTaxiFrontMidNearSheet
+            }
+            CarType.TRUCK -> {
+                farSheet = sprites.carTruckFrontFarSheet
+                midFarSheet = sprites.carTruckFrontMidFarSheet
+                midNearSheet = sprites.carTruckFrontMidNearSheet
+            }
+            CarType.POLICE_CRUISER -> {
+                farSheet = sprites.carPoliceFrontFarSheet
+                midFarSheet = sprites.carPoliceFrontMidFarSheet
+                midNearSheet = sprites.carPoliceFrontMidNearSheet
+            }
+        }
+    } else {
+        when (carType) {
+            CarType.SEDAN -> {
+                farSheet = sprites.carSedanRearFarSheet
+                midFarSheet = sprites.carSedanRearMidFarSheet
+                midNearSheet = sprites.carSedanRearMidNearSheet
+            }
+            CarType.SPORTS_CAR -> {
+                farSheet = sprites.carSportsRearFarSheet
+                midFarSheet = sprites.carSportsRearMidFarSheet
+                midNearSheet = sprites.carSportsRearMidNearSheet
+            }
+            CarType.SUV -> {
+                farSheet = sprites.carSuvRearFarSheet
+                midFarSheet = sprites.carSuvRearMidFarSheet
+                midNearSheet = sprites.carSuvRearMidNearSheet
+            }
+            CarType.PICKUP -> {
+                farSheet = sprites.carPickupRearFarSheet
+                midFarSheet = sprites.carPickupRearMidFarSheet
+                midNearSheet = sprites.carPickupRearMidNearSheet
+            }
+            CarType.MINIBUS -> {
+                farSheet = sprites.carMinibusRearFarSheet
+                midFarSheet = sprites.carMinibusRearMidFarSheet
+                midNearSheet = sprites.carMinibusRearMidNearSheet
+            }
+            CarType.TAXI -> {
+                farSheet = sprites.carTaxiRearFarSheet
+                midFarSheet = sprites.carTaxiRearMidFarSheet
+                midNearSheet = sprites.carTaxiRearMidNearSheet
+            }
+            CarType.TRUCK -> {
+                farSheet = sprites.carTruckRearFarSheet
+                midFarSheet = sprites.carTruckRearMidFarSheet
+                midNearSheet = sprites.carTruckRearMidNearSheet
+            }
+            CarType.POLICE_CRUISER -> {
+                farSheet = sprites.carPoliceRearFarSheet
+                midFarSheet = sprites.carPoliceRearMidFarSheet
+                midNearSheet = sprites.carPoliceRearMidNearSheet
+            }
+        }
+    }
+
+    return when (tier) {
+        0 -> when {
+            farSheet.isUsableSheet() -> farSheet!!
+            midFarSheet.isUsableSheet() -> midFarSheet!!
+            midNearSheet.isUsableSheet() -> midNearSheet!!
+            else -> nearSheet
+        }
+        1 -> when {
+            midFarSheet.isUsableSheet() -> midFarSheet!!
+            farSheet.isUsableSheet() -> farSheet!!
+            midNearSheet.isUsableSheet() -> midNearSheet!!
+            else -> nearSheet
+        }
+        else -> when {
+            midNearSheet.isUsableSheet() -> midNearSheet!!
+            nearSheet.isUsableSheet() -> nearSheet
+            midFarSheet.isUsableSheet() -> midFarSheet!!
+            farSheet.isUsableSheet() -> farSheet!!
+            else -> nearSheet
+        }
+    }
+}
 
 private class CarShadowFootprint(
     var nearOuterX: Float = 0f,
@@ -1236,11 +1376,14 @@ fun DrawScope.drawDetailedTrafficCar(
             }
         }
 
-        // Resolve Batch 1 + Batch 2 car turning sprite sheets automatically for all 8 CarTypes
+        // Resolve Tier 3 Near (17.57°) reference sheet + fillRatio, then pick ONE solid pitch tier:
+        // Tier 0 Far (4.2°, 48°) -> Tier 1 MidFar (8.8°, 40°) -> Tier 2 MidNear (13.2°, 35°) -> Tier 3 Near (17.57°, 30°).
+        val nearTurnSheet: SpriteSheetStrip?
         val activeTurnSheet: SpriteSheetStrip?
         val effectiveSymmetric: Boolean
         val fillRatio: Float
         if (carTurnSheet != null) {
+            nearTurnSheet = carTurnSheet
             activeTurnSheet = carTurnSheet
             effectiveSymmetric = isSymmetricTurnSheet
             fillRatio = when (car.type) {
@@ -1251,93 +1394,69 @@ fun DrawScope.drawDetailedTrafficCar(
                 CarType.TRUCK -> 324f / 360f
             }
         } else {
+            val resolvedNearSheet: SpriteSheetStrip
             when (car.type) {
                 CarType.SEDAN -> {
-                    activeTurnSheet = if (car.isOncoming) sprites.carSedanFrontSheet else sprites.carSedanRearSheet
+                    resolvedNearSheet = if (car.isOncoming) sprites.carSedanFrontSheet else sprites.carSedanRearSheet
                     effectiveSymmetric = true
                     fillRatio = if (car.isOncoming) 105f / 168f else 101f / 168f
                 }
                 CarType.SPORTS_CAR -> {
-                    activeTurnSheet = if (car.isOncoming) sprites.carSportsFrontSheet else sprites.carSportsRearSheet
+                    resolvedNearSheet = if (car.isOncoming) sprites.carSportsFrontSheet else sprites.carSportsRearSheet
                     effectiveSymmetric = true
                     fillRatio = if (car.isOncoming) 106f / 168f else 92f / 168f
                 }
                 CarType.SUV -> {
-                    activeTurnSheet = if (car.isOncoming) sprites.carSuvFrontSheet else sprites.carSuvRearSheet
+                    resolvedNearSheet = if (car.isOncoming) sprites.carSuvFrontSheet else sprites.carSuvRearSheet
                     effectiveSymmetric = true
                     fillRatio = if (car.isOncoming) 127f / 168f else 120f / 168f
                 }
                 CarType.PICKUP -> {
-                    activeTurnSheet = if (car.isOncoming) sprites.carPickupFrontSheet else sprites.carPickupRearSheet
+                    resolvedNearSheet = if (car.isOncoming) sprites.carPickupFrontSheet else sprites.carPickupRearSheet
                     effectiveSymmetric = true
                     fillRatio = if (car.isOncoming) 119f / 168f else 120f / 168f
                 }
                 CarType.MINIBUS -> {
-                    activeTurnSheet = if (car.isOncoming) sprites.carMinibusFrontSheet else sprites.carMinibusRearSheet
+                    resolvedNearSheet = if (car.isOncoming) sprites.carMinibusFrontSheet else sprites.carMinibusRearSheet
                     effectiveSymmetric = true
                     fillRatio = if (car.isOncoming) 136f / 168f else 128f / 168f
                 }
                 CarType.TAXI -> {
-                    activeTurnSheet = if (car.isOncoming) sprites.carTaxiFrontSheet else sprites.carTaxiRearSheet
+                    resolvedNearSheet = if (car.isOncoming) sprites.carTaxiFrontSheet else sprites.carTaxiRearSheet
                     effectiveSymmetric = true
                     fillRatio = if (car.isOncoming) 109f / 168f else 103f / 168f
                 }
                 CarType.TRUCK -> {
-                    activeTurnSheet = if (car.isOncoming) sprites.carTruckFrontSheet else sprites.carTruckRearSheet
+                    resolvedNearSheet = if (car.isOncoming) sprites.carTruckFrontSheet else sprites.carTruckRearSheet
                     effectiveSymmetric = true
                     fillRatio = if (car.isOncoming) 131f / 168f else 118f / 168f
                 }
                 CarType.POLICE_CRUISER -> {
-                    activeTurnSheet = if (car.isOncoming) sprites.carPoliceFrontSheet else sprites.carPoliceRearSheet
+                    resolvedNearSheet = if (car.isOncoming) sprites.carPoliceFrontSheet else sprites.carPoliceRearSheet
                     effectiveSymmetric = true
                     fillRatio = if (car.isOncoming) 127f / 168f else 106f / 168f
                 }
             }
+            nearTurnSheet = resolvedNearSheet
+            activeTurnSheet = selectCarPitchTierSheet(
+                sprites = sprites,
+                carType = car.type,
+                isOncoming = car.isOncoming,
+                perspectiveElevationT = perspectiveElevationT,
+                nearSheet = resolvedNearSheet
+            )
         }
 
-        // Far-horizon 4.2° eye-level sheet (0..48° yaw) for the same CarType / facing.
-        // Only used with the auto-resolved fleet sheets (explicit carTurnSheet overrides stay single-sheet).
-        val farTurnSheet: SpriteSheetStrip? = if (carTurnSheet != null) {
-            null
-        } else if (car.isOncoming) {
-            when (car.type) {
-                CarType.SEDAN -> sprites.carSedanFrontFarSheet
-                CarType.SPORTS_CAR -> sprites.carSportsFrontFarSheet
-                CarType.SUV -> sprites.carSuvFrontFarSheet
-                CarType.PICKUP -> sprites.carPickupFrontFarSheet
-                CarType.MINIBUS -> sprites.carMinibusFrontFarSheet
-                CarType.TAXI -> sprites.carTaxiFrontFarSheet
-                CarType.TRUCK -> sprites.carTruckFrontFarSheet
-                CarType.POLICE_CRUISER -> sprites.carPoliceFrontFarSheet
-            }
-        } else {
-            when (car.type) {
-                CarType.SEDAN -> sprites.carSedanRearFarSheet
-                CarType.SPORTS_CAR -> sprites.carSportsRearFarSheet
-                CarType.SUV -> sprites.carSuvRearFarSheet
-                CarType.PICKUP -> sprites.carPickupRearFarSheet
-                CarType.MINIBUS -> sprites.carMinibusRearFarSheet
-                CarType.TAXI -> sprites.carTaxiRearFarSheet
-                CarType.TRUCK -> sprites.carTruckRearFarSheet
-                CarType.POLICE_CRUISER -> sprites.carPoliceRearFarSheet
-            }
-        }
-
-        // Dynamic distance-based perspective: T >= 0.46 -> 100% near (17.57° pitch),
-        // T <= 0.22 -> 100% far (4.2° eye-level), Hermite smoothstep cross-fade in between.
-        val farWeightRaw = if (farTurnSheet == null || farTurnSheet.frameWidth <= 0 || farTurnSheet.frameHeight <= 0) {
-            0f
-        } else {
-            val u = ((0.46f - perspectiveElevationT) / (0.46f - 0.22f)).coerceIn(0f, 1f)
-            u * u * (3f - 2f * u)
-        }
-
-        // Drive car turn angle directly from the projected screen-space lane tangent + lane-change steerYaw
+        // Drive car turn angle directly from the projected screen-space lane tangent + lane-change steerYaw.
+        // Clamp cleanly to the active tier's maxAngleDeg + 4° headroom (Far 52°, MidFar 44°, MidNear 39°, Near 34°).
         val absSpeed = abs(car.speed)
         val effectiveCurve = if (car.isCrashed) 0f else lookaheadCurve
         val steerAngleDeg = (if (car.isOncoming) -car.steerYaw else car.steerYaw) * 14f
-        // Near sheet keeps its original ±38° envelope; far eye-level sheet opens up to ±52° (48° baked + mirror)
-        val maxYawDeg = 38f + (52f - 38f) * farWeightRaw
+        val maxYawDeg = if (activeTurnSheet != null && activeTurnSheet.rowCount > 1) {
+            activeTurnSheet.maxAngleDeg + 4f
+        } else {
+            38f
+        }
         val rawAngleDeg = if (car.isCrashed) {
             0f
         } else if (absSpeed < 8f) {
@@ -1347,7 +1466,8 @@ fun DrawScope.drawDetailedTrafficCar(
         }
         val rawTurnVis = rawAngleDeg / 30f
         car.visualTurnYaw += (rawTurnVis - car.visualTurnYaw) * 0.22f
-        val turnVis = car.visualTurnYaw.coerceIn(-52f / 30f, 52f / 30f)
+        val maxTurnVis = maxYawDeg / 30f
+        val turnVis = car.visualTurnYaw.coerceIn(-maxTurnVis, maxTurnVis)
         val smoothedAngleDeg = turnVis * 30f
         val turnFrame = resolveCarTurnSheetFrame(
             sheet = activeTurnSheet,
@@ -1358,17 +1478,6 @@ fun DrawScope.drawDetailedTrafficCar(
         )
         val useSheet = turnFrame.useSheet && activeTurnSheet != null
         val hasBakedShadow = useSheet && activeTurnSheet != null && activeTurnSheet.hasBakedShadow
-        // Far blend only when the near fleet sheet is active (both are ground-pinned baked-shadow sheets)
-        val farWeight = if (useSheet) farWeightRaw else 0f
-        val farFrame = resolveCarTurnSheetFrame(
-            sheet = if (farWeight > 0f) farTurnSheet else null,
-            turnVis = turnVis,
-            isSymmetric3Frame = true,
-            smoothedAngleDeg = smoothedAngleDeg,
-            wheelPhase = car.wheelPhase,
-            out = sharedFarCarTurnFrame
-        )
-        val useFarSheet = farWeight > 0f && farFrame.useSheet && farTurnSheet != null
 
         val spriteImage: ImageBitmap
         val spriteSrcOffset: IntOffset
@@ -1389,10 +1498,48 @@ fun DrawScope.drawDetailedTrafficCar(
             effectiveFill = 1f
         }
 
-        val targetH = (baseHeight / effectiveFill) * s
+        // ---- Pitch-invariant opaque width pinning across all 4 solid tiers (zero allocation) ----
+        // Track width is invariant to camera pitch, while higher pitch angles include more projected roof depth.
+        // Pin straight-on (frame 0) opaque WIDTH of the active tier to the Near (17.57°) reference sheet so
+        // horizontal car width stays 100% continuous with ZERO size jump when switching tiers.
+        val refTargetH = (baseHeight / effectiveFill) * s
+        val refSheet = nearTurnSheet ?: activeTurnSheet
+        val refAspect = if (useSheet && refSheet != null && refSheet.frameHeight > 0) {
+            refSheet.frameWidth.toFloat() / refSheet.frameHeight.toFloat()
+        } else {
+            spriteSrcSize.width.toFloat() / spriteSrcSize.height.toFloat()
+        }
+        val refTargetW = refTargetH * refAspect
+
+        val targetH: Float
+        val targetW: Float
+        val tierHeightRatio: Float
+        if (useSheet && activeTurnSheet != null && nearTurnSheet != null && activeTurnSheet !== nearTurnSheet) {
+            val nearWN = nearTurnSheet.frameOpaqueWidthNorm
+            val nearHN = nearTurnSheet.frameOpaqueHeightNorm
+            val activeWN = activeTurnSheet.frameOpaqueWidthNorm
+            val activeHN = activeTurnSheet.frameOpaqueHeightNorm
+            val nearW0 = if (nearWN != null && nearWN.isNotEmpty() && nearWN[0] > 0.02f) nearWN[0] else 0.42f
+            val nearH0 = if (nearHN != null && nearHN.isNotEmpty() && nearHN[0] > 0.02f) nearHN[0] else effectiveFill
+            val activeW0 = if (activeWN != null && activeWN.isNotEmpty() && activeWN[0] > 0.02f) activeWN[0] else nearW0
+            val activeH0 = if (activeHN != null && activeHN.isNotEmpty() && activeHN[0] > 0.02f) activeHN[0] else nearH0
+            val activeAspect = activeTurnSheet.frameWidth.toFloat() / activeTurnSheet.frameHeight.toFloat()
+            val nearOpaqueW = refTargetW * nearW0
+            val nearOpaqueH = refTargetH * nearH0
+            val widthMatchedH = (nearOpaqueW / activeW0) / activeAspect
+            tierHeightRatio = if (nearOpaqueH > 0.01f) {
+                ((widthMatchedH * activeH0) / nearOpaqueH).coerceIn(0.62f, 1.08f)
+            } else {
+                0.90f
+            }
+            targetH = (tierHeightRatio * nearOpaqueH) / activeH0
+            targetW = targetH * activeAspect
+        } else {
+            tierHeightRatio = 1f
+            targetH = refTargetH
+            targetW = refTargetW
+        }
         if (targetH < 2.5f) return
-        val aspect = spriteSrcSize.width.toFloat() / spriteSrcSize.height.toFloat()
-        val targetW = targetH * aspect
 
         val absTurn = abs(turnVis)
         val sideSign = if (turnVis >= 0f) 1f else -1f
@@ -1402,50 +1549,8 @@ fun DrawScope.drawDetailedTrafficCar(
         val dstW = faceW.roundToInt().coerceAtLeast(1)
         val dstH = targetH.roundToInt().coerceAtLeast(1)
 
-        // ---- Near(17.57°) <-> Far(4.2°) scale matching (scalar math only, zero allocation) ----
-        // Track width is invariant to camera pitch, while the near sheet's silhouette height includes projected
-        // roof depth. So match the straight-on (frame 0) opaque WIDTH of both sheets; the far height then follows
-        // the eye-level body proportions physically. Ratio is clamped as a safety guard against odd bakes.
-        var farTargetH = 0f
-        var farHeightRatio = 1f
-        var farDstW = 1
-        var farDstH = 1
-        var farGroundPinOffsetY = 0f
-        if (useFarSheet && farTurnSheet != null && activeTurnSheet != null) {
-            val nearWN = activeTurnSheet.frameOpaqueWidthNorm
-            val nearHN = activeTurnSheet.frameOpaqueHeightNorm
-            val farWN = farTurnSheet.frameOpaqueWidthNorm
-            val farHN = farTurnSheet.frameOpaqueHeightNorm
-            val nearW0 = if (nearWN != null && nearWN.isNotEmpty() && nearWN[0] > 0.02f) nearWN[0] else 0.42f
-            val nearH0 = if (nearHN != null && nearHN.isNotEmpty() && nearHN[0] > 0.02f) nearHN[0] else effectiveFill
-            val farW0 = if (farWN != null && farWN.isNotEmpty() && farWN[0] > 0.02f) farWN[0] else 0.38f
-            val farH0 = if (farHN != null && farHN.isNotEmpty() && farHN[0] > 0.02f) farHN[0] else 0.41f
-            val farAspect = farTurnSheet.frameWidth.toFloat() / farTurnSheet.frameHeight.toFloat()
-            val nearOpaqueW = targetW * nearW0
-            val nearOpaqueH = targetH * nearH0
-            val widthMatchedH = (nearOpaqueW / farW0) / farAspect
-            farHeightRatio = if (nearOpaqueH > 0.01f) {
-                ((widthMatchedH * farH0) / nearOpaqueH).coerceIn(0.62f, 1.0f)
-            } else {
-                0.86f
-            }
-            farTargetH = (farHeightRatio * nearOpaqueH) / farH0
-            farDstW = (farTargetH * farAspect).roundToInt().coerceAtLeast(1)
-            farDstH = farTargetH.roundToInt().coerceAtLeast(1)
-            val farMargins = farTurnSheet.frameBottomMarginNorm
-            val farMarginNorm = if (farMargins != null && farFrame.frameIndex in farMargins.indices) {
-                farMargins[farFrame.frameIndex]
-            } else {
-                4f / farTurnSheet.frameHeight.toFloat()
-            }
-            farGroundPinOffsetY = farTargetH * farMarginNorm
-        }
-        // Layered cross-fade: each layer reaches full opacity at the midpoint so the body never turns see-through
-        val nearLayerAlphaMul = if (useFarSheet) ((1f - farWeight) * 2f).coerceIn(0f, 1f) else 1f
-        val farLayerAlphaMul = if (useFarSheet) (farWeight * 2f).coerceIn(0f, 1f) else 0f
-
-        // Light/detail anchor height eases toward the far sheet's eye-level body height
-        val bodyH = baseHeight * s * (1f + (farHeightRatio - 1f) * (if (useFarSheet) farWeight else 0f))
+        // Light/detail anchor height matches the active pitch tier's physical body height
+        val bodyH = baseHeight * s * tierHeightRatio
         val groundYLocal = 0f
         val bottomMarginNorm = if (useSheet && activeTurnSheet != null) {
             val margins = activeTurnSheet.frameBottomMarginNorm
@@ -1588,9 +1693,9 @@ fun DrawScope.drawDetailedTrafficCar(
                     }
                 }
             }
-            nearFaceCenterX = centerNorm * targetW
-            nearFaceW = spanNorm * targetW
-            shadowSpanW = targetW * shadowSpanNorm
+            nearFaceCenterX = centerNorm * refTargetW
+            nearFaceW = spanNorm * refTargetW
+            shadowSpanW = refTargetW * shadowSpanNorm
         } else {
             nearFaceCenterX = faceCenterOffsetX
             nearFaceW = faceW
@@ -1837,41 +1942,24 @@ fun DrawScope.drawDetailedTrafficCar(
                 )
             }
 
+            // 3.6 Single crisp solid sprite draw for the active pitch tier (zero alpha cross-fade), ground-pinned to roadY
             val spriteSunSign = if (turnFrame.flipX) -1f else 1f
-            val nearLayerAlpha = fogAlpha * nearLayerAlphaMul
-            if (nearLayerAlpha > 0.004f) {
-                if (faceCenterOffsetX != 0f || turnFrame.flipX || groundPinOffsetY != 0f) {
-                    withTransform({
-                        if (faceCenterOffsetX != 0f || groundPinOffsetY != 0f) {
-                            translate(left = faceCenterOffsetX, top = groundPinOffsetY)
-                        }
-                        if (turnFrame.flipX) {
-                            scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
-                        }
-                    }) {
-                        drawDirectionalLitSprite(
-                            image = spriteImage,
-                            dstW = dstW,
-                            dstH = dstH,
-                            alpha = nearLayerAlpha,
-                            colorFilter = colorFilter,
-                            sunLocalSign = spriteSunSign,
-                            isNight = isNight,
-                            enableRelight = !isFarDistant && !hasBakedShadow,
-                            highlightStrength = 0.14f,
-                            shadowStrength = 0.18f,
-                            srcOffset = spriteSrcOffset,
-                            srcSize = spriteSrcSize
-                        )
+            if (faceCenterOffsetX != 0f || turnFrame.flipX || groundPinOffsetY != 0f) {
+                withTransform({
+                    if (faceCenterOffsetX != 0f || groundPinOffsetY != 0f) {
+                        translate(left = faceCenterOffsetX, top = groundPinOffsetY)
                     }
-                } else {
+                    if (turnFrame.flipX) {
+                        scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+                    }
+                }) {
                     drawDirectionalLitSprite(
                         image = spriteImage,
                         dstW = dstW,
                         dstH = dstH,
-                        alpha = nearLayerAlpha,
+                        alpha = fogAlpha,
                         colorFilter = colorFilter,
-                        sunLocalSign = 1f,
+                        sunLocalSign = spriteSunSign,
                         isNight = isNight,
                         enableRelight = !isFarDistant && !hasBakedShadow,
                         highlightStrength = 0.14f,
@@ -1880,38 +1968,21 @@ fun DrawScope.drawDetailedTrafficCar(
                         srcSize = spriteSrcSize
                     )
                 }
-            }
-
-            // 3.6 Far-horizon 4.2° eye-level sheet layer (cross-faded in toward the horizon), ground-pinned to roadY
-            val farLayerAlpha = fogAlpha * farLayerAlphaMul
-            if (useFarSheet && farTurnSheet != null && farLayerAlpha > 0.004f && farTargetH >= 2f) {
-                val farFlip = farFrame.flipX
-                withTransform({
-                    if (farGroundPinOffsetY != 0f) {
-                        translate(left = 0f, top = farGroundPinOffsetY)
-                    }
-                    if (farFlip) {
-                        scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
-                    }
-                }) {
-                    drawDirectionalLitSprite(
-                        image = farTurnSheet.bitmap,
-                        dstW = farDstW,
-                        dstH = farDstH,
-                        alpha = farLayerAlpha,
-                        colorFilter = colorFilter,
-                        sunLocalSign = if (farFlip) -1f else 1f,
-                        isNight = isNight,
-                        enableRelight = false,
-                        highlightStrength = 0.14f,
-                        shadowStrength = 0.18f,
-                        srcOffset = IntOffset(
-                            farFrame.frameIndex * farTurnSheet.frameWidth,
-                            farFrame.rowIndex * farTurnSheet.frameHeight
-                        ),
-                        srcSize = IntSize(farTurnSheet.frameWidth, farTurnSheet.frameHeight)
-                    )
-                }
+            } else {
+                drawDirectionalLitSprite(
+                    image = spriteImage,
+                    dstW = dstW,
+                    dstH = dstH,
+                    alpha = fogAlpha,
+                    colorFilter = colorFilter,
+                    sunLocalSign = 1f,
+                    isNight = isNight,
+                    enableRelight = !isFarDistant && !hasBakedShadow,
+                    highlightStrength = 0.14f,
+                    shadowStrength = 0.18f,
+                    srcOffset = spriteSrcOffset,
+                    srcSize = spriteSrcSize
+                )
             }
 
             // 3.7 Animated spinning tire treads on near tires + spinning alloy spokes on 3/4 sheet side wheels
