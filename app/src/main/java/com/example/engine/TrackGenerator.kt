@@ -7,7 +7,9 @@ import com.example.model.SceneryProp
 import com.example.model.SceneryType
 import com.example.model.TrackTheme
 import com.example.model.TrafficVehicle
+import kotlin.math.abs
 import kotlin.math.sin
+import kotlin.random.Random
 
 object TrackGenerator {
     const val SEGMENT_LENGTH = 150f
@@ -66,36 +68,90 @@ object TrackGenerator {
         return list
     }
 
+    private fun addOrganicCrowdClusters(
+        segment: RoadSegment,
+        sideSign: Float,
+        minCount: Int,
+        maxCount: Int,
+        rng: Random,
+        minOffsetX: Float = 1.40f,
+        maxOffsetX: Float = 1.95f
+    ) {
+        val count = if (maxCount <= minCount) minCount else rng.nextInt(minCount, maxCount + 1)
+        if (count <= 0) return
+        val span = (maxOffsetX - minOffsetX).coerceAtLeast(0.05f)
+        val band = span / count
+        for (c in 0 until count) {
+            val bandStart = minOffsetX + c * band
+            val distX = (bandStart + rng.nextFloat() * band).coerceIn(minOffsetX, maxOffsetX)
+            segment.props.add(
+                SceneryProp(
+                    type = SceneryType.SPECTATOR_CROWD,
+                    offsetX = sideSign * distX,
+                    scaleVar = 0.86f + rng.nextFloat() * 0.28f,
+                    shadeSeed = rng.nextInt(1, 10_000),
+                    variant = rng.nextInt(0, 5),
+                    phaseOffset = rng.nextFloat() * 6.28f
+                )
+            )
+        }
+    }
+
     private fun populateDenseScenery(segment: RoadSegment, theme: TrackTheme, i: Int, total: Int) {
-        // Start-area cheering spectators & Flag Marshal spanning the full lengthened 2-column starting grid (segs 0..START_LINE_SEG_IDX+1)
+        val crowdRng = Random(theme.ordinal * 7919 + i * 3571 + 17)
+
+        // Start-area continuous barrier, Flag Marshal & organic randomized spectators (segs 0..START_LINE_SEG_IDX+1)
         val startCrowdEndIdx = START_LINE_SEG_IDX + 1
         if (i in 0..startCrowdEndIdx) {
-            when (i) {
-                START_LINE_SEG_IDX -> {
+            segment.hasBarrier = true
+            when {
+                i == START_LINE_SEG_IDX -> {
                     // Start Flag Marshal stands on the left shoulder right beside the checkered start line
                     segment.props.add(SceneryProp(SceneryType.START_MARSHAL, -1.14f, 1.0f, 1))
-                    segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.38f, 1.02f, 53))
+                    addOrganicCrowdClusters(segment, -1f, 1, 2, crowdRng, minOffsetX = 1.46f, maxOffsetX = 1.95f)
+                    addOrganicCrowdClusters(segment, 1f, 2, 3, crowdRng)
                 }
-                startCrowdEndIdx -> {
-                    segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, -1.36f, 0.98f, 102))
-                    segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.36f, 0.98f, 174))
+                i >= START_LINE_SEG_IDX - 4 -> {
+                    // Dense cheering clusters near the start line & front grid
+                    addOrganicCrowdClusters(segment, -1f, 2, 3, crowdRng)
+                    addOrganicCrowdClusters(segment, 1f, 2, 3, crowdRng)
                 }
                 else -> {
-                    segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, -1.38f, 0.98f + (i % 2) * 0.04f, 11 + i * 13))
-                    segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.38f, 0.98f + ((i + 1) % 2) * 0.04f, 23 + i * 17))
+                    // Tapering organic street-race crowd further back along the starting grid
+                    val leftMax = if (i >= 3) 2 else 1
+                    val rightMax = if (i >= 3) 2 else 1
+                    addOrganicCrowdClusters(segment, -1f, 1, leftMax, crowdRng)
+                    addOrganicCrowdClusters(segment, 1f, 1, rightMax, crowdRng)
                 }
             }
         }
 
-        // Finish-area Checkered Flag Marshal & cheering spectators flanking the finish gantry & checkered strip
+        // Finish-area continuous barrier (covering finish crowd & runoff total-12..total-1), Checkered Flag Marshal & organic crowd
         val finishSegIdx = (total - FINISH_RUNOFF_SEGMENTS).coerceAtLeast(10)
+        val finishBarrierStart = minOf(finishSegIdx - 6, (total - 12).coerceAtLeast(0))
+        if (i in finishBarrierStart until total) {
+            segment.hasBarrier = true
+        }
         val isFinishCrowdZone = i in (finishSegIdx - 6)..(finishSegIdx + 4)
         if (i == finishSegIdx) {
             segment.props.add(SceneryProp(SceneryType.FINISH_MARSHAL, -1.16f, 1.0f, 1))
-            segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.38f, 1.04f, i * 31))
-        } else if (isFinishCrowdZone && (finishSegIdx - i) % 2 == 0) {
-            segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, -1.36f, 1.02f, i * 13))
-            segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.36f, 1.02f, i * 31))
+            addOrganicCrowdClusters(segment, -1f, 1, 2, crowdRng, minOffsetX = 1.46f, maxOffsetX = 1.95f)
+            addOrganicCrowdClusters(segment, 1f, 2, 3, crowdRng)
+        } else if (isFinishCrowdZone) {
+            val distFromFinish = abs(i - finishSegIdx)
+            if (distFromFinish <= 2) {
+                // Dense crowd flanking the finish gantry & checkered strip
+                addOrganicCrowdClusters(segment, -1f, 2, 3, crowdRng)
+                addOrganicCrowdClusters(segment, 1f, 2, 3, crowdRng)
+            } else {
+                // Organically tapering crowd approaching and beyond the finish line
+                if (crowdRng.nextFloat() < 0.82f) {
+                    addOrganicCrowdClusters(segment, -1f, 1, 2, crowdRng)
+                }
+                if (crowdRng.nextFloat() < 0.82f) {
+                    addOrganicCrowdClusters(segment, 1f, 1, 2, crowdRng)
+                }
+            }
         }
 
         if (i <= startCrowdEndIdx) {

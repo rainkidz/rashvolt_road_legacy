@@ -1183,21 +1183,27 @@ private fun DrawScope.drawSpectatorCrowd(
 
     // Facing inward toward road: left shoulder (offsetX < 0) normal, right shoulder (offsetX > 0) flipX=true
     val flipX = prop.offsetX > 0f
-    val inwardSign = if (flipX) -1f else 1f
 
-    val cheerSheet = sprites?.spectatorCheerSheet
-    val barrierBmp = sprites?.roadBarrierSprite
+    val variants = sprites?.spectatorVariants
+    val cheerSheet = if (!variants.isNullOrEmpty()) {
+        val variantIdx = ((prop.variant % variants.size) + variants.size) % variants.size
+        variants[variantIdx] ?: sprites.spectatorCheerSheet
+    } else {
+        sprites?.spectatorCheerSheet
+    }
 
-    // 1. Animated 4-frame cheering spectators rendered BEHIND the roadside barrier
+    // Animated varied cheering spectators standing behind the continuous 3D roadside barrier
     if (!spectatorsGone && spectatorAlpha > 0.02f) {
         val flyX = if (prop.isHit) prop.hitVelX * hitT * roadHalfW else 0f
         val rawArc = if (prop.isHit) (prop.hitVelY * hitT - 3.1f * hitT * hitT).coerceAtLeast(0f) else 0f
         val flyLiftY = rawArc * 185f * s
         val flySpinDeg = if (prop.isHit) prop.hitSpinDeg * hitT else 0f
-        val spectatorBaseX = x - inwardSign * 14f * s
+        val spectatorBaseX = x
 
         if (cheerSheet != null && cheerSheet.frameWidth > 0 && cheerSheet.frameHeight > 0) {
-            val frameCycle = ((animTime * 5.2f * excitement + prop.shadeSeed * 0.73f) % cheerSheet.frameCount + cheerSheet.frameCount) % cheerSheet.frameCount
+            val cadenceHz = if (cheerSheet.frameCount <= 2) 3.2f else 5.2f
+            val rawPhase = animTime * cadenceHz * excitement + prop.phaseOffset
+            val frameCycle = ((rawPhase % cheerSheet.frameCount) + cheerSheet.frameCount) % cheerSheet.frameCount
             val frameIdx = frameCycle.toInt().coerceIn(0, cheerSheet.frameCount - 1)
             val specH = 224f * s
             val specW = specH * (cheerSheet.frameWidth.toFloat() / cheerSheet.frameHeight.toFloat())
@@ -1218,9 +1224,9 @@ private fun DrawScope.drawSpectatorCrowd(
                 )
             }
 
-            val cheerPulse = if (isFar || prop.isHit) 0f else abs(sin(animTime * 7.2f * excitement + prop.shadeSeed * 0.85f))
+            val cheerPulse = if (isFar || prop.isHit) 0f else abs(sin(animTime * 6.4f * excitement + prop.phaseOffset * 2.1f))
             val stretchY = 1f + cheerPulse * 0.024f
-            val swayDeg = if (isFar || prop.isHit) 0f else sin(animTime * 4.4f * excitement + prop.shadeSeed * 1.1f) * 1.4f
+            val swayDeg = if (isFar || prop.isHit) 0f else sin(animTime * 4.0f * excitement + prop.phaseOffset * 1.7f) * 1.4f
 
             withTransform({
                 translate(left = spectatorBaseX + flyX, top = y - flyLiftY + groundPinY)
@@ -1286,46 +1292,6 @@ private fun DrawScope.drawSpectatorCrowd(
                     Size(targetW * 0.92f, targetH * 0.55f)
                 )
             }
-        }
-    }
-
-    // 2. Separate roadside race barrier drawn IN FRONT of spectators along the shoulder edge;
-    //    stays grounded and tilts/rocks outward if the stand is struck
-    if (barrierBmp != null) {
-        val barrierW = 236f * s
-        val barrierAspect = barrierBmp.width.toFloat() / barrierBmp.height.toFloat()
-        val barrierH = barrierW / barrierAspect
-        val dstW = barrierW.roundToInt().coerceAtLeast(1)
-        val dstH = barrierH.roundToInt().coerceAtLeast(1)
-        val barrierX = x + inwardSign * 12f * s
-        val barrierY = y + 4f * s
-        val barrierTiltDeg = if (prop.isHit) {
-            val impactRise = (hitT * 6.5f).coerceIn(0f, 1f)
-            val wobble = sin(hitT * 14f) * 3.5f * (1f - (hitT / 1.4f).coerceIn(0f, 1f))
-            -inwardSign * (14f * impactRise + wobble)
-        } else 0f
-
-        withTransform({
-            translate(left = barrierX, top = barrierY)
-            if (barrierTiltDeg != 0f) {
-                rotate(degrees = barrierTiltDeg, pivot = Offset.Zero)
-            }
-            if (flipX) {
-                scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
-            }
-        }) {
-            drawDirectionalLitSprite(
-                image = barrierBmp,
-                dstW = dstW,
-                dstH = dstH,
-                alpha = baseFogAlpha,
-                colorFilter = fogFilter,
-                sunLocalSign = if (flipX) -1f else 1f,
-                isNight = theme.isNight,
-                enableRelight = !isFar,
-                highlightStrength = 0.14f,
-                shadowStrength = 0.18f
-            )
         }
     }
 }

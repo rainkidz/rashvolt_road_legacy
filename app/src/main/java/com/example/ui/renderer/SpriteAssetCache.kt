@@ -120,13 +120,22 @@ data class WorldSpriteBundle(
     val playerWipeoutSheet: SpriteSheetStrip,
     val rivalWipeoutSheet: SpriteSheetStrip,
     val rivalWipeoutSheets: List<SpriteSheetStrip?> = emptyList(),
+    val bikeWreckPlayer: SpriteSheetStrip? = null,
+    val bikeWreckRivals: List<SpriteSheetStrip?> = emptyList(),
+    val riderTumblePlayer: SpriteSheetStrip? = null,
+    val riderTumbleRivals: List<SpriteSheetStrip?> = emptyList(),
     val riderRunSheet: SpriteSheetStrip? = null,
     val riderVictorySheet: SpriteSheetStrip? = null,
     val rivalVictorySheets: List<SpriteSheetStrip?> = emptyList(),
     val puddleSprite: ImageBitmap? = null,
+    val puddleAlpine: ImageBitmap? = null,
+    val puddlePacific: ImageBitmap? = null,
+    val puddleMojave: ImageBitmap? = null,
+    val puddleTokyo: ImageBitmap? = null,
     val waterSplashSheet: SpriteSheetStrip? = null,
     val roadBarrierSprite: ImageBitmap? = null,
     val spectatorCheerSheet: SpriteSheetStrip? = null,
+    val spectatorVariants: List<SpriteSheetStrip?> = emptyList(),
     val marshalWaveSheet: SpriteSheetStrip? = null,
     val carSedanRearSheet: SpriteSheetStrip,
     val carSedanFrontSheet: SpriteSheetStrip,
@@ -270,6 +279,16 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
     val rivalWipeoutGreenSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rival_wipeout_green)
     val rivalWipeoutOrangeSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rival_wipeout_orange)
     val rivalWipeoutPurpleSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rival_wipeout_purple)
+    val bikeWreckPlayerBmp = ImageBitmap.imageResource(id = R.drawable.img_sprite_bike_wreck_player)
+    val bikeWreckBlueBmp = ImageBitmap.imageResource(id = R.drawable.img_sprite_bike_wreck_blue)
+    val bikeWreckGreenBmp = ImageBitmap.imageResource(id = R.drawable.img_sprite_bike_wreck_green)
+    val bikeWreckOrangeBmp = ImageBitmap.imageResource(id = R.drawable.img_sprite_bike_wreck_orange)
+    val bikeWreckPurpleBmp = ImageBitmap.imageResource(id = R.drawable.img_sprite_bike_wreck_purple)
+    val riderTumblePlayerBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_tumble_player)
+    val riderTumbleBlueBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_tumble_blue)
+    val riderTumbleGreenBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_tumble_green)
+    val riderTumbleOrangeBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_tumble_orange)
+    val riderTumblePurpleBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_tumble_purple)
     val riderRunSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run)
     val riderVictorySheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_victory)
     val rivalVictoryBlueSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rival_victory_blue)
@@ -277,9 +296,18 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
     val rivalVictoryOrangeSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rival_victory_orange)
     val rivalVictoryPurpleSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rival_victory_purple)
     val puddleSprite = ImageBitmap.imageResource(id = R.drawable.img_sprite_puddle)
+    val puddleAlpine = ImageBitmap.imageResource(id = R.drawable.img_sprite_puddle_alpine)
+    val puddlePacific = ImageBitmap.imageResource(id = R.drawable.img_sprite_puddle_pacific)
+    val puddleMojave = ImageBitmap.imageResource(id = R.drawable.img_sprite_puddle_mojave)
+    val puddleTokyo = ImageBitmap.imageResource(id = R.drawable.img_sprite_puddle_tokyo)
     val waterSplashSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_water_splash)
     val roadBarrierSprite = ImageBitmap.imageResource(id = R.drawable.img_sprite_road_barrier)
     val spectatorCheerSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_spectator_cheer)
+    val spectatorV1SheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_spectator_v1)
+    val spectatorV2SheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_spectator_v2)
+    val spectatorV3SheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_spectator_v3)
+    val spectatorV4SheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_spectator_v4)
+    val spectatorV5SheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_spectator_v5)
     val marshalWaveSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_marshal_wave)
     val carSedanRearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_sedan_rear)
     val carSedanFrontSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_sedan_front)
@@ -418,6 +446,16 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
         rivalWipeoutGreenSheetBmp,
         rivalWipeoutOrangeSheetBmp,
         rivalWipeoutPurpleSheetBmp,
+        bikeWreckPlayerBmp,
+        bikeWreckBlueBmp,
+        bikeWreckGreenBmp,
+        bikeWreckOrangeBmp,
+        bikeWreckPurpleBmp,
+        riderTumblePlayerBmp,
+        riderTumbleBlueBmp,
+        riderTumbleGreenBmp,
+        riderTumbleOrangeBmp,
+        riderTumblePurpleBmp,
         riderRunSheetBmp,
         riderVictorySheetBmp,
         rivalVictoryBlueSheetBmp,
@@ -425,9 +463,18 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
         rivalVictoryOrangeSheetBmp,
         rivalVictoryPurpleSheetBmp,
         puddleSprite,
+        puddleAlpine,
+        puddlePacific,
+        puddleMojave,
+        puddleTokyo,
         waterSplashSheetBmp,
         roadBarrierSprite,
         spectatorCheerSheetBmp,
+        spectatorV1SheetBmp,
+        spectatorV2SheetBmp,
+        spectatorV3SheetBmp,
+        spectatorV4SheetBmp,
+        spectatorV5SheetBmp,
         marshalWaveSheetBmp,
         carSedanRearSheetBmp,
         carSedanFrontSheetBmp,
@@ -668,6 +715,80 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
                 hasBakedShadow = true
             )
         )
+        val bikeWreckPlayer = buildCarTurnSheetStrip(
+            bitmap = bikeWreckPlayerBmp,
+            frameCount = 1,
+            rowCount = 1,
+            maxAngleDeg = 0f,
+            hasBakedShadow = true
+        )
+        val bikeWreckRivals: List<SpriteSheetStrip?> = listOf(
+            buildCarTurnSheetStrip(
+                bitmap = bikeWreckBlueBmp,
+                frameCount = 1,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = true
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = bikeWreckGreenBmp,
+                frameCount = 1,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = true
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = bikeWreckOrangeBmp,
+                frameCount = 1,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = true
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = bikeWreckPurpleBmp,
+                frameCount = 1,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = true
+            )
+        )
+        val riderTumblePlayer = buildCarTurnSheetStrip(
+            bitmap = riderTumblePlayerBmp,
+            frameCount = 5,
+            rowCount = 1,
+            maxAngleDeg = 0f,
+            hasBakedShadow = false
+        )
+        val riderTumbleRivals: List<SpriteSheetStrip?> = listOf(
+            buildCarTurnSheetStrip(
+                bitmap = riderTumbleBlueBmp,
+                frameCount = 5,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = false
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = riderTumbleGreenBmp,
+                frameCount = 5,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = false
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = riderTumbleOrangeBmp,
+                frameCount = 5,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = false
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = riderTumblePurpleBmp,
+                frameCount = 5,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = false
+            )
+        )
         val riderRunSheet = buildCarTurnSheetStrip(
             bitmap = riderRunSheetBmp,
             frameCount = 6,
@@ -725,6 +846,43 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             rowCount = 1,
             maxAngleDeg = 0f,
             hasBakedShadow = true
+        )
+        val spectatorVariants: List<SpriteSheetStrip?> = listOf(
+            buildCarTurnSheetStrip(
+                bitmap = spectatorV1SheetBmp,
+                frameCount = 2,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = true
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = spectatorV2SheetBmp,
+                frameCount = 2,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = true
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = spectatorV3SheetBmp,
+                frameCount = 2,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = true
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = spectatorV4SheetBmp,
+                frameCount = 2,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = true
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = spectatorV5SheetBmp,
+                frameCount = 2,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = true
+            )
         )
         val marshalWaveSheet = buildCarTurnSheetStrip(
             bitmap = marshalWaveSheetBmp,
@@ -1246,13 +1404,22 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             playerWipeoutSheet = playerWipeoutSheet,
             rivalWipeoutSheet = rivalWipeoutSheet,
             rivalWipeoutSheets = rivalWipeoutSheets,
+            bikeWreckPlayer = bikeWreckPlayer,
+            bikeWreckRivals = bikeWreckRivals,
+            riderTumblePlayer = riderTumblePlayer,
+            riderTumbleRivals = riderTumbleRivals,
             riderRunSheet = riderRunSheet,
             riderVictorySheet = riderVictorySheet,
             rivalVictorySheets = rivalVictorySheets,
             puddleSprite = puddleSprite,
+            puddleAlpine = puddleAlpine,
+            puddlePacific = puddlePacific,
+            puddleMojave = puddleMojave,
+            puddleTokyo = puddleTokyo,
             waterSplashSheet = waterSplashSheet,
             roadBarrierSprite = roadBarrierSprite,
             spectatorCheerSheet = spectatorCheerSheet,
+            spectatorVariants = spectatorVariants,
             marshalWaveSheet = marshalWaveSheet,
             carSedanRearSheet = carSedanRearSheet,
             carSedanFrontSheet = carSedanFrontSheet,

@@ -439,6 +439,12 @@ fun Retro3DCanvas(
             // 3.5 Render Multi-Segment Rainwater Puddles via 8-slice analytical world-Z perspective (symmetric & distortion-free at bottom edge)
             if (theme.hasPuddles) {
                 val puddleSky = Color(theme.puddleSkyColor)
+                val themePuddleBmp = when (theme) {
+                    TrackTheme.ALPINE_VALLEY -> sprites.puddleAlpine
+                    TrackTheme.PACIFIC_COAST -> sprites.puddlePacific
+                    TrackTheme.DESERT_CANYON -> sprites.puddleMojave
+                    TrackTheme.NEON_TOKYO -> sprites.puddleTokyo
+                } ?: sprites.puddleSprite
                 val elevScaleFactor = roadSpanY / 735f
                 val baseWorldZ = (baseSegmentIndex - 1) * segLength
                 val maxWorldZ = (baseSegmentIndex - 1 + drawDistance) * segLength
@@ -544,7 +550,7 @@ fun Retro3DCanvas(
                             val fade = distanceFade * crestRevealFade
                             if (fade <= 0.015f) continue
 
-                            val puddleBmp = sprites.puddleSprite
+                            val puddleBmp = themePuddleBmp
                             val nearHalfW = (puddle.widthRatio * 0.64f * puddleRoadW[0]).coerceAtMost(puddleRoadW[0] * 0.48f)
                             val farHalfW = (puddle.widthRatio * 0.64f * puddleRoadW[puddleSliceCount]).coerceAtMost(puddleRoadW[puddleSliceCount] * 0.48f)
                             val flipPuddleX = (puddle.shapeSeed and 1) == 1
@@ -761,43 +767,87 @@ fun Retro3DCanvas(
                 if (baseScale < 0.030f) continue
 
                 val props = segments[rawSegIdx].props
-                if (props.isEmpty()) continue
-                val skipSmallProps = n > 34 || baseScale < 0.075f
-                val propPerspectiveElevationT = if (perspectiveSpanY > 1f) {
-                    ((pt.y - horizonY) / perspectiveSpanY).coerceIn(0f, 1f)
-                } else {
-                    1f
+                if (props.isNotEmpty()) {
+                    val skipSmallProps = n > 34 || baseScale < 0.075f
+                    val propPerspectiveElevationT = if (perspectiveSpanY > 1f) {
+                        ((pt.y - horizonY) / perspectiveSpanY).coerceIn(0f, 1f)
+                    } else {
+                        1f
+                    }
+
+                    for (pIdx in props.indices) {
+                        val prop = props[pIdx]
+                        if (skipSmallProps && (
+                                prop.type == SceneryType.GRASS_TUFT ||
+                                prop.type == SceneryType.WILDFLOWERS ||
+                                prop.type == SceneryType.WOODEN_POST
+                            )
+                        ) continue
+                        val propX = pt.x + (prop.offsetX * pt.w)
+                        if (propX > -520f && propX < width + 520f) {
+                            drawDetailedSceneryProp(
+                                prop = prop,
+                                x = propX,
+                                y = pt.y,
+                                baseScale = baseScale,
+                                roadHalfW = pt.w,
+                                fogFactor = fogRatio,
+                                theme = theme,
+                                sprites = sprites,
+                                vanishingX = horizonVpX,
+                                horizonY = horizonY,
+                                roadCurve = segments[rawSegIdx].curve,
+                                raceStarted = gameEngine.raceStarted,
+                                countdownStage = gameEngine.countdownStage,
+                                goBannerTimer = gameEngine.goBannerTimer,
+                                isStartMarshalWaving = gameEngine.isStartMarshalWaving,
+                                animTime = animTime,
+                                perspectiveElevationT = propPerspectiveElevationT
+                            )
+                        }
+                    }
                 }
 
-                for (pIdx in props.indices) {
-                    val prop = props[pIdx]
-                    if (skipSmallProps && (
-                            prop.type == SceneryType.GRASS_TUFT ||
-                            prop.type == SceneryType.WILDFLOWERS ||
-                            prop.type == SceneryType.WOODEN_POST
-                        )
-                    ) continue
-                    val propX = pt.x + (prop.offsetX * pt.w)
-                    if (propX > -520f && propX < width + 520f) {
-                        drawDetailedSceneryProp(
-                            prop = prop,
-                            x = propX,
-                            y = pt.y,
-                            baseScale = baseScale,
-                            roadHalfW = pt.w,
-                            fogFactor = fogRatio,
-                            theme = theme,
-                            sprites = sprites,
-                            vanishingX = horizonVpX,
-                            horizonY = horizonY,
-                            roadCurve = segments[rawSegIdx].curve,
-                            raceStarted = gameEngine.raceStarted,
-                            countdownStage = gameEngine.countdownStage,
-                            goBannerTimer = gameEngine.goBannerTimer,
-                            isStartMarshalWaving = gameEngine.isStartMarshalWaving,
-                            animTime = animTime,
-                            perspectiveElevationT = propPerspectiveElevationT
-                        )
+                // True 3D perspective-converging galvanized guardrail + red/white racing chevron barrier
+                // Drawn right after this segment's spectators so it cleanly stands in front of them along both shoulders.
+                val prevSegIdx = rawSegIdx - 1
+                if (prevSegIdx >= 0 && segments[rawSegIdx].hasBarrier && segments[prevSegIdx].hasBarrier) {
+                    val prevPt = projectedPoints[n - 1]
+                    if (prevPt.valid && prevPt.y > pt.y + 0.25f) {
+                        val clipBottomY = minOf(viewHeight, segClipY[n])
+                        if (pt.y < clipBottomY + 2f) {
+                            if (prevPt.y > clipBottomY + 1f && clipBottomY < viewHeight - 0.5f) {
+                                clipRect(left = 0f, top = horizonY - 2f, right = width, bottom = clipBottomY) {
+                                    drawPerspectiveRoadsideBarrier(
+                                        scratchPath = scratchPath,
+                                        prevX = prevPt.x,
+                                        prevY = prevPt.y,
+                                        prevW = prevPt.w,
+                                        currX = pt.x,
+                                        currY = pt.y,
+                                        currW = pt.w,
+                                        segIdx = rawSegIdx,
+                                        fogRatio = fogRatio,
+                                        fogColor = fogColor,
+                                        isNight = theme.isNight
+                                    )
+                                }
+                            } else {
+                                drawPerspectiveRoadsideBarrier(
+                                    scratchPath = scratchPath,
+                                    prevX = prevPt.x,
+                                    prevY = prevPt.y,
+                                    prevW = prevPt.w,
+                                    currX = pt.x,
+                                    currY = pt.y,
+                                    currW = pt.w,
+                                    segIdx = rawSegIdx,
+                                    fogRatio = fogRatio,
+                                    fogColor = fogColor,
+                                    isNight = theme.isNight
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1114,6 +1164,161 @@ private fun DrawScope.drawTrapezoid(
     scratchPath.lineTo(c4x, c4y)
     scratchPath.close()
     drawPath(scratchPath, color)
+}
+
+/**
+ * Draws a continuous 3D perspective-projected galvanized metal guardrail + red-and-white racing
+ * chevron banner along both road shoulders connecting `(prevX ± 1.24 * prevW, prevY)` to
+ * `(currX ± 1.24 * currW, currY)`. Zero per-frame heap allocations (reuses [scratchPath]).
+ */
+private fun DrawScope.drawPerspectiveRoadsideBarrier(
+    scratchPath: Path,
+    prevX: Float,
+    prevY: Float,
+    prevW: Float,
+    currX: Float,
+    currY: Float,
+    currW: Float,
+    segIdx: Int,
+    fogRatio: Float,
+    fogColor: Color,
+    isNight: Boolean
+) {
+    val distFade = if (fogRatio > 0.84f) ((1f - fogRatio) / 0.16f).coerceIn(0f, 1f) else 1f
+    if (distFade <= 0.02f || prevY <= currY + 0.25f) return
+
+    val fogBlend = (fogRatio * 0.48f).coerceIn(0f, 0.56f)
+    val shadowCol = Color(0xFF0A0D10).copy(alpha = (0.42f * distFade * (1f - fogRatio * 0.52f)).coerceIn(0f, 0.45f))
+    val postCol = lerpColor(if (isNight) Color(0xFF5A6572) else Color(0xFF7E8B97), fogColor, fogBlend).copy(alpha = distFade)
+    val postShadeCol = lerpColor(if (isNight) Color(0xFF333B44) else Color(0xFF49545F), fogColor, fogBlend).copy(alpha = distFade)
+    val railFaceCol = lerpColor(if (isNight) Color(0xFF7B8FA0) else Color(0xFFB4C2CC), fogColor, fogBlend).copy(alpha = distFade)
+    val railHiCol = lerpColor(if (isNight) Color(0xFFB4C5D4) else Color(0xFFEDF2F5), fogColor, fogBlend * 0.85f).copy(alpha = distFade)
+    val railUnderCol = lerpColor(if (isNight) Color(0xFF2B3540) else Color(0xFF455460), fogColor, fogBlend).copy(alpha = distFade)
+    val botRailCol = lerpColor(if (isNight) Color(0xFF536270) else Color(0xFF8393A0), fogColor, fogBlend).copy(alpha = distFade)
+    val chevronRed = lerpColor(if (isNight) Color(0xFFB71C1C) else Color(0xFFD62828), fogColor, fogBlend * 0.88f).copy(alpha = distFade)
+    val chevronWhite = lerpColor(if (isNight) Color(0xFFCFD8DC) else Color(0xFFF3F6F9), fogColor, fogBlend * 0.82f).copy(alpha = distFade)
+
+    val hNear = prevW * 0.24f
+    val hFar = currW * 0.24f
+
+    for (sideIdx in 0..1) {
+        val side = if (sideIdx == 0) -1f else 1f
+        val xNear = prevX + side * 1.24f * prevW
+        val xFar = currX + side * 1.24f * currW
+
+        // 1. Grounded contact shadow along the shoulder base
+        val shInNear = xNear - side * prevW * 0.045f
+        val shOutNear = xNear + side * prevW * 0.075f
+        val shInFar = xFar - side * currW * 0.045f
+        val shOutFar = xFar + side * currW * 0.075f
+        drawTrapezoid(
+            scratchPath,
+            shInNear, prevY + 1.0f,
+            shInFar, currY - 0.3f,
+            shOutFar, currY - 0.3f,
+            shOutNear, prevY + 1.0f,
+            shadowCol
+        )
+
+        // 2. Vertical galvanized steel support posts at far end (t=1.0) and mid-span (t=0.5)
+        for (p in 0..1) {
+            val tPost = if (p == 0) 1.0f else 0.5f
+            val px = lerpFloat(xNear, xFar, tPost)
+            val py = lerpFloat(prevY, currY, tPost)
+            val pw = lerpFloat(prevW, currW, tPost)
+            val ph = lerpFloat(hNear, hFar, tPost) * 1.04f
+            val postW = (pw * 0.022f).coerceIn(1.1f, 11f)
+            drawRect(
+                color = postCol,
+                topLeft = Offset(px - postW * 0.5f, py - ph),
+                size = Size(postW, ph + 1f)
+            )
+            if (postW >= 2.4f) {
+                drawRect(
+                    color = postShadeCol,
+                    topLeft = Offset(px + (if (side > 0f) 0f else -postW * 0.5f), py - ph),
+                    size = Size(postW * 0.42f, ph + 1f)
+                )
+            }
+        }
+
+        // 3. Red-and-white racing chevron banner (2 alternating panels per segment, 0.20h..0.84h)
+        for (k in 0..1) {
+            val t0 = k * 0.5f
+            val t1 = (k + 1) * 0.5f
+            val bx0 = lerpFloat(xNear, xFar, t0)
+            val by0 = lerpFloat(prevY, currY, t0)
+            val bh0 = lerpFloat(hNear, hFar, t0)
+            val bx1 = lerpFloat(xNear, xFar, t1)
+            val by1 = lerpFloat(prevY, currY, t1)
+            val bh1 = lerpFloat(hNear, hFar, t1)
+
+            val isRed = ((segIdx * 2 + k) and 1) == 0
+            val panelCol = if (isRed) chevronRed else chevronWhite
+            val accentCol = if (isRed) chevronWhite else chevronRed
+
+            drawTrapezoid(
+                scratchPath,
+                bx0, by0 - bh0 * 0.20f,
+                bx1, by1 - bh1 * 0.20f,
+                bx1, by1 - bh1 * 0.84f,
+                bx0, by0 - bh0 * 0.84f,
+                panelCol
+            )
+
+            // Diagonal racing chevron stripe across each panel face
+            if (bh0 > 6f) {
+                val cB0 = lerpFloat(t0, t1, 0.16f)
+                val cB1 = lerpFloat(t0, t1, 0.48f)
+                val cT0 = lerpFloat(t0, t1, 0.42f)
+                val cT1 = lerpFloat(t0, t1, 0.74f)
+                drawTrapezoid(
+                    scratchPath,
+                    lerpFloat(xNear, xFar, cB0), lerpFloat(prevY, currY, cB0) - lerpFloat(hNear, hFar, cB0) * 0.24f,
+                    lerpFloat(xNear, xFar, cB1), lerpFloat(prevY, currY, cB1) - lerpFloat(hNear, hFar, cB1) * 0.24f,
+                    lerpFloat(xNear, xFar, cT1), lerpFloat(prevY, currY, cT1) - lerpFloat(hNear, hFar, cT1) * 0.80f,
+                    lerpFloat(xNear, xFar, cT0), lerpFloat(prevY, currY, cT0) - lerpFloat(hNear, hFar, cT0) * 0.80f,
+                    accentCol
+                )
+            }
+        }
+
+        // 4. Continuous bottom galvanized steel kick-rail (0.04h..0.20h)
+        drawTrapezoid(
+            scratchPath,
+            xNear, prevY - hNear * 0.04f,
+            xFar, currY - hFar * 0.04f,
+            xFar, currY - hFar * 0.20f,
+            xNear, prevY - hNear * 0.20f,
+            botRailCol
+        )
+
+        // 5. Continuous top galvanized steel guardrail (0.84h..1.00h) with bright top highlight & dark underside
+        drawTrapezoid(
+            scratchPath,
+            xNear, prevY - hNear * 0.84f,
+            xFar, currY - hFar * 0.84f,
+            xFar, currY - hFar * 1.00f,
+            xNear, prevY - hNear * 1.00f,
+            railFaceCol
+        )
+        drawTrapezoid(
+            scratchPath,
+            xNear, prevY - hNear * 0.95f,
+            xFar, currY - hFar * 0.95f,
+            xFar, currY - hFar * 1.00f,
+            xNear, prevY - hNear * 1.00f,
+            railHiCol
+        )
+        drawTrapezoid(
+            scratchPath,
+            xNear, prevY - hNear * 0.82f,
+            xFar, currY - hFar * 0.82f,
+            xFar, currY - hFar * 0.86f,
+            xNear, prevY - hNear * 0.86f,
+            railUnderCol
+        )
+    }
 }
 
 private fun DrawScope.drawFinishGantry(

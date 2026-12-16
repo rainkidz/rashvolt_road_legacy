@@ -148,6 +148,36 @@ private fun resolveBikerWipeoutSheet(
     return sprites.rivalWipeoutSheet
 }
 
+private fun resolveBikeWreckSprite(
+    sprites: WorldSpriteBundle,
+    biker: Biker,
+    isSelf: Boolean
+): SpriteSheetStrip? {
+    if (isSelf) return sprites.bikeWreckPlayer
+    val liveries = sprites.bikeWreckRivals
+    if (liveries.isNotEmpty()) {
+        val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
+        val candidate = liveries[idx]
+        if (candidate != null) return candidate
+    }
+    return sprites.bikeWreckPlayer
+}
+
+private fun resolveRiderTumbleSheet(
+    sprites: WorldSpriteBundle,
+    biker: Biker,
+    isSelf: Boolean
+): SpriteSheetStrip? {
+    if (isSelf) return sprites.riderTumblePlayer
+    val liveries = sprites.riderTumbleRivals
+    if (liveries.isNotEmpty()) {
+        val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
+        val candidate = liveries[idx]
+        if (candidate != null) return candidate
+    }
+    return sprites.riderTumblePlayer
+}
+
 private fun resolveBikerVictorySheet(
     sprites: WorldSpriteBundle,
     biker: Biker,
@@ -1580,68 +1610,65 @@ private fun DrawScope.drawDetailedWipeout(
         }
     }
 
-    // 2. Ground-hugging elongated silhouette shadow aligned with the fallen bike's lay-down angle
+    // 2. Fallen 3D bike wreck (bike ONLY, matching biker's livery) + altitude shadow when airborne
+    val bikeWreckStrip = if (sprites != null) resolveBikeWreckSprite(sprites, biker, isSelf) else null
+    val bikeHasBakedGroundShadow = bikeWreckStrip?.hasBakedShadow == true && biker.wipeoutBikeHeight < 2f
     val bikePitchOffset = biker.wipeoutBikePitchDeg * 0.48f * dirSign
     val liftUprightRot = -dirSign * 26f * liftEase
     val bikeRotDeg = biker.wipeoutBikeRollDeg * 0.26f + bikePitchOffset + liftUprightRot
     val bikeHeightRatio = (biker.wipeoutBikeHeight / 32f).coerceIn(0f, 1f)
-    val bikeShadowShiftX = -(10f + biker.wipeoutBikeHeight * 0.28f) * s * (1f - 0.35f * liftEase)
-    val shadowWidthScale = (1f - 0.46f * liftEase) * (1f - 0.14f * bikeHeightRatio)
-    val shadowLength = 134f * s * shadowWidthScale.coerceAtLeast(0.42f)
-    val shadowDepth = (22f - 4f * bikeHeightRatio) * s * (1f - 0.18f * liftEase)
-    val shadowLayAngle = (bikeRotDeg * 0.32f).coerceIn(-16f, 16f)
-    val shadowAlphaBase = ((0.76f - 0.30f * bikeHeightRatio) * distanceAlpha).coerceIn(0f, 0.78f)
+    if (!bikeHasBakedGroundShadow) {
+        val bikeShadowShiftX = -(10f + biker.wipeoutBikeHeight * 0.28f) * s * (1f - 0.35f * liftEase)
+        val shadowWidthScale = (1f - 0.46f * liftEase) * (1f - 0.14f * bikeHeightRatio)
+        val shadowLength = 134f * s * shadowWidthScale.coerceAtLeast(0.42f)
+        val shadowDepth = (22f - 4f * bikeHeightRatio) * s * (1f - 0.18f * liftEase)
+        val shadowLayAngle = (bikeRotDeg * 0.32f).coerceIn(-16f, 16f)
+        val shadowAlphaBase = ((0.76f - 0.30f * bikeHeightRatio) * distanceAlpha).coerceIn(0f, 0.78f)
 
-    withTransform({
-        translate(left = bikeX + bikeShadowShiftX, top = bikeGroundY - 3f * s)
-        rotate(degrees = shadowLayAngle, pivot = Offset.Zero)
-    }) {
-        if (isFarDistant) {
-            drawOval(
-                color = Color.Black.copy(alpha = shadowAlphaBase * 0.68f),
-                topLeft = Offset(-shadowLength * 0.5f, -shadowDepth * 0.5f),
-                size = Size(shadowLength, shadowDepth)
-            )
-        } else {
-            // Soft outer penumbra
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.Black.copy(alpha = shadowAlphaBase * 0.60f),
-                        Color.Black.copy(alpha = shadowAlphaBase * 0.24f),
-                        Color.Transparent
+        withTransform({
+            translate(left = bikeX + bikeShadowShiftX, top = bikeGroundY - 3f * s)
+            rotate(degrees = shadowLayAngle, pivot = Offset.Zero)
+        }) {
+            if (isFarDistant) {
+                drawOval(
+                    color = Color.Black.copy(alpha = shadowAlphaBase * 0.68f),
+                    topLeft = Offset(-shadowLength * 0.5f, -shadowDepth * 0.5f),
+                    size = Size(shadowLength, shadowDepth)
+                )
+            } else {
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = shadowAlphaBase * 0.60f),
+                            Color.Black.copy(alpha = shadowAlphaBase * 0.24f),
+                            Color.Transparent
+                        ),
+                        center = Offset.Zero,
+                        radius = (shadowLength * 0.56f).coerceAtLeast(4f)
                     ),
-                    center = Offset.Zero,
-                    radius = (shadowLength * 0.56f).coerceAtLeast(4f)
-                ),
-                topLeft = Offset(-shadowLength * 0.56f, -shadowDepth * 0.65f),
-                size = Size(shadowLength * 1.12f, shadowDepth * 1.30f)
-            )
-            // Ground-hugging dark contact core aligned under fallen chassis & tires
-            drawOval(
-                color = Color.Black.copy(alpha = shadowAlphaBase * 0.78f),
-                topLeft = Offset(-shadowLength * 0.42f, -shadowDepth * 0.34f),
-                size = Size(shadowLength * 0.84f, shadowDepth * 0.68f)
-            )
+                    topLeft = Offset(-shadowLength * 0.56f, -shadowDepth * 0.65f),
+                    size = Size(shadowLength * 1.12f, shadowDepth * 1.30f)
+                )
+                drawOval(
+                    color = Color.Black.copy(alpha = shadowAlphaBase * 0.78f),
+                    topLeft = Offset(-shadowLength * 0.42f, -shadowDepth * 0.34f),
+                    size = Size(shadowLength * 0.84f, shadowDepth * 0.68f)
+                )
+            }
         }
     }
 
-    if (sprites != null) {
+    if (bikeWreckStrip != null && bikeWreckStrip.frameWidth > 0 && bikeWreckStrip.frameHeight > 0) {
         val wreckHandoffOut = ((liftPhase - 0.62f) / 0.34f).coerceIn(0f, 1f)
         val wreckAlpha = ((1f - wreckHandoffOut) * distanceAlpha).coerceIn(0f, 1f)
         if (wreckAlpha > 0.02f) {
-            val bikeBmp = sprites.bikeWreckSlide
-            val wreckW = 132f * s
-            val wreckH = wreckW * (bikeBmp.height.toFloat() / bikeBmp.width.toFloat())
+            val wreckW = 148f * s
+            val wreckH = wreckW * (bikeWreckStrip.frameHeight.toFloat() / bikeWreckStrip.frameWidth.toFloat())
             val dstW = wreckW.roundToInt().coerceAtLeast(1)
             val dstH = wreckH.roundToInt().coerceAtLeast(1)
-            // Preserve authentic fallen bike colors & black rubber tires (no monochrome bikeColor modulation)
-            val baseBikeTint = if (biker.isPolice) Color(0xFF9EB4E0) else null
-            val bikeColorFilter = when {
-                fogBlend > 0.04f -> ColorFilter.tint(lerpColor(baseBikeTint ?: Color.White, fogColor, fogBlend), BlendMode.Modulate)
-                baseBikeTint != null -> ColorFilter.tint(baseBikeTint, BlendMode.Modulate)
-                else -> null
-            }
+            val bikeColorFilter = if (fogBlend > 0.04f) {
+                ColorFilter.tint(lerpColor(Color.White, fogColor, fogBlend), BlendMode.Modulate)
+            } else null
 
             val pivotShiftX = if (biker.wipeoutCrashType == CrashType.ENDO) dirSign * wreckW * 0.12f else 0f
             val pivotShiftY = if (biker.wipeoutCrashType == CrashType.ENDO) wreckH * 0.10f else 0f
@@ -1654,9 +1681,9 @@ private fun DrawScope.drawDetailedWipeout(
                 scale(scaleX = liftScaleX, scaleY = liftScaleY, pivot = Offset.Zero)
             }) {
                 drawImage(
-                    image = bikeBmp,
+                    image = bikeWreckStrip.bitmap,
                     srcOffset = IntOffset.Zero,
-                    srcSize = IntSize(bikeBmp.width, bikeBmp.height),
+                    srcSize = IntSize(bikeWreckStrip.frameWidth, bikeWreckStrip.frameHeight),
                     dstOffset = IntOffset(-(dstW / 2), -(dstH / 2)),
                     dstSize = IntSize(dstW, dstH),
                     alpha = wreckAlpha,
@@ -1709,7 +1736,7 @@ private fun DrawScope.drawDetailedWipeout(
         }
     }
 
-    // 4. Airborne / multi-bounce / rolling rider shadow + multi-impact dust bursts + 2D wipeout / 3D-to-2D run sprite sheet
+    // 4. Airborne / tumbling rider (rider ONLY, NEVER a bike!) + altitude-scaled ground shadow + Beat 2 sprint back
     val riderDepthScale = (1f - (biker.wipeoutRiderOffsetZ * 0.0018f)).coerceIn(0.60f, 1.0f)
     val riderGroundX = x + biker.wipeoutRiderOffsetX * 245f * s
     val riderGroundY = y - (biker.wipeoutRiderOffsetZ * 0.28f * s).coerceIn(0f, 68f * s)
@@ -1759,27 +1786,23 @@ private fun DrawScope.drawDetailedWipeout(
         }
     }
 
-    // Map wipeout timeline cleanly across the 5-frame 3D wipeout sequence + sprint-back:
-    // 0: launch, 1: tumble, 2: impact, 3: slide/sprawl, 4: get up; then sprint back via riderRunSheet
+    // Beat 1: 5-frame rider-only tumble sheet (0: airborne launch, 1: somersault, 2: skid, 3: roll, 4: push-up)
+    // Beat 2: sprint back to fallen bike via riderRunSheet
     val progress = (elapsed / totalDur).coerceIn(0f, 1f)
+    val tumbleProgress = (progress / 0.76f).coerceIn(0f, 1f)
     val frameIdx = when {
-        progress < 0.16f -> 0
-        progress < 0.32f -> 1
-        progress < 0.48f -> 2
-        progress < 0.64f -> 3
+        tumbleProgress < 0.20f -> 0
+        tumbleProgress < 0.40f -> 1
+        tumbleProgress < 0.60f -> 2
+        tumbleProgress < 0.80f -> 3
         else -> 4
     }
     val isRunningBack = (biker.isRunningToBike || progress >= 0.76f) && liftPhase < 0.72f
     val runSheet = if (isRunningBack) sprites?.riderRunSheet else null
-    val wipeoutSheet = if (sprites != null) resolveBikerWipeoutSheet(sprites, biker, isSelf) else null
-    val activeHasBakedGroundShadow = when {
-        runSheet != null -> runSheet.hasBakedShadow && biker.wipeoutRiderHeight < 2f
-        wipeoutSheet != null -> wipeoutSheet.hasBakedShadow && biker.wipeoutRiderHeight < 2f
-        else -> false
-    }
+    val riderTumbleSheet = if (!isRunningBack && sprites != null) resolveRiderTumbleSheet(sprites, biker, isSelf) else null
+    val activeHasBakedGroundShadow = runSheet != null && runSheet.hasBakedShadow && biker.wipeoutRiderHeight < 2f
 
-    // Separate altitude-scaled ground shadow directly underneath the flying/tumbling/running rider
-    // Shrinks & softens as rider height increases, and skips when grounded 3D sheet already has baked shadow.
+    // Separate altitude-scaled dark ground shadow directly below the airborne/tumbling rider
     if (!activeHasBakedGroundShadow) {
         val altitudeShrink = (1f - 0.44f * heightRatio).coerceIn(0.48f, 1f)
         val (baseShadowRx, baseShadowRy) = when {
@@ -1820,7 +1843,7 @@ private fun DrawScope.drawDetailedWipeout(
         val wipeoutFadeOut = ((liftPhase - 0.66f) / 0.30f).coerceIn(0f, 1f)
         val wipeoutAlpha = ((1f - wipeoutFadeOut) * distanceAlpha).coerceIn(0f, 1f)
         if (wipeoutAlpha > 0.02f) {
-            if (runSheet != null) {
+            if (runSheet != null && runSheet.frameWidth > 0 && runSheet.frameHeight > 0) {
                 // Dedicated 6-frame 3D-to-2D athletic sprint sheet facing RIGHT; mirror flipX when running LEFT toward bike
                 val twoPi = (2.0 * Math.PI).toFloat()
                 val runFrame = (((biker.wipeoutRunPhase / twoPi) * runSheet.frameCount).toInt() % runSheet.frameCount + runSheet.frameCount) % runSheet.frameCount
@@ -1855,31 +1878,31 @@ private fun DrawScope.drawDetailedWipeout(
                         srcSize = IntSize(runSheet.frameWidth, runSheet.frameHeight)
                     )
                 }
-            } else if (wipeoutSheet != null) {
-                val clampedFrame = frameIdx.coerceIn(0, wipeoutSheet.frameCount - 1)
-                val cellH = 176f * s * riderDepthScale
-                val aspect = wipeoutSheet.frameWidth.toFloat() / wipeoutSheet.frameHeight.toFloat()
+            } else if (riderTumbleSheet != null && riderTumbleSheet.frameWidth > 0 && riderTumbleSheet.frameHeight > 0) {
+                val clampedFrame = frameIdx.coerceIn(0, riderTumbleSheet.frameCount - 1)
+                val cellH = 156f * s * riderDepthScale
+                val aspect = riderTumbleSheet.frameWidth.toFloat() / riderTumbleSheet.frameHeight.toFloat()
                 val dstW = (cellH * aspect).roundToInt().coerceAtLeast(1)
                 val dstH = cellH.roundToInt().coerceAtLeast(1)
-                val flipWipeoutX = if (clampedFrame <= 3) (dirSign < 0f) else (bikeX < riderGroundX)
-                val squashY = if (clampedFrame in 2..3) biker.wipeoutRiderSquashY.coerceIn(0.78f, 1.12f) else 1f
-                val margins = wipeoutSheet.frameBottomMarginNorm
+                val flipTumbleX = if (clampedFrame <= 3) (dirSign < 0f) else (bikeX < riderGroundX)
+                val squashY = if (clampedFrame in 2..3) biker.wipeoutRiderSquashY.coerceIn(0.80f, 1.12f) else 1f
+                val margins = riderTumbleSheet.frameBottomMarginNorm
                 val marginNorm = if (margins != null && clampedFrame in margins.indices) margins[clampedFrame] else 0.03f
-                val wipeoutGroundPinY = if (wipeoutSheet.hasBakedShadow) cellH * marginNorm else 0f
-                val sunLocalSign = if (flipWipeoutX) -1f else 1f
+                val tumbleGroundPinY = if (biker.wipeoutRiderHeight < 2f) cellH * marginNorm else 0f
+                val sunLocalSign = if (flipTumbleX) -1f else 1f
 
                 withTransform({
-                    translate(left = riderGroundX, top = riderAirY + wipeoutGroundPinY)
-                    if (flipWipeoutX || squashY != 1f) {
+                    translate(left = riderGroundX, top = riderAirY + tumbleGroundPinY)
+                    if (flipTumbleX || squashY != 1f) {
                         scale(
-                            scaleX = if (flipWipeoutX) -1f else 1f,
+                            scaleX = if (flipTumbleX) -1f else 1f,
                             scaleY = squashY,
                             pivot = Offset.Zero
                         )
                     }
                 }) {
                     drawDirectionalLitSprite(
-                        image = wipeoutSheet.bitmap,
+                        image = riderTumbleSheet.bitmap,
                         dstW = dstW,
                         dstH = dstH,
                         alpha = wipeoutAlpha,
@@ -1887,10 +1910,10 @@ private fun DrawScope.drawDetailedWipeout(
                         sunLocalSign = sunLocalSign,
                         isNight = isNight,
                         enableRelight = !isFarDistant,
-                        highlightStrength = if (flipWipeoutX) 0.24f else 0.14f,
-                        shadowStrength = if (flipWipeoutX) 0.28f else 0.16f,
-                        srcOffset = IntOffset(clampedFrame * wipeoutSheet.frameWidth, 0),
-                        srcSize = IntSize(wipeoutSheet.frameWidth, wipeoutSheet.frameHeight)
+                        highlightStrength = if (flipTumbleX) 0.24f else 0.14f,
+                        shadowStrength = if (flipTumbleX) 0.28f else 0.16f,
+                        srcOffset = IntOffset(clampedFrame * riderTumbleSheet.frameWidth, 0),
+                        srcSize = IntSize(riderTumbleSheet.frameWidth, riderTumbleSheet.frameHeight)
                     )
                 }
             }

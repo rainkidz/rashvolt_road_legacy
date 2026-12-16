@@ -834,19 +834,21 @@ class RoadRashGameEngine(
 
             if (b.combatAction == CombatAction.REMOUNTING) return
 
-            val isTurningOrLeaning = abs(steerMagInput) >= 0.30f || abs(b.lean) >= 0.32f
-            if (isTurningOrLeaning && b.speed > 55f) {
-                // Turning/leaning through a puddle at speed: brief grace window, then realistic slip-out forward tumble
+            val isHardTurning = abs(steerMagInput) >= 0.45f || abs(b.lean) >= 0.48f
+            if (isHardTurning && b.speed > 75f) {
+                // Sustained hard turning/leaning in a puddle at speed: accumulate exposure, only slip out after >= 0.58s
                 b.puddleTurnExposure += dt
                 val slipDir = if (b.lean >= 0f) 1f else -1f
-                b.x = (b.x + slipDir * 0.34f * dt).coerceIn(-2.05f, 2.05f)
+                b.x = (b.x + slipDir * 0.28f * dt).coerceIn(-2.05f, 2.05f)
                 b.bumpWobbleTimer = max(b.bumpWobbleTimer, 0.24f)
+                // Gentle hydroplane speed drag (~6-8% over a crossing)
+                b.speed = max(0f, b.speed * (1f - 0.19f * dt))
                 if (isPlayer) {
-                    cameraShake = max(cameraShake, 0.24f)
+                    cameraShake = max(cameraShake, 0.22f)
                 }
 
-                val graceThreshold = if (isPlayer) 0.09f else 0.14f
-                if (b.puddleTurnExposure >= graceThreshold && b.puddleSlipCooldown <= 0f) {
+                val slipOutThreshold = if (isPlayer) 0.58f else 0.64f
+                if (b.puddleTurnExposure >= slipOutThreshold && b.puddleSlipCooldown <= 0f) {
                     b.puddleSlipCooldown = if (isPlayer) 3.5f else 6.0f
                     b.puddleTurnExposure = 0f
                     if (isPlayer || abs(b.z - playerBiker.z) < 420f) {
@@ -865,13 +867,13 @@ class RoadRashGameEngine(
                     return
                 }
             } else {
-                // Going straight through a puddle: recoverable hydroplane wobble + mild ~8% drag, bike stays upright
-                b.puddleTurnExposure = max(0f, b.puddleTurnExposure - dt * 3.0f)
+                // Going straight or mild correction in a puddle: NEVER wipe out — hydroplane wobble + splash + ~6-8% drag
+                b.puddleTurnExposure = max(0f, b.puddleTurnExposure - dt * 2.5f)
                 val wobbleWave = sin(raceTimeSec * 28f + b.id.hashCode())
-                b.x = (b.x + wobbleWave * 0.24f * dt).coerceIn(-2.05f, 2.05f)
+                b.x = (b.x + wobbleWave * 0.22f * dt).coerceIn(-2.05f, 2.05f)
                 b.bumpWobbleTimer = max(b.bumpWobbleTimer, 0.20f)
-                // ~8% speed drag over a typical ~0.35s puddle crossing
-                b.speed = max(0f, b.speed * (1f - 0.22f * dt))
+                // Gentle ~7% speed drag over a typical ~0.35s puddle crossing
+                b.speed = max(0f, b.speed * (1f - 0.20f * dt))
                 if (isPlayer && b.speed > 35f) {
                     cameraShake = max(cameraShake, 0.14f)
                 }

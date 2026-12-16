@@ -190,7 +190,9 @@ data class SceneryProp(
     var hitTimer: Float = 0f,
     var hitVelX: Float = 0f,
     var hitVelY: Float = 0f,
-    var hitSpinDeg: Float = 0f
+    var hitSpinDeg: Float = 0f,
+    val variant: Int = 0,
+    val phaseOffset: Float = 0f
 )
 
 data class RoadPuddle(
@@ -347,7 +349,8 @@ data class RoadSegment(
     var scenery: SceneryType? = null,
     var sceneryX: Float = 0f,
     val props: MutableList<SceneryProp> = mutableListOf(),
-    val puddles: MutableList<RoadPuddle> = mutableListOf()
+    val puddles: MutableList<RoadPuddle> = mutableListOf(),
+    var hasBarrier: Boolean = false
 )
 
 data class BikeModel(
