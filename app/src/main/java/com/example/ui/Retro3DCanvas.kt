@@ -25,9 +25,11 @@ import com.example.R
 import com.example.engine.TrackGenerator
 import com.example.game.RoadRashGameEngine
 import com.example.model.Biker
+import com.example.model.RoadSegment
 import com.example.model.SceneryType
 import com.example.model.TrackTheme
 import com.example.model.TrafficVehicle
+import com.example.ui.renderer.WorldSpriteBundle
 import com.example.ui.renderer.drawDetailedBikerSprite
 import com.example.ui.renderer.drawDetailedSceneryProp
 import com.example.ui.renderer.drawDetailedTrafficCar
@@ -587,11 +589,99 @@ fun Retro3DCanvas(
             val playerRoadY = horizonY + baseProjScale * (cameraHeight - baseElev * 0.28f) * actorElevScaleFactor
             val perspectiveSpanY = playerRoadY - horizonY
 
-            // 4. Render Roadside Scenery & Overhead Finish Gantry BACK-TO-FRONT using unified world scale + distant LOD culling
+            // 4. Collect & Sort Active Traffic Vehicles & Opponent/Police Bikers Far-to-Near (zero per-frame heap allocations)
+            // Strict horizon cutoff + smooth alpha fade so distant enemies & cars dissolve naturally before the horizon
+            val maxActorDistZ = actorMaxSegs * segLength
+            activeActors.clear()
+            var poolCursor = 0
+
+            val trafficList = gameEngine.traffic
+            for (i in trafficList.indices) {
+                val car = trafficList[i]
+                val camDz = car.z - cameraZ
+                val aheadDz = car.z - player.z
+                if (camDz >= 60f && aheadDz <= maxActorDistZ && poolCursor < actorPool.size) {
+                    val slot = actorPool[poolCursor++]
+                    slot.z = car.z
+                    slot.car = car
+                    slot.biker = null
+                    activeActors.add(slot)
+                }
+            }
+
+            val opponents = gameEngine.opponentBikers
+            for (i in opponents.indices) {
+                val op = opponents[i]
+                val aheadDz = op.z - player.z
+                if (aheadDz in -28f..maxActorDistZ && poolCursor < actorPool.size) {
+                    val slot = actorPool[poolCursor++]
+                    slot.z = op.z
+                    slot.car = null
+                    slot.biker = op
+                    activeActors.add(slot)
+                }
+            }
+
+            if (activeActors.size > 1) {
+                activeActors.sortWith(ACTOR_DEPTH_COMPARATOR)
+            }
+
+            val maxSegLastIdx = (segments.size - 1).coerceAtLeast(0)
+            val maxSegPrevIdx = (segments.size - 2).coerceAtLeast(0)
+            val cameraFocusOffsetX = gameEngine.cameraFocusOffsetX
+            var actorCursor = 0
+            val actorCount = activeActors.size
+
+            // 5. Render Roadside Scenery, Finish Gantry & Actors in True Far-to-Near Painter's Order
             for (n in drawDistance - 1 downTo 1) {
+                val rawSegIdx = baseSegmentIndex - 1 + n
+                val segZ = rawSegIdx * segLength
+
+                // Draw all actors farther than this segment's props (entry.z > segZ) BEFORE the segment's props
+                // so foreground trees/scenery properly occlude distant cars & riders behind them.
+                while (actorCursor < actorCount && activeActors[actorCursor].z > segZ) {
+                    drawRoadActor(
+                        entry = activeActors[actorCursor],
+                        baseSegmentIndex = baseSegmentIndex,
+                        segLength = segLength,
+                        drawDistance = drawDistance,
+                        projectedPoints = projectedPoints,
+                        segments = segments,
+                        maxSegLastIdx = maxSegLastIdx,
+                        maxSegPrevIdx = maxSegPrevIdx,
+                        cameraZ = cameraZ,
+                        cameraDepth = cameraDepth,
+                        cameraHeight = cameraHeight,
+                        cameraOffsetZ = cameraOffsetZ,
+                        halfW = halfW,
+                        roadWidthFactor = roadWidthFactor,
+                        horizonY = horizonY,
+                        baseElev = baseElev,
+                        actorElevScaleFactor = actorElevScaleFactor,
+                        player = player,
+                        cameraFocusOffsetX = cameraFocusOffsetX,
+                        segClipY = segClipY,
+                        maxActorDistZ = maxActorDistZ,
+                        playerSpriteScale = playerSpriteScale,
+                        carAnchorProjScale = carAnchorProjScale,
+                        bikerSpriteScale = bikerSpriteScale,
+                        anchorProjScale = anchorProjScale,
+                        perspectiveSpanY = perspectiveSpanY,
+                        horizonVpX = horizonVpX,
+                        theme = theme,
+                        fogColor = fogColor,
+                        sprites = sprites,
+                        animTime = animTime,
+                        playerAnchorY = playerAnchorY,
+                        playerRoadY = playerRoadY,
+                        viewHeight = viewHeight,
+                        density = density
+                    )
+                    actorCursor++
+                }
+
                 val pt = projectedPoints[n]
                 if (!pt.valid) continue
-                val rawSegIdx = baseSegmentIndex - 1 + n
                 if (rawSegIdx < 0 || rawSegIdx >= segments.size) continue
 
                 val fogRatio = (n.toFloat() / drawDistance.toFloat()).coerceIn(0f, 1f)
@@ -658,219 +748,46 @@ fun Retro3DCanvas(
                 }
             }
 
-            // 5. Render HD Traffic Vehicles & Opponent/Police Bikers in Unified Back-to-Front Depth Order
-            // Strict horizon cutoff + smooth alpha fade so distant enemies & cars dissolve naturally before the horizon
-            val maxActorDistZ = actorMaxSegs * segLength
-            activeActors.clear()
-            var poolCursor = 0
-
-            val trafficList = gameEngine.traffic
-            for (i in trafficList.indices) {
-                val car = trafficList[i]
-                val camDz = car.z - cameraZ
-                val aheadDz = car.z - player.z
-                if (camDz >= 60f && aheadDz <= maxActorDistZ && poolCursor < actorPool.size) {
-                    val slot = actorPool[poolCursor++]
-                    slot.z = car.z
-                    slot.car = car
-                    slot.biker = null
-                    activeActors.add(slot)
-                }
-            }
-
-            val opponents = gameEngine.opponentBikers
-            for (i in opponents.indices) {
-                val op = opponents[i]
-                val aheadDz = op.z - player.z
-                if (aheadDz in -28f..maxActorDistZ && poolCursor < actorPool.size) {
-                    val slot = actorPool[poolCursor++]
-                    slot.z = op.z
-                    slot.car = null
-                    slot.biker = op
-                    activeActors.add(slot)
-                }
-            }
-
-            if (activeActors.size > 1) {
-                activeActors.sortWith(ACTOR_DEPTH_COMPARATOR)
-            }
-
-            val maxSegLastIdx = (segments.size - 1).coerceAtLeast(0)
-            val maxSegPrevIdx = (segments.size - 2).coerceAtLeast(0)
-
-            for (aIdx in activeActors.indices) {
-                val entry = activeActors[aIdx]
-                val relSegFloat = (entry.z - (baseSegmentIndex - 1) * segLength) / segLength
-                val segIdxLow = relSegFloat.toInt().coerceIn(0, drawDistance - 1)
-                val ptLow = projectedPoints[segIdxLow]
-                val ptHigh = projectedPoints[(segIdxLow + 1).coerceAtMost(drawDistance)]
-                if (!ptLow.valid || !ptHigh.valid) continue
-
-                val frac = (relSegFloat - segIdxLow).coerceIn(0f, 1f)
-                val actorCurveOff = lerpFloat(ptLow.curveOffset, ptHigh.curveOffset, frac)
-                val elevIdxF = (entry.z / segLength).coerceIn(0f, maxSegLastIdx.toFloat())
-                val elevIdx = elevIdxF.toInt().coerceIn(0, maxSegPrevIdx)
-                val elevNextIdx = (elevIdx + 1).coerceAtMost(maxSegLastIdx)
-                val elevFrac = (elevIdxF - elevIdx).coerceIn(0f, 1f)
-                val actorElev = lerpFloat(segments[elevIdx].elevation, segments[elevNextIdx].elevation, elevFrac)
-                val actorDz = (entry.z - cameraZ).coerceAtLeast(45f)
-                val actorProjScale = (cameraDepth / actorDz).coerceIn(0.008f, 6.0f)
-                val roadW = actorProjScale * halfW * roadWidthFactor
-                val roadX = halfW + (actorCurveOff - player.x - gameEngine.cameraFocusOffsetX) * roadW
-                val roadY = horizonY + actorProjScale * (cameraHeight - (actorElev - baseElev * 0.72f)) * actorElevScaleFactor
-                val clipLimit = segClipY[segIdxLow]
-                val clipTol = if (relSegFloat < 2.2f) 140f else if (relSegFloat < 3.5f) 24f else 5f
-
-                val distRatio = ((entry.z - player.z) / maxActorDistZ).coerceIn(0f, 1f)
-                val distanceAlpha = if (distRatio <= 0.64f) {
-                    1f
-                } else {
-                    val u = ((1f - distRatio) / 0.36f).coerceIn(0f, 1f)
-                    u * u * (3f - 2f * u)
-                }
-                if (distanceAlpha <= 0.02f) continue
-
-                val actorSegCurve = lerpFloat(segments[elevIdx].curve, segments[elevNextIdx].curve, elevFrac)
-                val car = entry.car
-                val op = entry.biker
-                if (car != null) {
-                    if (roadY <= clipLimit + clipTol && roadY >= horizonY - 2f) {
-                        val dz = (car.z - cameraZ).coerceAtLeast(60f)
-                        val carScreenX = roadX + (car.x * roadW)
-                        val carScale = (playerSpriteScale * ((cameraDepth / dz) / carAnchorProjScale))
-                            .coerceAtMost(playerSpriteScale * 1.38f)
-                        val carSegIdx = elevIdx
-                        val midSegIdx = if (car.isOncoming) {
-                            (carSegIdx - 1).coerceAtLeast(0)
-                        } else {
-                            (carSegIdx + 1).coerceAtMost(maxSegLastIdx)
-                        }
-                        val aheadSegIdx = if (car.isOncoming) {
-                            (carSegIdx - 2).coerceAtLeast(0)
-                        } else {
-                            (carSegIdx + 2).coerceAtMost(maxSegLastIdx)
-                        }
-                        val farSegIdx = if (car.isOncoming) {
-                            (carSegIdx - 3).coerceAtLeast(0)
-                        } else {
-                            (carSegIdx + 3).coerceAtMost(maxSegLastIdx)
-                        }
-                        val curveStep0 = lerpFloat(segments[carSegIdx].curve, segments[midSegIdx].curve, elevFrac)
-                        val curveStep1 = lerpFloat(segments[midSegIdx].curve, segments[aheadSegIdx].curve, elevFrac)
-                        val curveStep2 = lerpFloat(segments[aheadSegIdx].curve, segments[farSegIdx].curve, elevFrac)
-                        val lookaheadCurve = curveStep0 * 0.45f + curveStep1 * 0.35f + curveStep2 * 0.20f
-                        val relativeCameraX = (car.x - player.x).coerceIn(-1.6f, 1.6f)
-                        val puddles = segments[carSegIdx].puddles
-                        var inPuddle = false
-                        if (distRatio < 0.55f) {
-                            for (pIdx in puddles.indices) {
-                                val p = puddles[pIdx]
-                                if (abs(car.x - p.offsetX) < p.widthRatio * 0.85f) {
-                                    inPuddle = true
-                                    break
-                                }
-                            }
-                        }
-                        val aheadRelSeg = (relSegFloat + 1.5f).coerceAtMost(drawDistance.toFloat())
-                        val aheadSegIdxLow = aheadRelSeg.toInt().coerceIn(0, drawDistance - 1)
-                        val aheadPtLow = projectedPoints[aheadSegIdxLow]
-                        val aheadPtHigh = projectedPoints[(aheadSegIdxLow + 1).coerceAtMost(drawDistance)]
-                        val laneAngleDeg = if (aheadPtLow.valid && aheadPtHigh.valid) {
-                            val aheadFrac = (aheadRelSeg - aheadSegIdxLow).coerceIn(0f, 1f)
-                            val aheadCurveOff = lerpFloat(aheadPtLow.curveOffset, aheadPtHigh.curveOffset, aheadFrac)
-                            val u0 = actorCurveOff + car.x - player.x - gameEngine.cameraFocusOffsetX
-                            val u1 = aheadCurveOff + car.x - player.x - gameEngine.cameraFocusOffsetX
-                            val dzStep = (aheadRelSeg - relSegFloat).coerceAtLeast(0.25f) * segLength
-                            // Road curve tangent drives full banking/turning into bends; lateral camera parallax
-                            // uses its own calibrated small gain clamped to ±8.5° so straight-road cars stay parallel to their lane.
-                            val curveSlope = ((u1 - u0) / dzStep) * 145f
-                            val curveAngleDeg = Math.toDegrees(atan(curveSlope.toDouble())).toFloat()
-                            val parallaxSlope = (-u0 / dz) * 34f
-                            val parallaxAngleDeg = Math.toDegrees(atan(parallaxSlope.toDouble())).toFloat().coerceIn(-8.5f, 8.5f)
-                            (curveAngleDeg + parallaxAngleDeg).coerceIn(-52f, 52f)
-                        } else {
-                            0f
-                        }
-                        // Screen-space depression factor: 1 = beside the player (~17.5° camera depression),
-                        // 0 = at the horizon (~0-4° eye-level). Drives Near<->Far car sheet perspective blend.
-                        val perspectiveElevationT = if (perspectiveSpanY > 1f) {
-                            ((roadY - horizonY) / perspectiveSpanY).coerceIn(0f, 1f)
-                        } else {
-                            1f
-                        }
-                        drawDetailedTrafficCar(
-                            car = car,
-                            x = carScreenX,
-                            y = roadY,
-                            scale = carScale,
-                            isNight = theme.isNight,
-                            fogFactor = distRatio,
-                            fogColor = fogColor,
-                            sprites = sprites,
-                            inPuddleSpray = if (inPuddle) 1f else 0f,
-                            animTime = animTime,
-                            distanceAlpha = distanceAlpha,
-                            vanishingX = horizonVpX,
-                            horizonY = horizonY,
-                            roadCurve = actorSegCurve,
-                            lookaheadCurve = lookaheadCurve,
-                            relativeCameraX = relativeCameraX,
-                            laneAngleDeg = laneAngleDeg,
-                            perspectiveElevationT = perspectiveElevationT
-                        )
-                    }
-                } else if (op != null) {
-                    val relZ = op.z - player.z
-                    val isSlightlyBehindFlank = relZ < 0f
-                    if (isSlightlyBehindFlank || (roadY <= clipLimit + clipTol && roadY >= horizonY - 2f)) {
-                        val dz = (op.z - cameraZ).coerceAtLeast(80f)
-                        val nearFactor = (1f - (abs(relZ) / 230f)).coerceIn(0f, 1f)
-                        val anchorShift = playerAnchorY - playerRoadY
-                        val nearAlign = (1f - (abs(relZ) / 145f)).coerceIn(0f, 1f)
-
-                        val opScreenX: Float
-                        val opScreenY: Float
-                        val opScale: Float
-                        val flankAlpha: Float
-                        if (isSlightlyBehindFlank) {
-                            val backU = (-relZ / 28f).coerceIn(0f, 1f)
-                            val sideDir = if (op.x >= player.x) 1f else -1f
-                            opScreenX = roadX + (op.x * roadW) + sideDir * (backU * 14f * density)
-                            // Keep overtaken rider parallel slightly aft rather than dropping downward below console
-                            opScreenY = (playerAnchorY + backU * (7f * density)).coerceAtMost(viewHeight + 4f * density)
-                            opScale = (bikerSpriteScale * (1f - backU * 0.05f)).coerceAtMost(bikerSpriteScale * 1.05f)
-                            flankAlpha = 1f
-                        } else {
-                            opScreenX = roadX + (op.x * roadW)
-                            opScreenY = (roadY + anchorShift * nearAlign).coerceAtMost(viewHeight + 8f * density)
-                            // Match scale to the near-player ground plane so nearby rivals & cars share 1:1 proportions
-                            val roadPerspScale = bikerSpriteScale * ((cameraDepth / dz) / anchorProjScale)
-                            val flatNearScale = bikerSpriteScale * (cameraOffsetZ / (cameraOffsetZ + relZ * 0.36f).coerceAtLeast(160f))
-                            opScale = if (abs(relZ) < 230f) {
-                                lerpFloat(roadPerspScale, flatNearScale, nearFactor * 0.85f)
-                            } else {
-                                roadPerspScale
-                            }.coerceAtMost(bikerSpriteScale * 1.12f)
-                            flankAlpha = distanceAlpha
-                        }
-
-                        drawDetailedBikerSprite(
-                            biker = op,
-                            x = opScreenX,
-                            y = opScreenY,
-                            scale = opScale,
-                            isSelf = false,
-                            sprites = sprites,
-                            fogFactor = distRatio,
-                            fogColor = fogColor,
-                            distanceAlpha = flankAlpha,
-                            vanishingX = horizonVpX,
-                            horizonY = horizonY,
-                            roadCurve = actorSegCurve,
-                            isNight = theme.isNight
-                        )
-                    }
-                }
+            // Drain any remaining close-range actors (entry.z <= baseSegmentIndex * segLength) in front of all n >= 1 props
+            while (actorCursor < actorCount) {
+                drawRoadActor(
+                    entry = activeActors[actorCursor],
+                    baseSegmentIndex = baseSegmentIndex,
+                    segLength = segLength,
+                    drawDistance = drawDistance,
+                    projectedPoints = projectedPoints,
+                    segments = segments,
+                    maxSegLastIdx = maxSegLastIdx,
+                    maxSegPrevIdx = maxSegPrevIdx,
+                    cameraZ = cameraZ,
+                    cameraDepth = cameraDepth,
+                    cameraHeight = cameraHeight,
+                    cameraOffsetZ = cameraOffsetZ,
+                    halfW = halfW,
+                    roadWidthFactor = roadWidthFactor,
+                    horizonY = horizonY,
+                    baseElev = baseElev,
+                    actorElevScaleFactor = actorElevScaleFactor,
+                    player = player,
+                    cameraFocusOffsetX = cameraFocusOffsetX,
+                    segClipY = segClipY,
+                    maxActorDistZ = maxActorDistZ,
+                    playerSpriteScale = playerSpriteScale,
+                    carAnchorProjScale = carAnchorProjScale,
+                    bikerSpriteScale = bikerSpriteScale,
+                    anchorProjScale = anchorProjScale,
+                    perspectiveSpanY = perspectiveSpanY,
+                    horizonVpX = horizonVpX,
+                    theme = theme,
+                    fogColor = fogColor,
+                    sprites = sprites,
+                    animTime = animTime,
+                    playerAnchorY = playerAnchorY,
+                    playerRoadY = playerRoadY,
+                    viewHeight = viewHeight,
+                    density = density
+                )
+                actorCursor++
             }
 
             // 7. Render Foreground HD Player Superbike & Leathered Rider
@@ -1238,3 +1155,213 @@ private fun lerpColor(a: Color, b: Color, t: Float): Color {
 }
 
 private fun lerpFloat(a: Float, b: Float, t: Float): Float = a + (b - a) * t.coerceIn(0f, 1f)
+
+private fun DrawScope.drawRoadActor(
+    entry: MutableRoadActor,
+    baseSegmentIndex: Int,
+    segLength: Float,
+    drawDistance: Int,
+    projectedPoints: Array<MutableScreenPoint>,
+    segments: List<RoadSegment>,
+    maxSegLastIdx: Int,
+    maxSegPrevIdx: Int,
+    cameraZ: Float,
+    cameraDepth: Float,
+    cameraHeight: Float,
+    cameraOffsetZ: Float,
+    halfW: Float,
+    roadWidthFactor: Float,
+    horizonY: Float,
+    baseElev: Float,
+    actorElevScaleFactor: Float,
+    player: Biker,
+    cameraFocusOffsetX: Float,
+    segClipY: FloatArray,
+    maxActorDistZ: Float,
+    playerSpriteScale: Float,
+    carAnchorProjScale: Float,
+    bikerSpriteScale: Float,
+    anchorProjScale: Float,
+    perspectiveSpanY: Float,
+    horizonVpX: Float,
+    theme: TrackTheme,
+    fogColor: Color,
+    sprites: WorldSpriteBundle,
+    animTime: Float,
+    playerAnchorY: Float,
+    playerRoadY: Float,
+    viewHeight: Float,
+    density: Float
+) {
+    val relSegFloat = (entry.z - (baseSegmentIndex - 1) * segLength) / segLength
+    val segIdxLow = relSegFloat.toInt().coerceIn(0, drawDistance - 1)
+    val ptLow = projectedPoints[segIdxLow]
+    val ptHigh = projectedPoints[(segIdxLow + 1).coerceAtMost(drawDistance)]
+    if (!ptLow.valid || !ptHigh.valid) return
+
+    val frac = (relSegFloat - segIdxLow).coerceIn(0f, 1f)
+    val actorCurveOff = lerpFloat(ptLow.curveOffset, ptHigh.curveOffset, frac)
+    val elevIdxF = (entry.z / segLength).coerceIn(0f, maxSegLastIdx.toFloat())
+    val elevIdx = elevIdxF.toInt().coerceIn(0, maxSegPrevIdx)
+    val elevNextIdx = (elevIdx + 1).coerceAtMost(maxSegLastIdx)
+    val elevFrac = (elevIdxF - elevIdx).coerceIn(0f, 1f)
+    val actorElev = lerpFloat(segments[elevIdx].elevation, segments[elevNextIdx].elevation, elevFrac)
+    val actorDz = (entry.z - cameraZ).coerceAtLeast(45f)
+    val actorProjScale = (cameraDepth / actorDz).coerceIn(0.008f, 6.0f)
+    val roadW = actorProjScale * halfW * roadWidthFactor
+    val roadX = halfW + (actorCurveOff - player.x - cameraFocusOffsetX) * roadW
+    val roadY = horizonY + actorProjScale * (cameraHeight - (actorElev - baseElev * 0.72f)) * actorElevScaleFactor
+    val clipLimit = segClipY[segIdxLow]
+    val clipTol = if (relSegFloat < 2.2f) 140f else if (relSegFloat < 3.5f) 24f else 5f
+
+    val distRatio = ((entry.z - player.z) / maxActorDistZ).coerceIn(0f, 1f)
+    val distanceAlpha = if (distRatio <= 0.64f) {
+        1f
+    } else {
+        val u = ((1f - distRatio) / 0.36f).coerceIn(0f, 1f)
+        u * u * (3f - 2f * u)
+    }
+    if (distanceAlpha <= 0.02f) return
+
+    val actorSegCurve = lerpFloat(segments[elevIdx].curve, segments[elevNextIdx].curve, elevFrac)
+    val car = entry.car
+    val op = entry.biker
+    if (car != null) {
+        if (roadY <= clipLimit + clipTol && roadY >= horizonY - 2f) {
+            val dz = (car.z - cameraZ).coerceAtLeast(60f)
+            val carScreenX = roadX + (car.x * roadW)
+            val carScale = (playerSpriteScale * ((cameraDepth / dz) / carAnchorProjScale))
+                .coerceAtMost(playerSpriteScale * 1.38f)
+            val carSegIdx = elevIdx
+            val midSegIdx = if (car.isOncoming) {
+                (carSegIdx - 1).coerceAtLeast(0)
+            } else {
+                (carSegIdx + 1).coerceAtMost(maxSegLastIdx)
+            }
+            val aheadSegIdx = if (car.isOncoming) {
+                (carSegIdx - 2).coerceAtLeast(0)
+            } else {
+                (carSegIdx + 2).coerceAtMost(maxSegLastIdx)
+            }
+            val farSegIdx = if (car.isOncoming) {
+                (carSegIdx - 3).coerceAtLeast(0)
+            } else {
+                (carSegIdx + 3).coerceAtMost(maxSegLastIdx)
+            }
+            val curveStep0 = lerpFloat(segments[carSegIdx].curve, segments[midSegIdx].curve, elevFrac)
+            val curveStep1 = lerpFloat(segments[midSegIdx].curve, segments[aheadSegIdx].curve, elevFrac)
+            val curveStep2 = lerpFloat(segments[aheadSegIdx].curve, segments[farSegIdx].curve, elevFrac)
+            val lookaheadCurve = curveStep0 * 0.45f + curveStep1 * 0.35f + curveStep2 * 0.20f
+            val relativeCameraX = (car.x - player.x).coerceIn(-1.6f, 1.6f)
+            val puddles = segments[carSegIdx].puddles
+            var inPuddle = false
+            if (distRatio < 0.55f) {
+                for (pIdx in puddles.indices) {
+                    val p = puddles[pIdx]
+                    if (abs(car.x - p.offsetX) < p.widthRatio * 0.85f) {
+                        inPuddle = true
+                        break
+                    }
+                }
+            }
+            val aheadRelSeg = (relSegFloat + 1.5f).coerceAtMost(drawDistance.toFloat())
+            val aheadSegIdxLow = aheadRelSeg.toInt().coerceIn(0, drawDistance - 1)
+            val aheadPtLow = projectedPoints[aheadSegIdxLow]
+            val aheadPtHigh = projectedPoints[(aheadSegIdxLow + 1).coerceAtMost(drawDistance)]
+            val laneAngleDeg = if (aheadPtLow.valid && aheadPtHigh.valid) {
+                val aheadFrac = (aheadRelSeg - aheadSegIdxLow).coerceIn(0f, 1f)
+                val aheadCurveOff = lerpFloat(aheadPtLow.curveOffset, aheadPtHigh.curveOffset, aheadFrac)
+                val u0 = actorCurveOff + car.x - player.x - cameraFocusOffsetX
+                val u1 = aheadCurveOff + car.x - player.x - cameraFocusOffsetX
+                val dzStep = (aheadRelSeg - relSegFloat).coerceAtLeast(0.25f) * segLength
+                // Road curve tangent drives full banking/turning into bends; lateral camera parallax
+                // uses its own calibrated small gain clamped to ±8.5° so straight-road cars stay parallel to their lane.
+                val curveSlope = ((u1 - u0) / dzStep) * 145f
+                val curveAngleDeg = Math.toDegrees(atan(curveSlope.toDouble())).toFloat()
+                val parallaxSlope = (-u0 / dz) * 34f
+                val parallaxAngleDeg = Math.toDegrees(atan(parallaxSlope.toDouble())).toFloat().coerceIn(-8.5f, 8.5f)
+                (curveAngleDeg + parallaxAngleDeg).coerceIn(-52f, 52f)
+            } else {
+                0f
+            }
+            // Screen-space depression factor: 1 = beside the player (~17.5° camera depression),
+            // 0 = at the horizon (~0-4° eye-level). Drives Near<->Far car sheet perspective blend.
+            val perspectiveElevationT = if (perspectiveSpanY > 1f) {
+                ((roadY - horizonY) / perspectiveSpanY).coerceIn(0f, 1f)
+            } else {
+                1f
+            }
+            drawDetailedTrafficCar(
+                car = car,
+                x = carScreenX,
+                y = roadY,
+                scale = carScale,
+                isNight = theme.isNight,
+                fogFactor = distRatio,
+                fogColor = fogColor,
+                sprites = sprites,
+                inPuddleSpray = if (inPuddle) 1f else 0f,
+                animTime = animTime,
+                distanceAlpha = distanceAlpha,
+                vanishingX = horizonVpX,
+                horizonY = horizonY,
+                roadCurve = actorSegCurve,
+                lookaheadCurve = lookaheadCurve,
+                relativeCameraX = relativeCameraX,
+                laneAngleDeg = laneAngleDeg,
+                perspectiveElevationT = perspectiveElevationT
+            )
+        }
+    } else if (op != null) {
+        val relZ = op.z - player.z
+        val isSlightlyBehindFlank = relZ < 0f
+        if (isSlightlyBehindFlank || (roadY <= clipLimit + clipTol && roadY >= horizonY - 2f)) {
+            val dz = (op.z - cameraZ).coerceAtLeast(80f)
+            val nearFactor = (1f - (abs(relZ) / 230f)).coerceIn(0f, 1f)
+            val anchorShift = playerAnchorY - playerRoadY
+            val nearAlign = (1f - (abs(relZ) / 145f)).coerceIn(0f, 1f)
+
+            val opScreenX: Float
+            val opScreenY: Float
+            val opScale: Float
+            val flankAlpha: Float
+            if (isSlightlyBehindFlank) {
+                val backU = (-relZ / 28f).coerceIn(0f, 1f)
+                val sideDir = if (op.x >= player.x) 1f else -1f
+                opScreenX = roadX + (op.x * roadW) + sideDir * (backU * 14f * density)
+                // Keep overtaken rider parallel slightly aft rather than dropping downward below console
+                opScreenY = (playerAnchorY + backU * (7f * density)).coerceAtMost(viewHeight + 4f * density)
+                opScale = (bikerSpriteScale * (1f - backU * 0.05f)).coerceAtMost(bikerSpriteScale * 1.05f)
+                flankAlpha = 1f
+            } else {
+                opScreenX = roadX + (op.x * roadW)
+                opScreenY = (roadY + anchorShift * nearAlign).coerceAtMost(viewHeight + 8f * density)
+                // Match scale to the near-player ground plane so nearby rivals & cars share 1:1 proportions
+                val roadPerspScale = bikerSpriteScale * ((cameraDepth / dz) / anchorProjScale)
+                val flatNearScale = bikerSpriteScale * (cameraOffsetZ / (cameraOffsetZ + relZ * 0.36f).coerceAtLeast(160f))
+                opScale = if (abs(relZ) < 230f) {
+                    lerpFloat(roadPerspScale, flatNearScale, nearFactor * 0.85f)
+                } else {
+                    roadPerspScale
+                }.coerceAtMost(bikerSpriteScale * 1.12f)
+                flankAlpha = distanceAlpha
+            }
+
+            drawDetailedBikerSprite(
+                biker = op,
+                x = opScreenX,
+                y = opScreenY,
+                scale = opScale,
+                isSelf = false,
+                sprites = sprites,
+                fogFactor = distRatio,
+                fogColor = fogColor,
+                distanceAlpha = flankAlpha,
+                vanishingX = horizonVpX,
+                horizonY = horizonY,
+                roadCurve = actorSegCurve,
+                isNight = theme.isNight
+            )
+        }
+    }
+}
