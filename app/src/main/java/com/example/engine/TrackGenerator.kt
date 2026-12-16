@@ -12,6 +12,7 @@ import kotlin.math.sin
 object TrackGenerator {
     const val SEGMENT_LENGTH = 150f
     const val ROAD_WIDTH = 2000f
+    const val START_LINE_SEG_IDX = 13
     const val FINISH_RUNOFF_SEGMENTS = 20
 
     fun generateSegments(theme: TrackTheme): List<RoadSegment> {
@@ -66,21 +67,22 @@ object TrackGenerator {
     }
 
     private fun populateDenseScenery(segment: RoadSegment, theme: TrackTheme, i: Int, total: Int) {
-        // Start-area cheering spectators & Flag Marshal right beside the shifted checkered start line (seg 5)
-        if (i in 0..6) {
+        // Start-area cheering spectators & Flag Marshal spanning the full lengthened 2-column starting grid (segs 0..START_LINE_SEG_IDX+1)
+        val startCrowdEndIdx = START_LINE_SEG_IDX + 1
+        if (i in 0..startCrowdEndIdx) {
             when (i) {
-                0, 1, 2, 3, 4 -> {
-                    segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, -1.38f, 0.98f + (i % 2) * 0.04f, 11 + i * 13))
-                    segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.38f, 0.98f + ((i + 1) % 2) * 0.04f, 23 + i * 17))
-                }
-                5 -> {
+                START_LINE_SEG_IDX -> {
                     // Start Flag Marshal stands on the left shoulder right beside the checkered start line
                     segment.props.add(SceneryProp(SceneryType.START_MARSHAL, -1.14f, 1.0f, 1))
                     segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.38f, 1.02f, 53))
                 }
-                6 -> {
+                startCrowdEndIdx -> {
                     segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, -1.36f, 0.98f, 102))
                     segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.36f, 0.98f, 174))
+                }
+                else -> {
+                    segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, -1.38f, 0.98f + (i % 2) * 0.04f, 11 + i * 13))
+                    segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.38f, 0.98f + ((i + 1) % 2) * 0.04f, 23 + i * 17))
                 }
             }
         }
@@ -96,14 +98,14 @@ object TrackGenerator {
             segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.36f, 1.02f, i * 31))
         }
 
-        if (i < 7) {
+        if (i <= startCrowdEndIdx) {
             segment.props.firstOrNull()?.let { first ->
                 segment.scenery = first.type
                 segment.sceneryX = first.offsetX
             }
             return
         }
-        val reserveInnerShoulder = (i in 0..8) || (i in (finishSegIdx - 7)..(finishSegIdx + 6))
+        val reserveInnerShoulder = (i in 0..(START_LINE_SEG_IDX + 3)) || (i in (finishSegIdx - 7)..(finishSegIdx + 6))
         val hashA = (i * 73 + 19) % 100
         val hashB = (i * 41 + 53) % 100
         val hashC = (i * 97 + 11) % 100

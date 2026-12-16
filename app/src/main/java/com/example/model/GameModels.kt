@@ -185,7 +185,12 @@ data class SceneryProp(
     val type: SceneryType,
     val offsetX: Float, // road width multiples: < -1.0 left side, > 1.0 right side
     val scaleVar: Float = 1.0f,
-    val shadeSeed: Int = 0
+    val shadeSeed: Int = 0,
+    var isHit: Boolean = false,
+    var hitTimer: Float = 0f,
+    var hitVelX: Float = 0f,
+    var hitVelY: Float = 0f,
+    var hitSpinDeg: Float = 0f
 )
 
 data class RoadPuddle(
@@ -296,6 +301,8 @@ data class Biker(
     var wipeoutStandUpPhase: Float = 0f,
     var wipeoutRunPhase: Float = 0f,
     var wipeoutBikeLiftPhase: Float = 0f,
+    var isRunningToBike: Boolean = false,
+    var runBackDirX: Float = 0f,
     var wheelPhase: Float = 0f,
     var isAccelerating: Boolean = false,
     var isBraking: Boolean = false,

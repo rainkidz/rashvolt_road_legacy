@@ -63,13 +63,13 @@ class RoadRashGameEngine(
     private val playerRiderHealth: Float = 30f + equippedBike.baseArmor + (playerProfile.armorLevel * 10f)
     private val playerBikeDurability: Float = 30f + equippedBike.baseArmor + (playerProfile.armorLevel * 15f)
 
-    // Player Biker (Slot #16 at the rear-most left zig-zag column inside the left lane)
+    // Player Biker (Slot #16 at the back-left of the 2-column staggered starting grid)
     val playerBiker = Biker(
         id = multiplayerManager?.localPlayerId ?: "player",
         name = playerProfile.playerName,
         isPlayer = true,
         z = 0f,
-        x = -0.76f,
+        x = -0.44f,
         speed = 0f,
         maxSpeed = playerTopSpeed,
         accel = playerAccel,
@@ -137,6 +137,7 @@ class RoadRashGameEngine(
     private val rankSortBuffer = ArrayList<Biker>(24)
     private val carHornCooldowns = FloatArray(traffic.size)
     private val carPlayerHitCooldowns = FloatArray(traffic.size)
+    private val hitSceneryProps = ArrayList<SceneryProp>(16)
 
     // Touch input states
     var steerInput: Float = 0f // -1.0 to 1.0
@@ -301,11 +302,15 @@ class RoadRashGameEngine(
             RivalPreset("MAVERICK", 0xFFAD1457, 0xFF2A1220, 0xFFF48FB1, 0xFFEC407A, WeaponType.FISTS)
         )
 
-        // Spacious left-lane zig-zag grid (15 AI slots #1..#15 behind seg 5 start strip z = 765..798; Player is #16 at z=0, x=-0.76)
-        // Odd slots (#1,#3,..,#15) sit on inner-lane right (-0.22f); even slots (#2,#4,..,#14,#16) sit on outer left (-0.76f)
+        // Authentic Road Rash 2-column staggered starting grid behind START_LINE_SEG_IDX (seg 13, worldZ = 1950f):
+        // 8 rows x 2 columns: left lane x = -0.44f, right lane x = +0.44f (staggered 120f = half a row ahead).
+        // Row spacing = 240f world Z; Slot #1 (pole, right) at z = 1800f down to Slot #15 (right) at z = 120f, Player #16 (back-left) at z = 0f.
+        val rowSpacingZ = 240f
+        val halfRowStaggerZ = rowSpacingZ * 0.5f
         aiRivals.forEachIndexed { i, preset ->
-            val slotZ = 690f - (i * 46f)
-            val slotX = if ((i % 2) == 0) -0.22f else -0.76f
+            val slotFromBack = 15 - i
+            val slotZ = slotFromBack * halfRowStaggerZ
+            val slotX = if ((slotFromBack % 2) == 1) 0.44f else -0.44f
             val tierFactor = 1f - (i / 14f)
             opponentBikers.add(
                 Biker(
@@ -332,13 +337,13 @@ class RoadRashGameEngine(
             )
         }
 
-        // Highway Patrol Police Motorcycle already cruising well ahead of the seg 5 start line
+        // Highway Patrol Police Motorcycle already cruising well ahead of the start line (START_LINE_SEG_IDX * 150f = 1950f)
         opponentBikers.add(
             Biker(
                 id = "police_oleary",
                 name = "O'LEARY",
                 isPlayer = false,
-                z = 1650f,
+                z = 2900f,
                 x = -0.52f,
                 speed = 152f,
                 maxSpeed = 248f,
@@ -509,6 +514,7 @@ class RoadRashGameEngine(
         resolveBikeToBikeCollisions()
         updateTraffic(dt)
         updateCombatTimers(dt)
+        updateHitSceneryProps(dt)
 
         // Track peak speed after all speed modifiers this frame (throttle, NOS, bump boosts)
         if (playerBiker.speed > playerBiker.peakSpeedReached) {
@@ -1912,6 +1918,24 @@ class RoadRashGameEngine(
         }
     }
 
+    private fun isSpectatorProp(type: SceneryType): Boolean =
+        type == SceneryType.SPECTATOR_CROWD ||
+            type == SceneryType.START_MARSHAL ||
+            type == SceneryType.FINISH_MARSHAL
+
+    private fun updateHitSceneryProps(dt: Float) {
+        var idx = 0
+        while (idx < hitSceneryProps.size) {
+            val prop = hitSceneryProps[idx]
+            prop.hitTimer += dt
+            if (prop.hitTimer >= 2.2f) {
+                hitSceneryProps.removeAt(idx)
+            } else {
+                idx++
+            }
+        }
+    }
+
     private fun checkSceneryCollision(b: Biker, isPlayer: Boolean) {
         if (b.combatAction == CombatAction.WIPEOUT || b.combatAction == CombatAction.REMOUNTING || b.finished) return
 
@@ -1925,6 +1949,41 @@ class RoadRashGameEngine(
             val seg = segments[segIdx]
             val relZ = seg.worldZ - b.z
             for (prop in seg.props) {
+                if (isSpectatorProp(prop.type)) {
+                    if (!prop.isHit && b.speed > 10f && relZ in -22f..18f) {
+                        val specHalfW = if (prop.type == SceneryType.SPECTATOR_CROWD) {
+                            0.24f * prop.scaleVar.coerceIn(0.8f, 1.3f)
+                        } else {
+                            0.14f
+                        }
+                        if (abs(b.x - prop.offsetX) < specHalfW + bikeCoreHalfW) {
+                            val outSign = if (prop.offsetX >= 0f) 1f else -1f
+                            val speedScale = (b.speed / 140f).coerceIn(0.55f, 1.85f)
+                            prop.isHit = true
+                            prop.hitTimer = 0.001f
+                            prop.hitVelX = outSign * (1.8f + (prop.shadeSeed % 5) * 0.22f) * speedScale
+                            prop.hitVelY = (2.6f + (prop.shadeSeed % 4) * 0.28f) * speedScale
+                            prop.hitSpinDeg = outSign * (340f + (prop.shadeSeed % 7) * 45f) * speedScale
+                            hitSceneryProps.add(prop)
+
+                            // Brief impact jolt, inward bounce wobble, and speed drop to the bike
+                            val bounceDir = -outSign
+                            b.speed = max(0f, b.speed * 0.86f - 6f)
+                            b.staggerDir = bounceDir * 0.55f
+                            b.bumpWobbleTimer = max(b.bumpWobbleTimer, 0.26f)
+                            if (isPlayer) {
+                                cameraShake = max(cameraShake, 0.34f)
+                                if (b.speed > 80f) {
+                                    cameraZoomPunch = max(cameraZoomPunch, 0.14f)
+                                }
+                                soundEngine.playBump()
+                            } else if (abs(b.z - playerBiker.z) < 420f) {
+                                soundEngine.playBump()
+                            }
+                        }
+                    }
+                    continue
+                }
                 val colliders = resolveObstacleColliders(prop)
                 for (col in colliders) {
                     if (relZ !in -col.frontDepthZ..col.backDepthZ) continue
@@ -2307,6 +2366,8 @@ class RoadRashGameEngine(
         biker.wipeoutStandUpPhase = 0f
         biker.wipeoutRunPhase = 0f
         biker.wipeoutBikeLiftPhase = 0f
+        biker.isRunningToBike = false
+        biker.runBackDirX = 0f
         when (crashType) {
             CrashType.HEAD_ON, CrashType.ENDO -> {
                 biker.ragdollTorsoDeg = d * 24f
@@ -2657,6 +2718,9 @@ class RoadRashGameEngine(
         var impactJustOccurred = false
         var impactStrength = 0.6f
 
+        b.isRunningToBike = false
+        b.runBackDirX = 0f
+
         when {
             elapsed < s1End -> {
                 val u = (elapsed / s1End).coerceIn(0f, 1f)
@@ -2781,7 +2845,9 @@ class RoadRashGameEngine(
                     val arriveDamp = (1f - ((rU - 0.80f) / 0.20f).coerceIn(0f, 1f))
                     b.wipeoutRiderHeight = abs(stride) * 5.2f * arriveDamp
 
-                    val runDir = if (endSlideOffsetX >= bikeSideX) -1f else 1f
+                    val runDir = if (bikeSideX >= endSlideOffsetX) 1f else -1f
+                    b.isRunningToBike = true
+                    b.runBackDirX = runDir
                     val leanTarget = runDir * 15f * arriveDamp
                     b.ragdollTorsoDeg += (leanTarget - b.ragdollTorsoDeg) * min(1f, dt * 14f)
                     b.ragdollSpineBendDeg += (runDir * 10f * arriveDamp - b.ragdollSpineBendDeg) * min(1f, dt * 14f)
@@ -2976,6 +3042,8 @@ class RoadRashGameEngine(
         b.wipeoutStandUpPhase = 0f
         b.wipeoutRunPhase = 0f
         b.wipeoutBikeLiftPhase = 0f
+        b.isRunningToBike = false
+        b.runBackDirX = 0f
     }
 
     private fun updateCombatTimers(dt: Float) {

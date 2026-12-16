@@ -401,7 +401,7 @@ fun Retro3DCanvas(
                     )
                 }
 
-                if (baseSegmentIndex <= 8 && n >= 1 && segIdx == 5) {
+                if (baseSegmentIndex <= TrackGenerator.START_LINE_SEG_IDX + 3 && n >= 1 && segIdx == TrackGenerator.START_LINE_SEG_IDX) {
                     drawCheckeredRoadLine(
                         scratchPath = scratchPath,
                         x1 = x1, bottomY = bottomY, w1 = w1,

@@ -48,7 +48,8 @@ private enum class BikerSheetKind {
     NONE,
     LEAN,
     PUNCH,
-    KICK
+    KICK,
+    VICTORY
 }
 
 private data class CombatMotionState(
@@ -67,6 +68,40 @@ private val scratchTrailPath = Path()
 private val scratchChainPath = Path()
 private val scratchMirrorPath = Path()
 private val tireBlurLanes = floatArrayOf(-0.62f, -0.22f, 0.22f, 0.62f)
+
+private fun resolveRivalLiveryIndex(bikerId: String, liveryCount: Int): Int {
+    if (liveryCount <= 0) return 0
+    var suffixNum = 0
+    var foundDigit = false
+    var place = 1
+    for (idx in bikerId.length - 1 downTo 0) {
+        val ch = bikerId[idx]
+        if (ch in '0'..'9') {
+            suffixNum += (ch - '0') * place
+            place *= 10
+            foundDigit = true
+        } else if (foundDigit) {
+            break
+        }
+    }
+    val raw = if (foundDigit) suffixNum else (bikerId.hashCode() and 0x7FFFFFFF)
+    return raw % liveryCount
+}
+
+private fun resolveBikerLeanSheet(
+    sprites: WorldSpriteBundle,
+    biker: Biker,
+    isSelf: Boolean
+): SpriteSheetStrip {
+    if (isSelf) return sprites.playerLeanSheet
+    val liveries = sprites.rivalLeanSheets
+    if (liveries.isNotEmpty()) {
+        val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
+        val candidate = liveries[idx]
+        if (candidate != null) return candidate
+    }
+    return sprites.rivalLeanSheet
+}
 
 /**
  * Renders an HD pre-rendered superbike & rider sprite with directional pose switching
@@ -127,12 +162,15 @@ fun DrawScope.drawDetailedBikerSprite(
         sin(biker.wheelPhase * 7.5f) * 5.8f * biker.offRoadSlipRisk
     } else 0f
 
-    // When using the pre-leaned sprite pose, apply subtle additional dynamic bank so it doesn't double-tilt
+    // When using the pre-leaned 5-column symmetric 3D-to-2D sprite pose, apply only residual bank so it doesn't double-tilt
     val baseTiltDeg = when {
         motion.sheetKind == BikerSheetKind.LEAN -> {
-            val frameCenterLean = (motion.frameIndex - 4) * 0.25f
-            val residualDeg = ((biker.lean - frameCenterLean) * 28f).coerceIn(-6f, 6f)
+            val signedFrameLean = (if (motion.flipX) -motion.frameIndex else motion.frameIndex) * 0.25f
+            val residualDeg = ((biker.lean - signedFrameLean) * 24f).coerceIn(-5f, 5f)
             (residualDeg + motion.extraTiltDeg + staggerExtraDeg + slipJitterDeg).coerceIn(-24f, 24f)
+        }
+        motion.sheetKind == BikerSheetKind.VICTORY -> {
+            (motion.extraTiltDeg + staggerExtraDeg).coerceIn(-12f, 12f)
         }
         motion.sheetKind == BikerSheetKind.PUNCH || motion.sheetKind == BikerSheetKind.KICK -> {
             (biker.lean * 4.5f + motion.extraTiltDeg + staggerExtraDeg + slipJitterDeg).coerceIn(-22f, 22f)
@@ -167,27 +205,38 @@ fun DrawScope.drawDetailedBikerSprite(
     val isHorizonTiny = !isSelf && s < 0.18f
     val effectiveAlpha = (remountAlpha * distanceAlpha).coerceIn(0f, 1f)
 
-    // 1. Dynamic grounded contact shadow on asphalt falling uniformly leftward from upper-right sun
+    val activeSheetHasBakedShadow = if (sprites != null) {
+        when (motion.sheetKind) {
+            BikerSheetKind.LEAN -> resolveBikerLeanSheet(sprites, biker, isSelf).hasBakedShadow
+            BikerSheetKind.VICTORY -> sprites.riderVictorySheet?.hasBakedShadow == true
+            else -> false
+        }
+    } else false
+
+    // 1. Dynamic grounded contact shadow on asphalt (skip generic oval when 3D-to-2D sheet already has raytraced baked shadow)
     val leanShadowExtend = abs(biker.lean) * 5.5f + abs(staggerExtraDeg) * 0.16f
     val shadowShift = -(14f + leanShadowExtend) * s
-    if (isFarDistant) {
-        drawOval(
-            color = Color(0x88000000).copy(alpha = 0.52f * effectiveAlpha),
-            topLeft = Offset(renderX - 42f * s + shadowShift, y - 8f * s),
-            size = Size(84f * s, 18f * s)
-        )
-    } else {
-        drawOval(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xC8000000), Color(0x66000000), Color.Transparent),
-                center = Offset(renderX + shadowShift, y + 1f * s),
-                radius = 52f * s
-            ),
-            topLeft = Offset(renderX - 50f * s + shadowShift, y - 11f * s),
-            size = Size(100f * s, 24f * s),
-            alpha = effectiveAlpha
-        )
-
+    if (!activeSheetHasBakedShadow) {
+        if (isFarDistant) {
+            drawOval(
+                color = Color(0x88000000).copy(alpha = 0.52f * effectiveAlpha),
+                topLeft = Offset(renderX - 42f * s + shadowShift, y - 8f * s),
+                size = Size(84f * s, 18f * s)
+            )
+        } else {
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xC8000000), Color(0x66000000), Color.Transparent),
+                    center = Offset(renderX + shadowShift, y + 1f * s),
+                    radius = 52f * s
+                ),
+                topLeft = Offset(renderX - 50f * s + shadowShift, y - 11f * s),
+                size = Size(100f * s, 24f * s),
+                alpha = effectiveAlpha
+            )
+        }
+    }
+    if (!isFarDistant) {
         // Extra grounded boot contact shadow under the planted left boot at 0 KM/H standstill
         if (pose == BikerPose.STAND || (pose == BikerPose.FOOT_LIFT && biker.leftFootPlant > 0.45f)) {
             val bootShadowAlpha = (biker.leftFootPlant * 0.85f).coerceIn(0f, 0.85f)
@@ -337,17 +386,20 @@ private fun resolveCombatAndLeanMotion(biker: Biker, s: Float): CombatMotionStat
         val t = biker.finishAnimTimer
         val effectiveRank = if (biker.finishRank > 0) biker.finishRank else biker.rank
         val (tiltDeg, shiftX, scaleMul) = when (effectiveRank) {
-            1 -> Triple(sin(t * 6.2f) * 3.8f, sin(t * 6.2f) * 2.5f * s, 1.022f)
-            2 -> Triple(-2.4f + sin(t * 5.2f) * 2.4f, -1.2f * s, 1.010f)
-            3 -> Triple(sin(t * 6.5f) * 1.6f, 0f, 1.005f)
-            else -> Triple(sin(t * 8.2f) * 2.2f, 0f, 0.975f)
+            1 -> Triple(sin(t * 6.2f) * 3.0f, sin(t * 6.2f) * 2.0f * s, 1.020f)
+            2 -> Triple(-1.8f + sin(t * 5.2f) * 2.0f, -1.0f * s, 1.010f)
+            3 -> Triple(sin(t * 6.5f) * 1.4f, 0f, 1.005f)
+            else -> Triple(sin(t * 7.2f) * 1.8f, 0f, 0.990f)
         }
+        val victoryFrame = (((t * 6.0f).toInt() % 4) + 4) % 4
         return CombatMotionState(
             pose = BikerPose.BASE,
             flipX = false,
             extraTiltDeg = tiltDeg,
             extraShiftX = shiftX,
-            scaleMultiplier = scaleMul
+            scaleMultiplier = scaleMul,
+            sheetKind = BikerSheetKind.VICTORY,
+            frameIndex = victoryFrame
         )
     }
 
@@ -447,7 +499,7 @@ private fun resolveCombatAndLeanMotion(biker: Biker, s: Float): CombatMotionStat
             extraShiftX = 0f,
             scaleMultiplier = 1f,
             sheetKind = if (useLeanBase) BikerSheetKind.LEAN else BikerSheetKind.NONE,
-            frameIndex = if (useLeanBase) 4 else 0
+            frameIndex = 0
         )
     }
 
@@ -470,15 +522,17 @@ private fun resolveCombatAndLeanMotion(biker: Biker, s: Float): CombatMotionStat
         )
     }
 
-    val leanFrame = ((biker.lean.coerceIn(-1f, 1f) + 1f) * 4f).roundToInt().coerceIn(0, 8)
-    val isDeep = biker.deepLean >= 0.45f && abs(biker.lean) > 0.35f
+    val absLean = abs(biker.lean).coerceIn(0f, 1f)
+    val leanCol = (absLean * 4f).roundToInt().coerceIn(0, 4)
+    val leanFlipX = biker.lean < -0.06f && leanCol > 0
+    val isDeep = biker.deepLean >= 0.45f && absLean > 0.35f
     val leanPose = when {
         isDeep -> BikerPose.DEEP_LEAN
-        abs(biker.lean) > 0.24f -> BikerPose.LEAN
+        absLean > 0.24f -> BikerPose.LEAN
         else -> BikerPose.BASE
     }
     val leanDir = if (biker.lean < 0f) -1f else 1f
-    if (biker.isPolice && leanFrame == 4) {
+    if (biker.isPolice && leanCol == 0) {
         return CombatMotionState(
             pose = BikerPose.BASE,
             flipX = false,
@@ -491,12 +545,12 @@ private fun resolveCombatAndLeanMotion(biker: Biker, s: Float): CombatMotionStat
     }
     return CombatMotionState(
         pose = leanPose,
-        flipX = false,
+        flipX = leanFlipX,
         extraTiltDeg = 0f,
         extraShiftX = if (isDeep) leanDir * 4.5f * s * biker.deepLean else 0f,
         scaleMultiplier = if (isDeep) 1f + 0.015f * biker.deepLean else 1f,
         sheetKind = BikerSheetKind.LEAN,
-        frameIndex = leanFrame
+        frameIndex = leanCol
     )
 }
 
@@ -520,24 +574,37 @@ private fun DrawScope.drawHdSpriteBiker(
     val srcSize: IntSize
     val targetH: Float
     val baseTint: Color?
+    var groundPinOffsetY = 0f
+    var sheetHasBakedWheelSpin = false
 
     if (sheetKind != BikerSheetKind.NONE) {
         val sheet = when (sheetKind) {
-            BikerSheetKind.LEAN -> if (isSelf) sprites.playerLeanSheet else sprites.rivalLeanSheet
+            BikerSheetKind.LEAN -> resolveBikerLeanSheet(sprites, biker, isSelf)
+            BikerSheetKind.VICTORY -> sprites.riderVictorySheet ?: resolveBikerLeanSheet(sprites, biker, isSelf)
             BikerSheetKind.PUNCH -> if (isSelf) sprites.playerPunchSheet else sprites.rivalPunchSheet
             BikerSheetKind.KICK -> if (isSelf) sprites.playerKickSheet else sprites.rivalKickSheet
-            BikerSheetKind.NONE -> if (isSelf) sprites.playerLeanSheet else sprites.rivalLeanSheet
+            BikerSheetKind.NONE -> resolveBikerLeanSheet(sprites, biker, isSelf)
         }
         val clampedFrame = frameIndex.coerceIn(0, sheet.frameCount - 1)
+        val rowIndex = if (sheet.rowCount > 1) {
+            val twoPi = (2.0 * Math.PI).toFloat()
+            val spinPhase = biker.wheelPhase * 1.85f
+            val wrapped = ((spinPhase % twoPi) + twoPi) % twoPi
+            (((wrapped / twoPi) * sheet.rowCount).toInt() % sheet.rowCount)
+                .coerceIn(0, sheet.rowCount - 1)
+        } else 0
+        sheetHasBakedWheelSpin = sheet.rowCount > 1 || sheetKind == BikerSheetKind.VICTORY
         bmp = sheet.bitmap
-        srcOffset = IntOffset(clampedFrame * sheet.frameWidth, 0)
+        srcOffset = IntOffset(clampedFrame * sheet.frameWidth, rowIndex * sheet.frameHeight)
         srcSize = IntSize(sheet.frameWidth, sheet.frameHeight)
         targetH = 176f * s
-        baseTint = when {
-            biker.isPolice -> Color(0xFF9EB4E0)
-            isSelf -> if (biker.bikeColor != 0xFFD62828L) lerpColor(Color.White, Color(biker.bikeColor), 0.30f) else null
-            else -> lerpColor(Color.White, Color(biker.bikeColor), 0.72f)
+        if (sheet.hasBakedShadow) {
+            val margins = sheet.frameBottomMarginNorm
+            val marginNorm = if (margins != null && clampedFrame in margins.indices) margins[clampedFrame] else 0.025f
+            groundPinOffsetY = targetH * marginNorm
         }
+        // Full-color 3D-to-2D livery sheets preserve realistic black rubber tires, chrome exhausts, and dark boots (no monochrome tinting)
+        baseTint = if (biker.isPolice) Color(0xFF9EB4E0) else null
     } else {
         when {
             biker.isPolice -> {
@@ -568,11 +635,7 @@ private fun DrawScope.drawHdSpriteBiker(
                     BikerPose.KICK_MID -> sprites.playerKickMid
                     BikerPose.KICK -> sprites.playerKick
                 }
-                baseTint = if (biker.bikeColor != 0xFFD62828L) {
-                    lerpColor(Color.White, Color(biker.bikeColor), 0.30f)
-                } else {
-                    null
-                }
+                baseTint = null
             }
             else -> {
                 bmp = when (pose) {
@@ -588,7 +651,7 @@ private fun DrawScope.drawHdSpriteBiker(
                     BikerPose.KICK_MID -> sprites.rivalKickMid
                     BikerPose.KICK -> sprites.rivalKick
                 }
-                baseTint = lerpColor(Color.White, Color(biker.bikeColor), 0.72f)
+                baseTint = null
             }
         }
         srcOffset = IntOffset.Zero
@@ -624,7 +687,7 @@ private fun DrawScope.drawHdSpriteBiker(
         val mufflerX: Float
         val mufflerY: Float
         if (sheetKind == BikerSheetKind.LEAN) {
-            val theta = biker.lean.coerceIn(-1f, 1f) * 0.65f
+            val theta = abs(biker.lean.coerceIn(-1f, 1f)) * 0.65f
             val cosT = cos(theta)
             val sinT = sin(theta)
             mufflerX = (20f * cosT + 36f * sinT) * s
@@ -645,28 +708,57 @@ private fun DrawScope.drawHdSpriteBiker(
         )
     }
 
-    // Legacy single-pose rivalLean natively leans left, whereas rivalLeanSheet has dedicated left/right poses.
+    // Legacy single-pose rivalLean natively leans left, whereas rivalLeanSheets lean right (0..36°) and mirror via flipX.
     val mirrorLeanAsset = !isSelf && sheetKind == BikerSheetKind.NONE && (pose == BikerPose.LEAN || pose == BikerPose.DEEP_LEAN)
     val effectiveFlipX = flipX xor mirrorLeanAsset
     val sunLocalSign = if (effectiveFlipX) -1f else 1f
     val relightHighlight = if (effectiveFlipX) 0.24f else 0.14f
     val relightShadow = if (effectiveFlipX) 0.28f else 0.16f
 
-    val useFinishExpression = biker.finished && !biker.isPolice && pose == BikerPose.BASE
-    val effectiveFinishRank = if (biker.finishRank > 0) biker.finishRank else biker.rank
-    val useHeadSnap = !useFinishExpression &&
+    val useHeadSnap = sheetKind != BikerSheetKind.VICTORY &&
         !isFarDistant &&
         !mirrorLeanAsset &&
         biker.hitReactionTimer > 0f &&
         (biker.hitReactionType == HitReactionType.PUNCH_HEAD || biker.hitReactionType == HitReactionType.WEAPON_SMACK) &&
         (pose == BikerPose.BASE || pose == BikerPose.STAND || pose == BikerPose.FOOT_LIFT) &&
-        (sheetKind == BikerSheetKind.NONE || (sheetKind == BikerSheetKind.LEAN && frameIndex == 4))
+        (sheetKind == BikerSheetKind.NONE || (sheetKind == BikerSheetKind.LEAN && frameIndex == 0))
 
     // Draw the pose PNG sprite anchored cleanly at rear tire contact patch (0, 0) with fixed top-right sun relighting
-    if ((useFinishExpression && !isFarDistant) || useHeadSnap) {
+    if (useHeadSnap) {
         drawIntoCanvas { canvas ->
             val nc = canvas.nativeCanvas
-            val maskSave = nc.saveLayer(-54f * s, -178f * s, 54f * s, 6f * s, null)
+            val maskSave = nc.saveLayer(-54f * s, -178f * s, 54f * s, 12f * s, null)
+            withTransform({
+                if (groundPinOffsetY != 0f) translate(left = 0f, top = groundPinOffsetY)
+            }) {
+                drawDirectionalLitSprite(
+                    image = bmp,
+                    dstW = dstW,
+                    dstH = dstH,
+                    alpha = spriteAlpha,
+                    colorFilter = colorFilter,
+                    sunLocalSign = sunLocalSign,
+                    isNight = isNight,
+                    enableRelight = true,
+                    highlightStrength = relightHighlight,
+                    shadowStrength = relightShadow,
+                    srcOffset = srcOffset,
+                    srcSize = srcSize
+                )
+            }
+            // Erase static upright helmet so recoiled head-snap helmet animates cleanly off the shoulders
+            drawCircle(
+                color = Color.Black,
+                radius = 15.5f * s,
+                center = Offset(0f, -148.5f * s),
+                blendMode = BlendMode.DstOut
+            )
+            nc.restoreToCount(maskSave)
+        }
+    } else if (mirrorLeanAsset) {
+        withTransform({
+            scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+        }) {
             drawDirectionalLitSprite(
                 image = bmp,
                 dstW = dstW,
@@ -675,54 +767,16 @@ private fun DrawScope.drawHdSpriteBiker(
                 colorFilter = colorFilter,
                 sunLocalSign = sunLocalSign,
                 isNight = isNight,
-                enableRelight = true,
+                enableRelight = !isFarDistant,
                 highlightStrength = relightHighlight,
                 shadowStrength = relightShadow,
                 srcOffset = srcOffset,
                 srcSize = srcSize
             )
-            if (useFinishExpression) {
-                // Erase only the resting outer forearm(s) off the handlebars for the arm(s) lifted in celebration/disappointment
-                val eraseStroke = 10.2f * s
-                if (effectiveFinishRank == 1 || effectiveFinishRank >= 4) {
-                    scratchChainPath.rewind()
-                    scratchChainPath.moveTo(-24.5f * s, -120f * s)
-                    scratchChainPath.lineTo(-29.5f * s, -104f * s)
-                    scratchChainPath.lineTo(-26.5f * s, -92f * s)
-                    drawPath(
-                        path = scratchChainPath,
-                        color = Color.Black,
-                        style = Stroke(width = eraseStroke, cap = StrokeCap.Round),
-                        blendMode = BlendMode.DstOut
-                    )
-                }
-                if (effectiveFinishRank in 1..3) {
-                    scratchChainPath.rewind()
-                    scratchChainPath.moveTo(24.5f * s, -120f * s)
-                    scratchChainPath.lineTo(29.5f * s, -104f * s)
-                    scratchChainPath.lineTo(26.5f * s, -92f * s)
-                    drawPath(
-                        path = scratchChainPath,
-                        color = Color.Black,
-                        style = Stroke(width = eraseStroke, cap = StrokeCap.Round),
-                        blendMode = BlendMode.DstOut
-                    )
-                }
-            }
-            if (useHeadSnap) {
-                // Erase static upright helmet so recoiled head-snap helmet animates cleanly off the shoulders
-                drawCircle(
-                    color = Color.Black,
-                    radius = 15.5f * s,
-                    center = Offset(0f, -148.5f * s),
-                    blendMode = BlendMode.DstOut
-                )
-            }
-            nc.restoreToCount(maskSave)
         }
-    } else if (mirrorLeanAsset) {
+    } else if (groundPinOffsetY != 0f) {
         withTransform({
-            scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+            translate(left = 0f, top = groundPinOffsetY)
         }) {
             drawDirectionalLitSprite(
                 image = bmp,
@@ -756,8 +810,8 @@ private fun DrawScope.drawHdSpriteBiker(
         )
     }
 
-    // Speed-synced rolling rear tire tread grooves + rotational motion blur (only when close enough to discern)
-    if (!isFarDistant && biker.speed > 0.8f) {
+    // Speed-synced rolling rear tire tread grooves (skip when 3D-to-2D sheet already has 4 raytraced wheel-spin rows)
+    if (!sheetHasBakedWheelSpin && !isFarDistant && biker.speed > 0.8f) {
         drawSpinningRearTireOverlay(
             biker = biker,
             pose = pose,
@@ -769,17 +823,6 @@ private fun DrawScope.drawHdSpriteBiker(
     if (useHeadSnap) {
         drawPunchHeadSnapOverlay(
             biker = biker,
-            s = s,
-            spriteAlpha = spriteAlpha,
-            fogBlend = fogBlend,
-            fogColor = fogColor
-        )
-    }
-
-    if (useFinishExpression && !isFarDistant) {
-        drawFinishExpressionOverlay(
-            biker = biker,
-            finishRank = effectiveFinishRank,
             s = s,
             spriteAlpha = spriteAlpha,
             fogBlend = fogBlend,
@@ -851,141 +894,6 @@ private fun DrawScope.drawHdSpriteBiker(
             radius = 16f * s,
             center = Offset(0f, -92f * s)
         )
-    }
-}
-
-private fun DrawScope.drawFinishExpressionOverlay(
-    biker: Biker,
-    finishRank: Int,
-    s: Float,
-    spriteAlpha: Float,
-    fogBlend: Float,
-    fogColor: Color
-) {
-    val t = biker.finishAnimTimer
-    val baseSuit = if (biker.isPlayer) Color(biker.suitColor) else lerpColor(Color.White, Color(biker.bikeColor), 0.55f)
-    val baseAccent = Color(biker.suitAccentColor)
-    val baseHelmet = Color(biker.helmetColor)
-    val suitCol = lerpColor(baseSuit, fogColor, fogBlend).copy(alpha = spriteAlpha)
-    val accentCol = lerpColor(baseAccent, fogColor, fogBlend).copy(alpha = spriteAlpha)
-    val gloveCol = lerpColor(Color(0xFF1A1D22), fogColor, fogBlend).copy(alpha = spriteAlpha)
-    val armorCol = lerpColor(Color(0xFF2B2F36), fogColor, fogBlend).copy(alpha = spriteAlpha)
-    val helmetTint = lerpColor(baseHelmet, fogColor, fogBlend).copy(alpha = spriteAlpha)
-
-    fun drawArmAndHand(shoulder: Offset, elbow: Offset, wrist: Offset, isFist: Boolean) {
-        // Soft leather shadow underneath sleeve
-        drawLine(
-            color = Color(0xFF0E1014).copy(alpha = 0.55f * spriteAlpha),
-            start = Offset(shoulder.x - 1.2f * s, shoulder.y + 1.2f * s),
-            end = Offset(elbow.x - 1.2f * s, elbow.y + 1.2f * s),
-            strokeWidth = 9.8f * s,
-            cap = StrokeCap.Round
-        )
-        drawLine(
-            color = Color(0xFF0E1014).copy(alpha = 0.55f * spriteAlpha),
-            start = Offset(elbow.x - 1.2f * s, elbow.y + 1.2f * s),
-            end = Offset(wrist.x - 1.2f * s, wrist.y + 1.2f * s),
-            strokeWidth = 8.4f * s,
-            cap = StrokeCap.Round
-        )
-        // Upper & lower racing leather sleeve
-        drawLine(suitCol, shoulder, elbow, strokeWidth = 8.8f * s, cap = StrokeCap.Round)
-        drawLine(suitCol, elbow, wrist, strokeWidth = 7.2f * s, cap = StrokeCap.Round)
-        // Highlight panel along sleeve
-        drawLine(
-            color = accentCol.copy(alpha = 0.72f * spriteAlpha),
-            start = Offset((shoulder.x + elbow.x) * 0.5f, (shoulder.y + elbow.y) * 0.5f),
-            end = Offset((elbow.x + wrist.x) * 0.5f, (elbow.y + wrist.y) * 0.5f),
-            strokeWidth = 2.6f * s,
-            cap = StrokeCap.Round
-        )
-        // Elbow armor pad
-        drawCircle(armorCol, radius = 4.2f * s, center = elbow)
-        // Armored racing glove
-        if (isFist) {
-            drawCircle(gloveCol, radius = 5.4f * s, center = wrist)
-            drawCircle(accentCol.copy(alpha = 0.55f * spriteAlpha), radius = 2.1f * s, center = Offset(wrist.x, wrist.y - 1.6f * s))
-        } else {
-            drawOval(
-                color = gloveCol,
-                topLeft = Offset(wrist.x - 4.6f * s, wrist.y - 6.8f * s),
-                size = Size(9.2f * s, 11.2f * s)
-            )
-            // Subtle open-hand thumb silhouette
-            drawLine(
-                color = gloveCol,
-                start = wrist,
-                end = Offset(wrist.x + (if (wrist.x >= 0f) -4.8f else 4.8f) * s, wrist.y - 3.6f * s),
-                strokeWidth = 2.8f * s,
-                cap = StrokeCap.Round
-            )
-        }
-    }
-
-    when (finishRank) {
-        1 -> {
-            // 1st Place: Triumph double-arm victory pump high above helmet
-            val pumpL = sin(t * 9.0f) * 7.5f * s
-            val pumpR = sin(t * 9.0f + 1.25f) * 8.5f * s
-            drawArmAndHand(
-                shoulder = Offset(-21f * s, -124f * s),
-                elbow = Offset(-34f * s, -152f * s),
-                wrist = Offset(-27f * s, -184f * s + pumpL),
-                isFist = true
-            )
-            drawArmAndHand(
-                shoulder = Offset(21f * s, -124f * s),
-                elbow = Offset(35f * s, -154f * s),
-                wrist = Offset(28f * s, -190f * s + pumpR),
-                isFist = true
-            )
-        }
-        2 -> {
-            // 2nd Place: Diagonal runner-up salute / wide crowd wave with right hand
-            val waveSwing = sin(t * 7.5f) * 10.5f * s
-            drawArmAndHand(
-                shoulder = Offset(21f * s, -124f * s),
-                elbow = Offset(38f * s, -142f * s),
-                wrist = Offset(48f * s + waveSwing, -166f * s + abs(waveSwing) * 0.22f),
-                isFist = false
-            )
-        }
-        3 -> {
-            // 3rd Place: Tight podium fist pump at shoulder/cheek level
-            val pumpBeat = abs(sin(t * 6.8f)) * 9.5f * s
-            drawArmAndHand(
-                shoulder = Offset(21f * s, -124f * s),
-                elbow = Offset(35f * s, -116f * s),
-                wrist = Offset(26f * s, -142f * s - pumpBeat),
-                isFist = true
-            )
-        }
-        else -> {
-            // 4th+ Place: Disappointed head-drop shake + low dismissive left-hand wave
-            val shakeX = sin(t * 8.5f) * 3.2f * s
-            val frustSwing = sin(t * 6.4f) * 8.2f * s
-            // Subtle slumped helmet droop shadow + lowered visor accent showing head bowed down
-            drawCircle(
-                color = helmetTint.copy(alpha = 0.42f * spriteAlpha),
-                radius = 14.5f * s,
-                center = Offset(shakeX, -143.5f * s)
-            )
-            drawArc(
-                color = Color(0xFF0E1218).copy(alpha = 0.72f * spriteAlpha),
-                startAngle = 15f,
-                sweepAngle = 150f,
-                useCenter = false,
-                topLeft = Offset(shakeX - 11.5f * s, -146f * s),
-                size = Size(23f * s, 10f * s),
-                style = Stroke(width = 2.6f * s, cap = StrokeCap.Round)
-            )
-            drawArmAndHand(
-                shoulder = Offset(-21f * s, -122f * s),
-                elbow = Offset(-35f * s, -108f * s),
-                wrist = Offset(-44f * s + frustSwing, -94f * s + abs(frustSwing) * 0.34f),
-                isFist = false
-            )
-        }
     }
 }
 
@@ -1599,30 +1507,50 @@ private fun DrawScope.drawDetailedWipeout(
         }
     }
 
-    // 2. Wrecked bike shadow falling uniformly leftward (upper-right sun)
+    // 2. Ground-hugging elongated silhouette shadow aligned with the fallen bike's lay-down angle
+    val bikePitchOffset = biker.wipeoutBikePitchDeg * 0.48f * dirSign
+    val liftUprightRot = -dirSign * 26f * liftEase
+    val bikeRotDeg = biker.wipeoutBikeRollDeg * 0.26f + bikePitchOffset + liftUprightRot
     val bikeHeightRatio = (biker.wipeoutBikeHeight / 32f).coerceIn(0f, 1f)
-    val bikeShadowShiftX = -(13f + biker.wipeoutBikeHeight * 0.24f) * s * (1f - 0.35f * liftEase)
-    val shadowWidthScale = 1f - 0.46f * liftEase
-    if (isFarDistant) {
-        drawOval(
-            color = Color(0x88000000).copy(alpha = (0.55f - 0.2f * bikeHeightRatio) * distanceAlpha),
-            topLeft = Offset(bikeX + bikeShadowShiftX - 58f * s * shadowWidthScale, bikeGroundY - 14f * s),
-            size = Size(116f * s * shadowWidthScale, 24f * s)
-        )
-    } else {
-        drawOval(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color(0xB8000000).copy(alpha = (0.72f - 0.25f * bikeHeightRatio) * distanceAlpha),
-                    Color(0x55000000).copy(alpha = (0.35f - 0.12f * bikeHeightRatio) * distanceAlpha),
-                    Color.Transparent
+    val bikeShadowShiftX = -(10f + biker.wipeoutBikeHeight * 0.28f) * s * (1f - 0.35f * liftEase)
+    val shadowWidthScale = (1f - 0.46f * liftEase) * (1f - 0.14f * bikeHeightRatio)
+    val shadowLength = 134f * s * shadowWidthScale.coerceAtLeast(0.42f)
+    val shadowDepth = (22f - 4f * bikeHeightRatio) * s * (1f - 0.18f * liftEase)
+    val shadowLayAngle = (bikeRotDeg * 0.32f).coerceIn(-16f, 16f)
+    val shadowAlphaBase = ((0.76f - 0.30f * bikeHeightRatio) * distanceAlpha).coerceIn(0f, 0.78f)
+
+    withTransform({
+        translate(left = bikeX + bikeShadowShiftX, top = bikeGroundY - 3f * s)
+        rotate(degrees = shadowLayAngle, pivot = Offset.Zero)
+    }) {
+        if (isFarDistant) {
+            drawOval(
+                color = Color.Black.copy(alpha = shadowAlphaBase * 0.68f),
+                topLeft = Offset(-shadowLength * 0.5f, -shadowDepth * 0.5f),
+                size = Size(shadowLength, shadowDepth)
+            )
+        } else {
+            // Soft outer penumbra
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = shadowAlphaBase * 0.60f),
+                        Color.Black.copy(alpha = shadowAlphaBase * 0.24f),
+                        Color.Transparent
+                    ),
+                    center = Offset.Zero,
+                    radius = (shadowLength * 0.56f).coerceAtLeast(4f)
                 ),
-                center = Offset(bikeX + bikeShadowShiftX, bikeGroundY - 4f * s),
-                radius = (70f - 10f * bikeHeightRatio) * s * shadowWidthScale.coerceAtLeast(0.45f)
-            ),
-            topLeft = Offset(bikeX + bikeShadowShiftX - 68f * s * shadowWidthScale, bikeGroundY - 18f * s),
-            size = Size(136f * s * shadowWidthScale, 30f * s)
-        )
+                topLeft = Offset(-shadowLength * 0.56f, -shadowDepth * 0.65f),
+                size = Size(shadowLength * 1.12f, shadowDepth * 1.30f)
+            )
+            // Ground-hugging dark contact core aligned under fallen chassis & tires
+            drawOval(
+                color = Color.Black.copy(alpha = shadowAlphaBase * 0.78f),
+                topLeft = Offset(-shadowLength * 0.42f, -shadowDepth * 0.34f),
+                size = Size(shadowLength * 0.84f, shadowDepth * 0.68f)
+            )
+        }
     }
 
     if (sprites != null) {
@@ -1634,16 +1562,14 @@ private fun DrawScope.drawDetailedWipeout(
             val wreckH = wreckW * (bikeBmp.height.toFloat() / bikeBmp.width.toFloat())
             val dstW = wreckW.roundToInt().coerceAtLeast(1)
             val dstH = wreckH.roundToInt().coerceAtLeast(1)
-            val baseBikeTint = if (biker.isPolice) {
-                Color(0xFF9EB4E0)
-            } else {
-                lerpColor(Color.White, Color(biker.bikeColor), 0.78f)
+            // Preserve authentic fallen bike colors & black rubber tires (no monochrome bikeColor modulation)
+            val baseBikeTint = if (biker.isPolice) Color(0xFF9EB4E0) else null
+            val bikeColorFilter = when {
+                fogBlend > 0.04f -> ColorFilter.tint(lerpColor(baseBikeTint ?: Color.White, fogColor, fogBlend), BlendMode.Modulate)
+                baseBikeTint != null -> ColorFilter.tint(baseBikeTint, BlendMode.Modulate)
+                else -> null
             }
-            val bikeTintCol = if (fogBlend > 0.04f) lerpColor(baseBikeTint, fogColor, fogBlend) else baseBikeTint
 
-            val bikePitchOffset = biker.wipeoutBikePitchDeg * 0.48f * dirSign
-            val liftUprightRot = -dirSign * 26f * liftEase
-            val bikeRotDeg = biker.wipeoutBikeRollDeg * 0.26f + bikePitchOffset + liftUprightRot
             val pivotShiftX = if (biker.wipeoutCrashType == CrashType.ENDO) dirSign * wreckW * 0.12f else 0f
             val pivotShiftY = if (biker.wipeoutCrashType == CrashType.ENDO) wreckH * 0.10f else 0f
             val liftScaleX = (if (dirSign < 0f) -1f else 1f) * (1f - 0.44f * liftEase)
@@ -1661,7 +1587,7 @@ private fun DrawScope.drawDetailedWipeout(
                     dstOffset = IntOffset(-(dstW / 2), -(dstH / 2)),
                     dstSize = IntSize(dstW, dstH),
                     alpha = wreckAlpha,
-                    colorFilter = ColorFilter.tint(bikeTintCol, BlendMode.Modulate)
+                    colorFilter = bikeColorFilter
                 )
             }
         }
@@ -1710,7 +1636,7 @@ private fun DrawScope.drawDetailedWipeout(
         }
     }
 
-    // 4. Airborne / multi-bounce / rolling rider shadow + multi-impact dust bursts + 2D wipeout sprite sheet
+    // 4. Airborne / multi-bounce / rolling rider shadow + multi-impact dust bursts + 2D wipeout / 3D-to-2D run sprite sheet
     val riderDepthScale = (1f - (biker.wipeoutRiderOffsetZ * 0.0018f)).coerceIn(0.60f, 1.0f)
     val riderGroundX = x + biker.wipeoutRiderOffsetX * 245f * s
     val riderGroundY = y - (biker.wipeoutRiderOffsetZ * 0.28f * s).coerceIn(0f, 68f * s)
@@ -1733,11 +1659,8 @@ private fun DrawScope.drawDetailedWipeout(
         }
     }
 
-    val baseCharacterTint = when {
-        biker.isPolice -> Color(0xFF9EB4E0)
-        isSelf -> if (biker.bikeColor != 0xFFD62828L) lerpColor(Color.White, Color(biker.bikeColor), 0.30f) else null
-        else -> lerpColor(Color.White, Color(biker.bikeColor), 0.72f)
-    }
+    // Keep realistic leather/boot colors during wipeout & sprint (no monochrome bikeColor tinting)
+    val baseCharacterTint = if (biker.isPolice) Color(0xFF9EB4E0) else null
     val characterColorFilter = when {
         fogBlend > 0.04f -> ColorFilter.tint(lerpColor(baseCharacterTint ?: Color.White, fogColor, fogBlend), BlendMode.Modulate)
         baseCharacterTint != null -> ColorFilter.tint(baseCharacterTint, BlendMode.Modulate)
@@ -1779,80 +1702,129 @@ private fun DrawScope.drawDetailedWipeout(
         progress < 0.76f -> 6
         else -> 7
     }
+    val isRunningBack = (biker.isRunningToBike || frameIdx == 7) && liftPhase < 0.72f
+    val runSheet = if (isRunningBack) sprites?.riderRunSheet else null
+    val runHasBakedGroundShadow = runSheet != null && runSheet.hasBakedShadow && biker.wipeoutRiderHeight < 2f
 
-    // Dynamic ground shadow sized to current crash/recovery posture and height above asphalt
-    val (baseShadowRx, baseShadowRy) = when (frameIdx) {
-        in 0..2 -> (34f - 10f * heightRatio) to (11f - 3f * heightRatio)
-        in 3..5 -> 40f to 13f
-        else -> 26f to 10f
-    }
-    val shadowRx = baseShadowRx * s * riderDepthScale
-    val shadowRy = baseShadowRy * s * riderDepthScale
-    val riderShadowShiftX = -(11f + biker.wipeoutRiderHeight * 0.20f) * s * riderDepthScale
-    val shadowCenterX = riderGroundX + riderShadowShiftX * 0.65f
-    val shadowAlpha = ((0.62f - 0.32f * heightRatio) * (1f - liftEase * 0.45f) * distanceAlpha).coerceIn(0f, 0.65f)
-    if (isFarDistant) {
-        drawOval(
-            color = Color.Black.copy(alpha = shadowAlpha * 0.65f),
-            topLeft = Offset(shadowCenterX - shadowRx, riderGroundY - shadowRy),
-            size = Size(shadowRx * 2f, shadowRy * 2f)
-        )
-    } else {
-        drawOval(
-            brush = Brush.radialGradient(
-                colors = listOf(Color.Black.copy(alpha = shadowAlpha), Color.Transparent),
-                center = Offset(shadowCenterX, riderGroundY),
-                radius = shadowRx.coerceAtLeast(4f)
-            ),
-            topLeft = Offset(shadowCenterX - shadowRx, riderGroundY - shadowRy),
-            size = Size(shadowRx * 2f, shadowRy * 2f)
-        )
+    // Separate altitude-scaled ground shadow directly underneath the flying/tumbling/running rider
+    // Shrinks & softens as rider height increases, and grounds tightly under their boots on landing.
+    if (!runHasBakedGroundShadow) {
+        val altitudeShrink = (1f - 0.44f * heightRatio).coerceIn(0.48f, 1f)
+        val (baseShadowRx, baseShadowRy) = when {
+            isRunningBack -> 24f to 9f
+            frameIdx in 0..2 -> (34f * altitudeShrink) to (11f * altitudeShrink)
+            frameIdx in 3..5 -> (42f * altitudeShrink) to (13f * altitudeShrink)
+            else -> (26f * altitudeShrink) to (10f * altitudeShrink)
+        }
+        val shadowRx = baseShadowRx * s * riderDepthScale
+        val shadowRy = baseShadowRy * s * riderDepthScale
+        val riderShadowShiftX = -(6f + biker.wipeoutRiderHeight * 0.22f) * s * riderDepthScale
+        val shadowCenterX = riderGroundX + riderShadowShiftX * 0.65f
+        val shadowAlpha = ((0.70f - 0.42f * heightRatio) * (1f - liftEase * 0.45f) * distanceAlpha).coerceIn(0.08f, 0.72f)
+        if (isFarDistant) {
+            drawOval(
+                color = Color.Black.copy(alpha = shadowAlpha * 0.65f),
+                topLeft = Offset(shadowCenterX - shadowRx, riderGroundY - shadowRy),
+                size = Size(shadowRx * 2f, shadowRy * 2f)
+            )
+        } else {
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = shadowAlpha),
+                        Color.Black.copy(alpha = shadowAlpha * 0.36f),
+                        Color.Transparent
+                    ),
+                    center = Offset(shadowCenterX, riderGroundY),
+                    radius = shadowRx.coerceAtLeast(4f)
+                ),
+                topLeft = Offset(shadowCenterX - shadowRx, riderGroundY - shadowRy),
+                size = Size(shadowRx * 2f, shadowRy * 2f)
+            )
+        }
     }
 
     if (sprites != null) {
         val wipeoutFadeOut = ((liftPhase - 0.66f) / 0.30f).coerceIn(0f, 1f)
         val wipeoutAlpha = ((1f - wipeoutFadeOut) * distanceAlpha).coerceIn(0f, 1f)
         if (wipeoutAlpha > 0.02f) {
-            val sheet = if (isSelf) sprites.playerWipeoutSheet else sprites.rivalWipeoutSheet
-            val clampedFrame = frameIdx.coerceIn(0, sheet.frameCount - 1)
-            val cellH = 176f * s * riderDepthScale
-            val aspect = sheet.frameWidth.toFloat() / sheet.frameHeight.toFloat()
-            val dstW = (cellH * aspect).roundToInt().coerceAtLeast(1)
-            val dstH = cellH.roundToInt().coerceAtLeast(1)
-            val flipWipeoutX = if (clampedFrame <= 5) (dirSign < 0f) else (dirSign > 0f)
-            val squashY = if (clampedFrame in 3..5) biker.wipeoutRiderSquashY.coerceIn(0.78f, 1.12f) else 1f
-            val runStrideTilt = if (clampedFrame == 7 && liftPhase < 0.1f) {
-                sin(biker.wipeoutRunPhase) * 3.5f
-            } else 0f
-            val sunLocalSign = if (flipWipeoutX) -1f else 1f
+            if (runSheet != null) {
+                // Dedicated 6-frame 3D-to-2D athletic sprint sheet facing RIGHT; mirror flipX when running LEFT toward bike
+                val twoPi = (2.0 * Math.PI).toFloat()
+                val runFrame = (((biker.wipeoutRunPhase / twoPi) * runSheet.frameCount).toInt() % runSheet.frameCount + runSheet.frameCount) % runSheet.frameCount
+                val runFlipX = if (biker.runBackDirX != 0f) biker.runBackDirX < 0f else (bikeX < riderGroundX)
+                val cellH = 164f * s * riderDepthScale
+                val aspect = runSheet.frameWidth.toFloat() / runSheet.frameHeight.toFloat()
+                val dstW = (cellH * aspect).roundToInt().coerceAtLeast(1)
+                val dstH = cellH.roundToInt().coerceAtLeast(1)
+                val margins = runSheet.frameBottomMarginNorm
+                val marginNorm = if (margins != null && runFrame in margins.indices) margins[runFrame] else 0.04f
+                val runGroundPinY = if (runSheet.hasBakedShadow) cellH * marginNorm else 0f
+                val sunLocalSign = if (runFlipX) -1f else 1f
 
-            withTransform({
-                translate(left = riderGroundX, top = riderAirY)
-                if (runStrideTilt != 0f) {
-                    rotate(degrees = runStrideTilt, pivot = Offset(0f, -dstH * 0.45f))
-                }
-                if (flipWipeoutX || squashY != 1f) {
-                    scale(
-                        scaleX = if (flipWipeoutX) -1f else 1f,
-                        scaleY = squashY,
-                        pivot = Offset.Zero
+                withTransform({
+                    translate(left = riderGroundX, top = riderAirY + runGroundPinY)
+                    if (runFlipX) {
+                        scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+                    }
+                }) {
+                    drawDirectionalLitSprite(
+                        image = runSheet.bitmap,
+                        dstW = dstW,
+                        dstH = dstH,
+                        alpha = wipeoutAlpha,
+                        colorFilter = characterColorFilter,
+                        sunLocalSign = sunLocalSign,
+                        isNight = isNight,
+                        enableRelight = !isFarDistant,
+                        highlightStrength = if (runFlipX) 0.22f else 0.14f,
+                        shadowStrength = if (runFlipX) 0.26f else 0.16f,
+                        srcOffset = IntOffset(runFrame * runSheet.frameWidth, 0),
+                        srcSize = IntSize(runSheet.frameWidth, runSheet.frameHeight)
                     )
                 }
-            }) {
-                drawDirectionalLitSprite(
-                    image = sheet.bitmap,
-                    dstW = dstW,
-                    dstH = dstH,
-                    alpha = wipeoutAlpha,
-                    colorFilter = characterColorFilter,
-                    sunLocalSign = sunLocalSign,
-                    isNight = isNight,
-                    enableRelight = !isFarDistant,
-                    highlightStrength = if (flipWipeoutX) 0.24f else 0.14f,
-                    shadowStrength = if (flipWipeoutX) 0.28f else 0.16f,
-                    srcOffset = IntOffset(clampedFrame * sheet.frameWidth, 0),
-                    srcSize = IntSize(sheet.frameWidth, sheet.frameHeight)
-                )
+            } else {
+                val sheet = if (isSelf) sprites.playerWipeoutSheet else sprites.rivalWipeoutSheet
+                val clampedFrame = frameIdx.coerceIn(0, sheet.frameCount - 1)
+                val cellH = 176f * s * riderDepthScale
+                val aspect = sheet.frameWidth.toFloat() / sheet.frameHeight.toFloat()
+                val dstW = (cellH * aspect).roundToInt().coerceAtLeast(1)
+                val dstH = cellH.roundToInt().coerceAtLeast(1)
+                val flipWipeoutX = if (clampedFrame <= 5) (dirSign < 0f) else (bikeX < riderGroundX)
+                val squashY = if (clampedFrame in 3..5) biker.wipeoutRiderSquashY.coerceIn(0.78f, 1.12f) else 1f
+                val runStrideTilt = if (clampedFrame == 7 && liftPhase < 0.1f) {
+                    sin(biker.wipeoutRunPhase) * 3.5f
+                } else 0f
+                val sunLocalSign = if (flipWipeoutX) -1f else 1f
+
+                withTransform({
+                    translate(left = riderGroundX, top = riderAirY)
+                    if (runStrideTilt != 0f) {
+                        rotate(degrees = runStrideTilt, pivot = Offset(0f, -dstH * 0.45f))
+                    }
+                    if (flipWipeoutX || squashY != 1f) {
+                        scale(
+                            scaleX = if (flipWipeoutX) -1f else 1f,
+                            scaleY = squashY,
+                            pivot = Offset.Zero
+                        )
+                    }
+                }) {
+                    drawDirectionalLitSprite(
+                        image = sheet.bitmap,
+                        dstW = dstW,
+                        dstH = dstH,
+                        alpha = wipeoutAlpha,
+                        colorFilter = characterColorFilter,
+                        sunLocalSign = sunLocalSign,
+                        isNight = isNight,
+                        enableRelight = !isFarDistant,
+                        highlightStrength = if (flipWipeoutX) 0.24f else 0.14f,
+                        shadowStrength = if (flipWipeoutX) 0.28f else 0.16f,
+                        srcOffset = IntOffset(clampedFrame * sheet.frameWidth, 0),
+                        srcSize = IntSize(sheet.frameWidth, sheet.frameHeight)
+                    )
+                }
             }
         }
 
