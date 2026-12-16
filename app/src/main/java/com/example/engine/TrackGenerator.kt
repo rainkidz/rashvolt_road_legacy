@@ -288,6 +288,7 @@ object TrackGenerator {
 
     private fun populateRoadPuddles(segment: RoadSegment, theme: TrackTheme, i: Int) {
         if (!theme.hasPuddles) return
+        if (i <= START_LINE_SEG_IDX + 2) return
         // Organic clusters of wet asphalt puddles (3 consecutive segments per curved pool)
         val cluster = i % 19
         if (cluster in 2..4) {

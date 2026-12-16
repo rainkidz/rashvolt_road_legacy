@@ -228,7 +228,8 @@ data class TrafficVehicle(
     var wheelPhase: Float = 0f,
     var suspensionPhase: Float = id * 1.7f,
     var bodyRollDeg: Float = 0f,
-    var brakeSmokeTimer: Float = 0f
+    var brakeSmokeTimer: Float = 0f,
+    var inPuddleSpray: Float = 0f
 )
 
 data class Biker(
@@ -314,6 +315,9 @@ data class Biker(
     var isOnGrassOrPlant: Boolean = false,
     var suspensionBounce: Float = 0f,
     var inPuddleSpray: Float = 0f,
+    var inPuddleTimer: Float = 0f,
+    var puddleSlipCooldown: Float = 0f,
+    var puddleTurnExposure: Float = 0f,
     var rank: Int = 1,
     var finished: Boolean = false,
     var finishRank: Int = 0,

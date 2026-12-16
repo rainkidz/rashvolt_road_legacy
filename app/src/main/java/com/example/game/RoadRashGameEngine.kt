@@ -63,13 +63,13 @@ class RoadRashGameEngine(
     private val playerRiderHealth: Float = 30f + equippedBike.baseArmor + (playerProfile.armorLevel * 10f)
     private val playerBikeDurability: Float = 30f + equippedBike.baseArmor + (playerProfile.armorLevel * 15f)
 
-    // Player Biker (Slot #16 at the back-left of the 2-column staggered starting grid)
+    // Player Biker (Slot #16 at back-outer-left of the left-lane-only staggered illegal street-racing grid)
     val playerBiker = Biker(
         id = multiplayerManager?.localPlayerId ?: "player",
         name = playerProfile.playerName,
         isPlayer = true,
         z = 0f,
-        x = -0.44f,
+        x = -0.68f,
         speed = 0f,
         maxSpeed = playerTopSpeed,
         accel = playerAccel,
@@ -121,6 +121,19 @@ class RoadRashGameEngine(
     private var lastBeepedStage: Int = 4
     private var revIdleClockSec: Float = 0f
 
+    /** True from countdown until all racers pass START_LINE_SEG_IDX (or raceTimeSec < 12f). */
+    val isStartMarshalWaving: Boolean
+        get() {
+            if (!raceStarted || raceTimeSec < 12f) return true
+            val startLineClearZ = TrackGenerator.START_LINE_SEG_IDX * TrackGenerator.SEGMENT_LENGTH + 150f
+            if (playerBiker.z < startLineClearZ) return true
+            for (i in opponentBikers.indices) {
+                val op = opponentBikers[i]
+                if (!op.isPolice && op.z < startLineClearZ) return true
+            }
+            return false
+        }
+
     var targetedOpponent: Biker? = null
     var cameraShake: Float = 0f
     var skyParallaxOffset: Float = 0f
@@ -130,6 +143,7 @@ class RoadRashGameEngine(
     var cameraZoomPunch: Float = 0f
     var cameraFocusOffsetX: Float = 0f
     private var lastBikeBumpTimeSec: Float = -10f
+    private var lastPuddleSkidSoundSec: Float = -10f
     private var finishedOrderCount: Int = 0
     private var finishCelebrationTimer: Float = -1f
     private var aiTickFrameCounter: Int = 0
@@ -302,15 +316,16 @@ class RoadRashGameEngine(
             RivalPreset("MAVERICK", 0xFFAD1457, 0xFF2A1220, 0xFFF48FB1, 0xFFEC407A, WeaponType.FISTS)
         )
 
-        // Authentic Road Rash 2-column staggered starting grid behind START_LINE_SEG_IDX (seg 13, worldZ = 1950f):
-        // 8 rows x 2 columns: left lane x = -0.44f, right lane x = +0.44f (staggered 120f = half a row ahead).
-        // Row spacing = 240f world Z; Slot #1 (pole, right) at z = 1800f down to Slot #15 (right) at z = 120f, Player #16 (back-left) at z = 0f.
-        val rowSpacingZ = 240f
+        // Left-lane-only illegal street-racing starting grid behind START_LINE_SEG_IDX (seg 13, worldZ = 1950f):
+        // 8 rows x 2 staggered sub-columns inside LEFT lane: outer-left x = -0.68f, inner-left x = -0.24f (staggered 110f ahead).
+        // Row spacing = 220f world Z; Slot #1 (pole, inner-left) at z = 1650f down to Slot #15 (inner-left) at z = 110f,
+        // Player #16 cleanly at back-outer-left (x = -0.68f, z = 0f), leaving the right oncoming lane completely open.
+        val rowSpacingZ = 220f
         val halfRowStaggerZ = rowSpacingZ * 0.5f
         aiRivals.forEachIndexed { i, preset ->
             val slotFromBack = 15 - i
             val slotZ = slotFromBack * halfRowStaggerZ
-            val slotX = if ((slotFromBack % 2) == 1) 0.44f else -0.44f
+            val slotX = if ((slotFromBack % 2) == 1) -0.24f else -0.68f
             val tierFactor = 1f - (i / 14f)
             opponentBikers.add(
                 Biker(
@@ -473,21 +488,31 @@ class RoadRashGameEngine(
                     existing.speed = netState.speed
                     existing.health = netState.health
                     existing.combatAction = netState.combatAction
+                    if (!existing.finished && existing.z >= trackLengthZ) {
+                        existing.finished = true
+                        existing.finishTimeSec = raceTimeSec
+                        assignFinishRank(existing)
+                        existing.finishAnimTimer = 0f
+                    }
                 } else {
-                    opponentBikers.add(
-                        Biker(
-                            id = id,
-                            name = netState.name,
-                            isPlayer = false,
-                            isOnlinePlayer = true,
-                            z = netState.z,
-                            x = netState.x,
-                            speed = netState.speed,
-                            health = netState.health,
-                            bikeColor = netState.bikeColor,
-                            combatAction = netState.combatAction
-                        )
+                    val newRemote = Biker(
+                        id = id,
+                        name = netState.name,
+                        isPlayer = false,
+                        isOnlinePlayer = true,
+                        z = netState.z,
+                        x = netState.x,
+                        speed = netState.speed,
+                        health = netState.health,
+                        bikeColor = netState.bikeColor,
+                        combatAction = netState.combatAction
                     )
+                    if (newRemote.z >= trackLengthZ) {
+                        newRemote.finished = true
+                        newRemote.finishTimeSec = raceTimeSec
+                        assignFinishRank(newRemote)
+                    }
+                    opponentBikers.add(newRemote)
                 }
             }
 
@@ -549,9 +574,7 @@ class RoadRashGameEngine(
             playerBiker.finished = true
             playerBiker.isBraking = playerBiker.speed > 1.5f
             playerBiker.finishTimeSec = raceTimeSec
-            finishedOrderCount++
-            playerBiker.finishRank = finishedOrderCount
-            playerBiker.rank = finishedOrderCount
+            assignFinishRank(playerBiker)
             playerBiker.finishAnimTimer = 0f
             finishCelebrationTimer = 2.85f
             updateRankings()
@@ -619,6 +642,8 @@ class RoadRashGameEngine(
             }
             b.suspensionBounce = sin(raceTimeSec * (7.5f + speedRatio * 8.5f)) * (0.20f + speedRatio * 0.65f)
             b.inPuddleSpray = max(0f, b.inPuddleSpray - dt * 5f)
+            b.inPuddleTimer = max(0f, b.inPuddleTimer - dt)
+            b.puddleTurnExposure = 0f
             return
         }
 
@@ -742,16 +767,19 @@ class RoadRashGameEngine(
             b.deepLean = max(0f, b.deepLean - dt * 5.2f)
         }
 
-        // Smooth banking lean + fishtail slip oscillation + stagger decay
+        // Smooth banking lean + fishtail slip oscillation + puddle hydroplane wobble + stagger decay
         val slipWobble = if (b.offRoadSlipRisk > 0.18f) {
             sin(raceTimeSec * 38f) * 0.34f * b.offRoadSlipRisk
+        } else 0f
+        val puddleWobble = if (b.inPuddleTimer > 0f && b.speed > 25f) {
+            sin(raceTimeSec * 34f) * 0.28f * (b.inPuddleTimer / 0.28f).coerceIn(0.35f, 1f)
         } else 0f
         val targetLean = if (b.speed < 2f && b.leftFootPlant > 0.5f) {
             -b.leftFootPlant * 0.06f
         } else {
             val steerDamp = if (b.combatAction == CombatAction.HIT_STAGGER || b.bumpWobbleTimer > 0f) 0.55f else 1f
             val leanDrive = activeSteer * steerDamp * (0.90f + b.deepLean * 0.30f)
-            (leanDrive + b.staggerDir * 0.68f + slipWobble).coerceIn(-1.25f, 1.25f)
+            (leanDrive + b.staggerDir * 0.68f + slipWobble + puddleWobble).coerceIn(-1.25f, 1.25f)
         }
         b.lean += (targetLean - b.lean) * 8.5f * dt
         b.staggerDir *= (1f - dt * 5f).coerceIn(0f, 1f)
@@ -769,18 +797,90 @@ class RoadRashGameEngine(
         b.wheelPhase = (b.wheelPhase + distanceTraveled * 0.08f) % 100f
         b.suspensionBounce = sin(raceTimeSec * (7.5f + speedRatio * 8.5f)) * (0.28f + speedRatio * 0.92f)
 
-        // Check puddle splash
-        val inPuddle = seg.puddles.any { puddle ->
-            abs(b.x - puddle.offsetX) < puddle.widthRatio * 0.8f
-        }
-        if (inPuddle && b.speed > 55f) {
-            b.inPuddleSpray = min(1f, b.inPuddleSpray + dt * 6f)
-        } else {
-            b.inPuddleSpray = max(0f, b.inPuddleSpray - dt * 4f)
-        }
+        // Realistic water puddle physics: straight = hydroplane wobble + mild drag; turning at speed = slip-out forward tumble
+        updateBikerPuddlePhysics(b, seg, dt, activeSteer, isPlayer = true)
+        if (b.combatAction == CombatAction.WIPEOUT) return
 
         checkBikerTrafficCollision(b, isPlayer = true)
         checkSceneryCollision(b, isPlayer = true)
+    }
+
+    private fun updateBikerPuddlePhysics(
+        b: Biker,
+        seg: RoadSegment,
+        dt: Float,
+        steerMagInput: Float,
+        isPlayer: Boolean
+    ) {
+        if (b.puddleSlipCooldown > 0f) {
+            b.puddleSlipCooldown = max(0f, b.puddleSlipCooldown - dt)
+        }
+
+        val inPuddle = seg.puddles.any { puddle ->
+            abs(b.x - puddle.offsetX) < puddle.widthRatio * 0.8f
+        }
+
+        if (inPuddle && b.speed > 18f) {
+            val enteringPuddle = b.inPuddleTimer <= 0.02f
+            b.inPuddleTimer = 0.28f
+            b.inPuddleSpray = min(1f, b.inPuddleSpray + dt * 6f)
+
+            if (enteringPuddle && b.speed > 55f && (isPlayer || abs(b.z - playerBiker.z) < 360f)) {
+                if (raceTimeSec - lastPuddleSkidSoundSec > 0.45f) {
+                    lastPuddleSkidSoundSec = raceTimeSec
+                    soundEngine.playTireScreech()
+                }
+            }
+
+            if (b.combatAction == CombatAction.REMOUNTING) return
+
+            val isTurningOrLeaning = abs(steerMagInput) >= 0.30f || abs(b.lean) >= 0.32f
+            if (isTurningOrLeaning && b.speed > 55f) {
+                // Turning/leaning through a puddle at speed: brief grace window, then realistic slip-out forward tumble
+                b.puddleTurnExposure += dt
+                val slipDir = if (b.lean >= 0f) 1f else -1f
+                b.x = (b.x + slipDir * 0.34f * dt).coerceIn(-2.05f, 2.05f)
+                b.bumpWobbleTimer = max(b.bumpWobbleTimer, 0.24f)
+                if (isPlayer) {
+                    cameraShake = max(cameraShake, 0.24f)
+                }
+
+                val graceThreshold = if (isPlayer) 0.09f else 0.14f
+                if (b.puddleTurnExposure >= graceThreshold && b.puddleSlipCooldown <= 0f) {
+                    b.puddleSlipCooldown = if (isPlayer) 3.5f else 6.0f
+                    b.puddleTurnExposure = 0f
+                    if (isPlayer || abs(b.z - playerBiker.z) < 420f) {
+                        soundEngine.playTireScreech()
+                    }
+                    triggerWipeout(
+                        biker = b,
+                        isPlayer = isPlayer,
+                        reason = "TERGELINCIR DI GENANGAN AIR!",
+                        impactX = b.x - slipDir * 0.22f,
+                        attackerName = "Puddle",
+                        isHeavyCollision = false,
+                        preImpactSpeed = b.speed,
+                        crashType = CrashType.ENDO
+                    )
+                    return
+                }
+            } else {
+                // Going straight through a puddle: recoverable hydroplane wobble + mild ~8% drag, bike stays upright
+                b.puddleTurnExposure = max(0f, b.puddleTurnExposure - dt * 3.0f)
+                val wobbleWave = sin(raceTimeSec * 28f + b.id.hashCode())
+                b.x = (b.x + wobbleWave * 0.24f * dt).coerceIn(-2.05f, 2.05f)
+                b.bumpWobbleTimer = max(b.bumpWobbleTimer, 0.20f)
+                // ~8% speed drag over a typical ~0.35s puddle crossing
+                b.speed = max(0f, b.speed * (1f - 0.22f * dt))
+                if (isPlayer && b.speed > 35f) {
+                    cameraShake = max(cameraShake, 0.14f)
+                }
+            }
+        } else {
+            b.inPuddleTimer = max(0f, b.inPuddleTimer - dt)
+            b.inPuddleSpray = max(0f, b.inPuddleSpray - dt * 4f)
+            b.puddleTurnExposure = max(0f, b.puddleTurnExposure - dt * 2.5f)
+        }
     }
 
     private fun updateOpponents(dt: Float) {
@@ -835,6 +935,8 @@ class RoadRashGameEngine(
                 val opSpeedRatio = (op.speed / op.maxSpeed).coerceIn(0f, 1.2f)
                 op.suspensionBounce = sin(raceTimeSec * 9f + op.id.hashCode()) * (0.18f + opSpeedRatio * 0.48f)
                 op.inPuddleSpray = max(0f, op.inPuddleSpray - dt * 5f)
+                op.inPuddleTimer = max(0f, op.inPuddleTimer - dt)
+                op.puddleTurnExposure = 0f
                 continue
             }
 
@@ -982,7 +1084,10 @@ class RoadRashGameEngine(
             val dxRate = ((op.x - prevX) / dt).coerceIn(-1.5f, 1.5f)
             val segIdx = ((op.z / TrackGenerator.SEGMENT_LENGTH).toInt()).coerceIn(0, segments.size - 1)
             val curveLean = (segments[segIdx].curve * 0.14f).coerceIn(-0.5f, 0.5f)
-            val targetLean = (dxRate * 0.55f + curveLean + op.staggerDir * 1.10f).coerceIn(-1.25f, 1.25f)
+            val puddleWobble = if (op.inPuddleTimer > 0f && op.speed > 25f) {
+                sin(raceTimeSec * 34f + op.id.hashCode()) * 0.24f * (op.inPuddleTimer / 0.28f).coerceIn(0.35f, 1f)
+            } else 0f
+            val targetLean = (dxRate * 0.55f + curveLean + op.staggerDir * 1.10f + puddleWobble).coerceIn(-1.25f, 1.25f)
             op.lean += (targetLean - op.lean) * 7f * dt
             op.staggerDir *= (1f - dt * 3.4f).coerceIn(0f, 1f)
 
@@ -1001,8 +1106,8 @@ class RoadRashGameEngine(
                 min(targetOpFootPlant, op.leftFootPlant + dt * 5.5f)
             }
 
-            val inPuddle = segments[segIdx].puddles.any { abs(op.x - it.offsetX) < it.widthRatio * 0.8f }
-            op.inPuddleSpray = if (inPuddle && op.speed > 55f) min(1f, op.inPuddleSpray + dt * 5f) else max(0f, op.inPuddleSpray - dt * 4f)
+            updateBikerPuddlePhysics(op, segments[segIdx], dt, dxRate, isPlayer = false)
+            if (op.combatAction == CombatAction.WIPEOUT) continue
 
             checkBikerTrafficCollision(op, isPlayer = false)
             checkSceneryCollision(op, isPlayer = false)
@@ -1011,9 +1116,7 @@ class RoadRashGameEngine(
                 op.finished = true
                 op.isBraking = op.speed > 1.5f
                 op.finishTimeSec = raceTimeSec
-                finishedOrderCount++
-                op.finishRank = finishedOrderCount
-                op.rank = finishedOrderCount
+                assignFinishRank(op)
                 op.finishAnimTimer = 0f
                 op.combatAction = CombatAction.NONE
                 op.combatTimer = 0f
@@ -1059,6 +1162,11 @@ class RoadRashGameEngine(
                 car.visualTurnYaw *= (1f - dt * 5f).coerceIn(0f, 1f)
                 car.bodyRollDeg *= (1f - dt * 6f).coerceIn(0f, 1f)
                 car.brakeSmokeTimer = max(0f, car.brakeSmokeTimer - dt)
+                car.inPuddleSpray = max(0f, car.inPuddleSpray - dt * 4f)
+                if (car.crashImpactTimer > 0.5f) {
+                    val crashedSegIdx = ((car.z / TrackGenerator.SEGMENT_LENGTH).toInt()).coerceIn(0, segments.size - 1)
+                    checkTrafficSpectatorCollision(car, crashedSegIdx)
+                }
                 continue
             }
 
@@ -1362,6 +1470,19 @@ class RoadRashGameEngine(
             } else {
                 car.brakeSmokeTimer = max(0f, car.brakeSmokeTimer - dt)
             }
+
+            val carInPuddle = segments[carSegIdx].puddles.any { puddle ->
+                abs(car.x - puddle.offsetX) < puddle.widthRatio * 0.85f
+            }
+            car.inPuddleSpray = if (carInPuddle && absSpeed > 28f) {
+                min(1f, car.inPuddleSpray + dt * 6f)
+            } else {
+                max(0f, car.inPuddleSpray - dt * 4f)
+            }
+
+            if (absSpeed > 8f) {
+                checkTrafficSpectatorCollision(car, carSegIdx)
+            }
         }
 
         // Resolve non-penetration across BOTH same-direction traffic and opposite-direction head-on/overlap impacts
@@ -1454,8 +1575,43 @@ class RoadRashGameEngine(
                 car.suspensionPhase = car.id * 1.7f
                 car.bodyRollDeg = 0f
                 car.brakeSmokeTimer = 0f
+                car.inPuddleSpray = 0f
                 carHornCooldowns[i] = 0f
                 carPlayerHitCooldowns[i] = 0f
+            }
+        }
+    }
+
+    private fun checkTrafficSpectatorCollision(car: TrafficVehicle, carSegIdx: Int) {
+        val minSeg = (carSegIdx - 1).coerceAtLeast(0)
+        val maxSeg = (carSegIdx + 1).coerceAtMost(segments.size - 1)
+        val carHalfZ = trafficHalfLengthZ(car.type) + 14f
+        val carHalfW = trafficHalfWidth(car.type)
+
+        for (segIdx in minSeg..maxSeg) {
+            val seg = segments[segIdx]
+            if (abs(seg.worldZ - car.z) > carHalfZ) continue
+            for (prop in seg.props) {
+                if (!isSpectatorProp(prop.type) || prop.isHit) continue
+                val specHalfW = if (prop.type == SceneryType.SPECTATOR_CROWD) {
+                    0.24f * prop.scaleVar.coerceIn(0.8f, 1.3f)
+                } else {
+                    0.14f
+                }
+                if (abs(car.x - prop.offsetX) < specHalfW + carHalfW) {
+                    val outSign = if (prop.offsetX >= 0f) 1f else -1f
+                    val speedScale = (max(abs(car.speed), 60f) / 110f).coerceIn(0.75f, 2.0f)
+                    prop.isHit = true
+                    prop.hitTimer = 0.001f
+                    prop.hitVelX = outSign * (2.1f + (prop.shadeSeed % 5) * 0.24f) * speedScale
+                    prop.hitVelY = (2.9f + (prop.shadeSeed % 4) * 0.30f) * speedScale
+                    prop.hitSpinDeg = outSign * (380f + (prop.shadeSeed % 7) * 50f) * speedScale
+                    hitSceneryProps.add(prop)
+
+                    if (abs(car.z - playerBiker.z) < 520f) {
+                        soundEngine.playBump()
+                    }
+                }
             }
         }
     }
@@ -2450,6 +2606,9 @@ class RoadRashGameEngine(
         biker.deepLean = 0f
         biker.isOnGrassOrPlant = false
         biker.bumpWobbleTimer = 0f
+        biker.inPuddleTimer = 0f
+        biker.inPuddleSpray = 0f
+        biker.puddleTurnExposure = 0f
         biker.pendingAttackTargetId = null
         biker.pendingAttackStrikeDelay = 0f
 
@@ -3010,6 +3169,10 @@ class RoadRashGameEngine(
             b.deepLean = 0f
             b.isOnGrassOrPlant = false
             b.bumpWobbleTimer = 0f
+            b.inPuddleTimer = 0f
+            b.inPuddleSpray = 0f
+            b.puddleTurnExposure = 0f
+            b.puddleSlipCooldown = max(b.puddleSlipCooldown, 2.0f)
             b.pendingAttackTargetId = null
             b.pendingAttackStrikeDelay = 0f
             b.leftFootPlant = 1f
@@ -3106,6 +3269,13 @@ class RoadRashGameEngine(
             }
         }
         targetedOpponent = closest
+    }
+
+    private fun assignFinishRank(biker: Biker) {
+        if (biker.finishRank > 0) return
+        finishedOrderCount++
+        biker.finishRank = finishedOrderCount
+        biker.rank = finishedOrderCount
     }
 
     private fun updateRankings() {

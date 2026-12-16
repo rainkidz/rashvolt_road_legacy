@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Matrix as ComposeMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
@@ -21,6 +22,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.example.R
 import com.example.engine.TrackGenerator
 import com.example.game.RoadRashGameEngine
@@ -110,6 +113,12 @@ fun Retro3DCanvas(
     val puddleCenterX = remember { FloatArray(puddleSliceCount + 1) }
     val puddleHalfW = remember { FloatArray(puddleSliceCount + 1) }
     val puddleSliceY = remember { FloatArray(puddleSliceCount + 1) }
+    val puddleRoadW = remember { FloatArray(puddleSliceCount + 1) }
+    val puddlePerspMatrix = remember { Matrix() }
+    val puddleSrcPts = remember { FloatArray(8) }
+    val puddleDstPts = remember { FloatArray(8) }
+    val puddleMatVals = remember { FloatArray(9) }
+    val puddleComposeMatrix = remember { ComposeMatrix() }
     val renderedClusterKeys = remember { HashSet<Long>(16) }
     val actorPool = remember { Array(96) { MutableRoadActor() } }
     val activeActors = remember { ArrayList<MutableRoadActor>(96) }
@@ -482,6 +491,7 @@ fun Retro3DCanvas(
 
                                 puddleCenterX[k] = roadXK + puddle.offsetX * roadWK
                                 puddleSliceY[k] = roadYK
+                                puddleRoadW[k] = roadWK
 
                                 val profile = if (k == 0 || k == puddleSliceCount) {
                                     0f
@@ -534,8 +544,64 @@ fun Retro3DCanvas(
                             val fade = distanceFade * crestRevealFade
                             if (fade <= 0.015f) continue
 
+                            val puddleBmp = sprites.puddleSprite
+                            val nearHalfW = (puddle.widthRatio * 0.64f * puddleRoadW[0]).coerceAtMost(puddleRoadW[0] * 0.48f)
+                            val farHalfW = (puddle.widthRatio * 0.64f * puddleRoadW[puddleSliceCount]).coerceAtMost(puddleRoadW[puddleSliceCount] * 0.48f)
+                            val flipPuddleX = (puddle.shapeSeed and 1) == 1
+
                             if (hasCrestCeiling && rawNearY > bottomClipY) {
                                 clipRect(left = 0f, top = horizonY - 2f, right = width, bottom = bottomClipY) {
+                                    if (puddleBmp != null) {
+                                        drawProjectedPuddleSprite(
+                                            puddleBmp = puddleBmp,
+                                            farCx = puddleCenterX[puddleSliceCount],
+                                            farY = puddleSliceY[puddleSliceCount],
+                                            farHalfW = farHalfW,
+                                            nearCx = puddleCenterX[0],
+                                            nearY = puddleSliceY[0],
+                                            nearHalfW = nearHalfW,
+                                            flipX = flipPuddleX,
+                                            alpha = (fade * 0.94f).coerceIn(0f, 0.95f),
+                                            androidMatrix = puddlePerspMatrix,
+                                            srcPts = puddleSrcPts,
+                                            dstPts = puddleDstPts,
+                                            matVals = puddleMatVals,
+                                            composeMatrix = puddleComposeMatrix
+                                        )
+                                    } else {
+                                        drawOrganicPuddlePool(
+                                            haloPath = puddleHaloPath,
+                                            waterPath = puddleWaterPath,
+                                            cx = puddleCenterX,
+                                            hw = puddleHalfW,
+                                            sliceY = puddleSliceY,
+                                            sliceCount = puddleSliceCount,
+                                            viewHeight = viewHeight,
+                                            skyColor = puddleSky,
+                                            fade = fade,
+                                            suppressTopHalo = anySlopeFolded
+                                        )
+                                    }
+                                }
+                            } else {
+                                if (puddleBmp != null) {
+                                    drawProjectedPuddleSprite(
+                                        puddleBmp = puddleBmp,
+                                        farCx = puddleCenterX[puddleSliceCount],
+                                        farY = puddleSliceY[puddleSliceCount],
+                                        farHalfW = farHalfW,
+                                        nearCx = puddleCenterX[0],
+                                        nearY = puddleSliceY[0],
+                                        nearHalfW = nearHalfW,
+                                        flipX = flipPuddleX,
+                                        alpha = (fade * 0.94f).coerceIn(0f, 0.95f),
+                                        androidMatrix = puddlePerspMatrix,
+                                        srcPts = puddleSrcPts,
+                                        dstPts = puddleDstPts,
+                                        matVals = puddleMatVals,
+                                        composeMatrix = puddleComposeMatrix
+                                    )
+                                } else {
                                     drawOrganicPuddlePool(
                                         haloPath = puddleHaloPath,
                                         waterPath = puddleWaterPath,
@@ -549,19 +615,6 @@ fun Retro3DCanvas(
                                         suppressTopHalo = anySlopeFolded
                                     )
                                 }
-                            } else {
-                                drawOrganicPuddlePool(
-                                    haloPath = puddleHaloPath,
-                                    waterPath = puddleWaterPath,
-                                    cx = puddleCenterX,
-                                    hw = puddleHalfW,
-                                    sliceY = puddleSliceY,
-                                    sliceCount = puddleSliceCount,
-                                    viewHeight = viewHeight,
-                                    skyColor = puddleSky,
-                                    fade = fade,
-                                    suppressTopHalo = anySlopeFolded
-                                )
                             }
                         }
                     }
@@ -741,6 +794,7 @@ fun Retro3DCanvas(
                             raceStarted = gameEngine.raceStarted,
                             countdownStage = gameEngine.countdownStage,
                             goBannerTimer = gameEngine.goBannerTimer,
+                            isStartMarshalWaving = gameEngine.isStartMarshalWaving,
                             animTime = animTime,
                             perspectiveElevationT = propPerspectiveElevationT
                         )
@@ -853,6 +907,68 @@ fun Retro3DCanvas(
         if (crtFilterEnabled) {
             drawSubtleCrtOverlay(crtScanlinePath, crtCachedDims, width, height)
         }
+    }
+}
+
+private fun DrawScope.drawProjectedPuddleSprite(
+    puddleBmp: ImageBitmap,
+    farCx: Float,
+    farY: Float,
+    farHalfW: Float,
+    nearCx: Float,
+    nearY: Float,
+    nearHalfW: Float,
+    flipX: Boolean,
+    alpha: Float,
+    androidMatrix: Matrix,
+    srcPts: FloatArray,
+    dstPts: FloatArray,
+    matVals: FloatArray,
+    composeMatrix: ComposeMatrix
+) {
+    if (alpha <= 0.015f || nearY - farY < 0.75f || nearHalfW < 1.5f || farHalfW < 0.5f) return
+    val bmpW = puddleBmp.width
+    val bmpH = puddleBmp.height
+    if (bmpW <= 0 || bmpH <= 0) return
+
+    val fw = bmpW.toFloat()
+    val fh = bmpH.toFloat()
+    if (flipX) {
+        srcPts[0] = fw; srcPts[1] = 0f
+        srcPts[2] = 0f; srcPts[3] = 0f
+        srcPts[4] = 0f; srcPts[5] = fh
+        srcPts[6] = fw; srcPts[7] = fh
+    } else {
+        srcPts[0] = 0f; srcPts[1] = 0f
+        srcPts[2] = fw; srcPts[3] = 0f
+        srcPts[4] = fw; srcPts[5] = fh
+        srcPts[6] = 0f; srcPts[7] = fh
+    }
+
+    dstPts[0] = farCx - farHalfW;   dstPts[1] = farY
+    dstPts[2] = farCx + farHalfW;   dstPts[3] = farY
+    dstPts[4] = nearCx + nearHalfW; dstPts[5] = nearY
+    dstPts[6] = nearCx - nearHalfW; dstPts[7] = nearY
+
+    if (!androidMatrix.setPolyToPoly(srcPts, 0, dstPts, 0, 4)) return
+    androidMatrix.getValues(matVals)
+    val v = composeMatrix.values
+    v[0] = matVals[0];  v[1] = matVals[3];  v[2] = 0f; v[3] = matVals[6]
+    v[4] = matVals[1];  v[5] = matVals[4];  v[6] = 0f; v[7] = matVals[7]
+    v[8] = 0f;          v[9] = 0f;          v[10] = 1f; v[11] = 0f
+    v[12] = matVals[2]; v[13] = matVals[5]; v[14] = 0f; v[15] = matVals[8]
+
+    withTransform({
+        transform(composeMatrix)
+    }) {
+        drawImage(
+            image = puddleBmp,
+            srcOffset = IntOffset.Zero,
+            srcSize = IntSize(bmpW, bmpH),
+            dstOffset = IntOffset.Zero,
+            dstSize = IntSize(bmpW, bmpH),
+            alpha = alpha
+        )
     }
 }
 
@@ -1300,7 +1416,7 @@ private fun DrawScope.drawRoadActor(
                 fogFactor = distRatio,
                 fogColor = fogColor,
                 sprites = sprites,
-                inPuddleSpray = if (inPuddle) 1f else 0f,
+                inPuddleSpray = if (inPuddle) 1f else car.inPuddleSpray,
                 animTime = animTime,
                 distanceAlpha = distanceAlpha,
                 vanishingX = horizonVpX,

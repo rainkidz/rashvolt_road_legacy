@@ -505,6 +505,7 @@ fun DrawScope.drawDetailedSceneryProp(
     raceStarted: Boolean = true,
     countdownStage: Int = 0,
     goBannerTimer: Float = 0f,
+    isStartMarshalWaving: Boolean = false,
     animTime: Float = 0f,
     perspectiveElevationT: Float = 1f
 ) {
@@ -570,6 +571,7 @@ fun DrawScope.drawDetailedSceneryProp(
             raceStarted = raceStarted,
             countdownStage = countdownStage,
             goBannerTimer = goBannerTimer,
+            isStartMarshalWaving = isStartMarshalWaving,
             animTime = animTime
         )
         SceneryType.FINISH_MARSHAL -> drawFinishFlagMarshal(
@@ -1159,101 +1161,164 @@ private fun DrawScope.drawSpectatorCrowd(
     animTime: Float
 ) {
     val hitT = if (prop.isHit) prop.hitTimer.coerceIn(0f, 2.2f) else 0f
-    if (prop.isHit && hitT >= 2.2f) return
+    val spectatorsGone = prop.isHit && hitT >= 2.2f
     val hitFade = if (prop.isHit && hitT > 1.35f) {
         (1f - ((hitT - 1.35f) / 0.85f)).coerceIn(0f, 1f)
     } else 1f
-    val fogAlpha = ((1f - fogFactor * 0.42f) * distFade * hitFade).coerceIn(0f, 1f)
-    if (fogAlpha <= 0.02f) return
+    val baseFogAlpha = ((1f - fogFactor * 0.42f) * distFade).coerceIn(0f, 1f)
+    if (baseFogAlpha <= 0.02f) return
+    val spectatorAlpha = (baseFogAlpha * hitFade).coerceIn(0f, 1f)
 
     // Staggered cheering cadence across stands; kicks into high gear on GO! and near Finish
     val excitement = if (raceStarted) {
-        if (goBannerTimer > 0f) 1.48f else 1.24f
+        if (goBannerTimer > 0f) 1.52f else 1.24f
     } else {
-        0.94f
+        0.96f
     }
-    val poseCycle = ((animTime * 3.1f * excitement + prop.shadeSeed * 0.67f) % 4f + 4f) % 4f
-    val poseStep = poseCycle.toInt().coerceIn(0, 3)
-
-    val useSideCrowd = sprites?.spectatorCrowdSide != null
-    val bmp = when {
-        sprites == null -> null
-        useSideCrowd -> sprites.spectatorCrowdSide
-        poseStep == 0 -> sprites.spectatorClap
-        poseStep == 2 -> sprites.spectatorJump
-        else -> sprites.spectatorCrowd
-    }
-    // Width-anchored sizing keeps the steel barricade rock-steady along the highway edge
-    val targetW = (if (useSideCrowd) 248f else 238f) * s
-    val aspect = if (bmp != null) bmp.width.toFloat() / bmp.height.toFloat() else 1.25f
-    val targetH = targetW / aspect
     val isFar = s < 0.25f
+    val fogFilter = if (fogFactor > 0.05f) {
+        val tintCol = lerpColor(Color.White, Color(theme.fogColor), (fogFactor * 0.46f).coerceIn(0f, 0.52f))
+        ColorFilter.tint(tintCol, BlendMode.Modulate)
+    } else null
 
-    val flyX = if (prop.isHit) prop.hitVelX * hitT * roadHalfW else 0f
-    val rawArc = if (prop.isHit) (prop.hitVelY * hitT - 3.1f * hitT * hitT).coerceAtLeast(0f) else 0f
-    val flyLiftY = rawArc * 185f * s
-    val flySpinDeg = if (prop.isHit) prop.hitSpinDeg * hitT else 0f
+    // Facing inward toward road: left shoulder (offsetX < 0) normal, right shoulder (offsetX > 0) flipX=true
+    val flipX = prop.offsetX > 0f
+    val inwardSign = if (flipX) -1f else 1f
 
-    // Cast ground shadow: skip generic oval when grounded side-angled crowd already has baked Z=0 shadow
-    if (prop.isHit) {
-        if (s >= 0.06f) {
-            val airShrink = (1f - (rawArc * 0.35f)).coerceIn(0.42f, 1f)
-            val shW = targetW * 0.72f * airShrink
-            val shH = 14f * s * airShrink
-            drawOval(
-                color = Color(0x660B100A).copy(alpha = (0.45f * airShrink * hitFade * distFade).coerceIn(0f, 0.45f)),
-                topLeft = Offset(x + flyX - shW * 0.5f, y - shH * 0.5f),
-                size = Size(shW, shH)
-            )
+    val cheerSheet = sprites?.spectatorCheerSheet
+    val barrierBmp = sprites?.roadBarrierSprite
+
+    // 1. Animated 4-frame cheering spectators rendered BEHIND the roadside barrier
+    if (!spectatorsGone && spectatorAlpha > 0.02f) {
+        val flyX = if (prop.isHit) prop.hitVelX * hitT * roadHalfW else 0f
+        val rawArc = if (prop.isHit) (prop.hitVelY * hitT - 3.1f * hitT * hitT).coerceAtLeast(0f) else 0f
+        val flyLiftY = rawArc * 185f * s
+        val flySpinDeg = if (prop.isHit) prop.hitSpinDeg * hitT else 0f
+        val spectatorBaseX = x - inwardSign * 14f * s
+
+        if (cheerSheet != null && cheerSheet.frameWidth > 0 && cheerSheet.frameHeight > 0) {
+            val frameCycle = ((animTime * 5.2f * excitement + prop.shadeSeed * 0.73f) % cheerSheet.frameCount + cheerSheet.frameCount) % cheerSheet.frameCount
+            val frameIdx = frameCycle.toInt().coerceIn(0, cheerSheet.frameCount - 1)
+            val specH = 224f * s
+            val specW = specH * (cheerSheet.frameWidth.toFloat() / cheerSheet.frameHeight.toFloat())
+            val dstW = specW.roundToInt().coerceAtLeast(1)
+            val dstH = specH.roundToInt().coerceAtLeast(1)
+            val margins = cheerSheet.frameBottomMarginNorm
+            val marginNorm = if (margins != null && frameIdx in margins.indices) margins[frameIdx] else 0.04f
+            val groundPinY = if (cheerSheet.hasBakedShadow && !prop.isHit) specH * marginNorm else 0f
+
+            if (prop.isHit && s >= 0.06f) {
+                val airShrink = (1f - (rawArc * 0.35f)).coerceIn(0.42f, 1f)
+                val shW = specW * 0.68f * airShrink
+                val shH = 14f * s * airShrink
+                drawOval(
+                    color = Color(0x660B100A).copy(alpha = (0.45f * airShrink * hitFade * distFade).coerceIn(0f, 0.45f)),
+                    topLeft = Offset(spectatorBaseX + flyX - shW * 0.5f, y - shH * 0.5f),
+                    size = Size(shW, shH)
+                )
+            }
+
+            val cheerPulse = if (isFar || prop.isHit) 0f else abs(sin(animTime * 7.2f * excitement + prop.shadeSeed * 0.85f))
+            val stretchY = 1f + cheerPulse * 0.024f
+            val swayDeg = if (isFar || prop.isHit) 0f else sin(animTime * 4.4f * excitement + prop.shadeSeed * 1.1f) * 1.4f
+
+            withTransform({
+                translate(left = spectatorBaseX + flyX, top = y - flyLiftY + groundPinY)
+                if (prop.isHit) {
+                    rotate(degrees = flySpinDeg, pivot = Offset(0f, -dstH * 0.5f))
+                }
+                if (flipX || stretchY != 1f) {
+                    scale(scaleX = if (flipX) -1f else 1f, scaleY = stretchY, pivot = Offset.Zero)
+                }
+                if (swayDeg != 0f) {
+                    rotate(degrees = swayDeg, pivot = Offset.Zero)
+                }
+            }) {
+                drawDirectionalLitSprite(
+                    image = cheerSheet.bitmap,
+                    dstW = dstW,
+                    dstH = dstH,
+                    alpha = spectatorAlpha,
+                    colorFilter = fogFilter,
+                    sunLocalSign = if (flipX) -1f else 1f,
+                    isNight = theme.isNight,
+                    enableRelight = !isFar,
+                    highlightStrength = 0.14f,
+                    shadowStrength = 0.18f,
+                    srcOffset = IntOffset(frameIdx * cheerSheet.frameWidth, 0),
+                    srcSize = IntSize(cheerSheet.frameWidth, cheerSheet.frameHeight)
+                )
+            }
+        } else {
+            val fallbackBmp = sprites?.spectatorCrowdSide ?: sprites?.spectatorCrowd
+            val targetW = 240f * s
+            val aspect = if (fallbackBmp != null) fallbackBmp.width.toFloat() / fallbackBmp.height.toFloat() else 1.25f
+            val targetH = targetW / aspect
+            if (fallbackBmp != null) {
+                val dstW = targetW.roundToInt().coerceAtLeast(1)
+                val dstH = targetH.roundToInt().coerceAtLeast(1)
+                withTransform({
+                    translate(left = spectatorBaseX + flyX, top = y - flyLiftY)
+                    if (prop.isHit) {
+                        rotate(degrees = flySpinDeg, pivot = Offset(0f, -dstH * 0.5f))
+                    }
+                    if (flipX) {
+                        scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+                    }
+                }) {
+                    drawDirectionalLitSprite(
+                        image = fallbackBmp,
+                        dstW = dstW,
+                        dstH = dstH,
+                        alpha = spectatorAlpha,
+                        colorFilter = fogFilter,
+                        sunLocalSign = if (flipX) -1f else 1f,
+                        isNight = theme.isNight,
+                        enableRelight = !isFar,
+                        highlightStrength = 0.14f,
+                        shadowStrength = 0.18f
+                    )
+                }
+            } else {
+                drawRect(
+                    Color(0xFF90A4AE).copy(alpha = spectatorAlpha),
+                    Offset(spectatorBaseX + flyX - targetW * 0.46f, y - flyLiftY - targetH * 0.55f),
+                    Size(targetW * 0.92f, targetH * 0.55f)
+                )
+            }
         }
-    } else if (!useSideCrowd && s >= 0.06f) {
-        drawOval(
-            color = Color(0x660B100A).copy(alpha = ((1f - fogFactor * 0.6f) * distFade).coerceIn(0f, 0.52f)),
-            topLeft = Offset(x - targetW * 0.64f, y - 7f * s),
-            size = Size(targetW * 1.06f, 16f * s)
-        )
     }
 
-    if (bmp != null) {
-        val dstW = targetW.roundToInt().coerceAtLeast(1)
-        val dstH = targetH.roundToInt().coerceAtLeast(1)
-        val fogFilter = if (fogFactor > 0.05f) {
-            val tintCol = lerpColor(Color.White, Color(theme.fogColor), (fogFactor * 0.46f).coerceIn(0f, 0.52f))
-            ColorFilter.tint(tintCol, BlendMode.Modulate)
-        } else null
-
-        // Side-angled crowd faces INWARD/RIGHT for left shoulder (offsetX < 0), flipX=true for right shoulder (offsetX > 0).
-        // Legacy front crowd faced slightly left so its flip rule was inverted.
-        val flipX = if (useSideCrowd) prop.offsetX > 0f else prop.offsetX < 0f
-        val beatFrac = poseCycle - poseStep
-        val jumpArc = if (!prop.isHit && poseStep == 2) {
-            kotlin.math.sin(beatFrac * Math.PI.toFloat()).coerceAtLeast(0f)
+    // 2. Separate roadside race barrier drawn IN FRONT of spectators along the shoulder edge;
+    //    stays grounded and tilts/rocks outward if the stand is struck
+    if (barrierBmp != null) {
+        val barrierW = 236f * s
+        val barrierAspect = barrierBmp.width.toFloat() / barrierBmp.height.toFloat()
+        val barrierH = barrierW / barrierAspect
+        val dstW = barrierW.roundToInt().coerceAtLeast(1)
+        val dstH = barrierH.roundToInt().coerceAtLeast(1)
+        val barrierX = x + inwardSign * 12f * s
+        val barrierY = y + 4f * s
+        val barrierTiltDeg = if (prop.isHit) {
+            val impactRise = (hitT * 6.5f).coerceIn(0f, 1f)
+            val wobble = sin(hitT * 14f) * 3.5f * (1f - (hitT / 1.4f).coerceIn(0f, 1f))
+            -inwardSign * (14f * impactRise + wobble)
         } else 0f
-        val cheerPulse = kotlin.math.abs(sin(animTime * 7.2f * excitement + prop.shadeSeed * 0.85f))
-        val stretchY = if (isFar || prop.isHit) 1f else 1f + cheerPulse * 0.028f + jumpArc * 0.045f
-        val swayDeg = if (isFar || prop.isHit) 0f else sin(animTime * 4.4f * excitement + prop.shadeSeed * 1.1f) * 1.65f
-        val clapLeanX = if (isFar || prop.isHit || poseStep != 0) 0f else sin(beatFrac * Math.PI.toFloat()) * 1.8f * s
 
         withTransform({
-            translate(
-                left = x + flyX + (if (flipX) clapLeanX else -clapLeanX),
-                top = y - flyLiftY - jumpArc * 2.5f * s
-            )
-            if (prop.isHit) {
-                rotate(degrees = flySpinDeg, pivot = Offset(0f, -dstH * 0.5f))
+            translate(left = barrierX, top = barrierY)
+            if (barrierTiltDeg != 0f) {
+                rotate(degrees = barrierTiltDeg, pivot = Offset.Zero)
             }
-            if (flipX || stretchY != 1f) {
-                scale(scaleX = if (flipX) -1f else 1f, scaleY = stretchY, pivot = Offset.Zero)
-            }
-            if (swayDeg != 0f) {
-                rotate(degrees = swayDeg, pivot = Offset.Zero)
+            if (flipX) {
+                scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
             }
         }) {
             drawDirectionalLitSprite(
-                image = bmp,
+                image = barrierBmp,
                 dstW = dstW,
                 dstH = dstH,
-                alpha = fogAlpha,
+                alpha = baseFogAlpha,
                 colorFilter = fogFilter,
                 sunLocalSign = if (flipX) -1f else 1f,
                 isNight = theme.isNight,
@@ -1262,12 +1327,6 @@ private fun DrawScope.drawSpectatorCrowd(
                 shadowStrength = 0.18f
             )
         }
-    } else {
-        drawRect(
-            Color(0xFF90A4AE).copy(alpha = fogAlpha),
-            Offset(x + flyX - targetW * 0.46f, y - flyLiftY - targetH * 0.55f),
-            Size(targetW * 0.92f, targetH * 0.55f)
-        )
     }
 }
 
@@ -1284,6 +1343,7 @@ private fun DrawScope.drawStartFlagMarshal(
     raceStarted: Boolean,
     countdownStage: Int,
     goBannerTimer: Float,
+    isStartMarshalWaving: Boolean,
     animTime: Float
 ) {
     val hitT = if (prop.isHit) prop.hitTimer.coerceIn(0f, 2.2f) else 0f
@@ -1294,126 +1354,82 @@ private fun DrawScope.drawStartFlagMarshal(
     val fogAlpha = ((1f - fogFactor * 0.40f) * distFade * hitFade).coerceIn(0f, 1f)
     if (fogAlpha <= 0.02f) return
 
-    // 4-frame full flag swing progression: Ready (3-2) -> Coiled Prep (1) -> Mid-Swing (GO!) -> Full Low Wave & Rebound
-    val frameType = when {
-        !raceStarted && countdownStage >= 2 -> 0 // ready
-        !raceStarted -> 1 // prep (countdown 1)
-        goBannerTimer > 0.69f -> 2 // fast mid-swing across chest
-        goBannerTimer > 0.43f -> 3 // full low downward whip
-        goBannerTimer > 0.23f -> 2 // energetic celebratory rebound wave
-        else -> 3 // follow-through low wave
-    }
-
-    val bmp = when {
-        sprites == null -> null
-        frameType == 0 -> sprites.startMarshalReady
-        frameType == 1 -> sprites.startMarshalPrep
-        frameType == 2 -> sprites.startMarshalMid
-        else -> sprites.startMarshalGo
-    }
-    val targetH = when (frameType) {
-        0 -> 236f * s
-        1 -> 232f * s
-        2 -> 214f * s
-        else -> 192f * s
-    }
-    val defaultAspect = when (frameType) {
-        0 -> 0.40f
-        1 -> 0.55f
-        2 -> 0.77f
-        else -> 0.76f
-    }
-    val aspect = if (bmp != null) bmp.width.toFloat() / bmp.height.toFloat() else defaultAspect
-    val targetW = targetH * aspect
     val isFar = s < 0.22f
-
+    val flipX = prop.offsetX > 0f
     val flyX = if (prop.isHit) prop.hitVelX * hitT * roadHalfW else 0f
     val rawArc = if (prop.isHit) (prop.hitVelY * hitT - 3.1f * hitT * hitT).coerceAtLeast(0f) else 0f
     val flyLiftY = rawArc * 185f * s
     val flySpinDeg = if (prop.isHit) prop.hitSpinDeg * hitT else 0f
 
-    // Keep marshal's boots anchored cleanly on the left shoulder as pole & flag extend right during mid/go swing
-    val bootAnchorBiasX = when (frameType) {
-        0 -> 0f
-        1 -> targetW * 0.05f
-        2 -> targetW * 0.20f
-        else -> targetW * 0.08f
-    }
+    val fogFilter = if (fogFactor > 0.05f) {
+        val tintCol = lerpColor(Color.White, Color(theme.fogColor), (fogFactor * 0.44f).coerceIn(0f, 0.50f))
+        ColorFilter.tint(tintCol, BlendMode.Modulate)
+    } else null
 
-    // Cast ground shadow falling leftward from the single upper-right sun
-    if (s >= 0.06f) {
-        val airShrink = if (prop.isHit) (1f - (rawArc * 0.35f)).coerceIn(0.42f, 1f) else 1f
-        val shW = targetW * 0.96f * airShrink
-        val shH = 15f * s * airShrink
-        drawOval(
-            color = Color(0x700B100A).copy(alpha = ((1f - fogFactor * 0.6f) * distFade * hitFade * airShrink).coerceIn(0f, 0.56f)),
-            topLeft = Offset(x + flyX - shW * 0.62f, y - shH * 0.5f),
-            size = Size(shW, shH)
-        )
-    }
+    val marshalSheet = sprites?.marshalWaveSheet
+    if (marshalSheet != null && marshalSheet.frameWidth > 0 && marshalSheet.frameHeight > 0) {
+        val shouldWave = isStartMarshalWaving || !raceStarted || goBannerTimer > 0f
+        val waveRate = when {
+            goBannerTimer > 0f -> 10.5f
+            !raceStarted && countdownStage <= 1 -> 8.5f
+            else -> 6.8f
+        }
+        val frameIdx = if (shouldWave && !prop.isHit) {
+            (((animTime * waveRate).toInt() % marshalSheet.frameCount) + marshalSheet.frameCount) % marshalSheet.frameCount
+        } else 0
 
-    if (bmp != null) {
+        val targetH = 220f * s
+        val aspect = marshalSheet.frameWidth.toFloat() / marshalSheet.frameHeight.toFloat()
+        val targetW = targetH * aspect
         val dstW = targetW.roundToInt().coerceAtLeast(1)
         val dstH = targetH.roundToInt().coerceAtLeast(1)
-        val fogFilter = if (fogFactor > 0.05f) {
-            val tintCol = lerpColor(Color.White, Color(theme.fogColor), (fogFactor * 0.44f).coerceIn(0f, 0.50f))
-            ColorFilter.tint(tintCol, BlendMode.Modulate)
-        } else null
+        val margins = marshalSheet.frameBottomMarginNorm
+        val marginNorm = if (margins != null && frameIdx in margins.indices) margins[frameIdx] else 0.04f
+        val groundPinY = if (marshalSheet.hasBakedShadow && !prop.isHit) targetH * marginNorm else 0f
 
-        val waveDeg = if (prop.isHit) 0f else when {
-            !raceStarted && countdownStage >= 2 -> sin(animTime * 3.8f) * 2.0f
-            !raceStarted -> -2.2f + sin(animTime * 11f) * 1.4f
-            goBannerTimer > 0.69f -> {
-                val u = ((0.85f - goBannerTimer) / 0.16f).coerceIn(0f, 1f)
-                -5f + u * 11f
-            }
-            goBannerTimer > 0.43f -> {
-                val u = ((0.69f - goBannerTimer) / 0.26f).coerceIn(0f, 1f)
-                sin(u * Math.PI.toFloat()) * 8.5f
-            }
-            goBannerTimer > 0.23f -> {
-                val u = ((0.43f - goBannerTimer) / 0.20f).coerceIn(0f, 1f)
-                -sin(u * Math.PI.toFloat()) * 6.5f
-            }
-            goBannerTimer > 0f -> {
-                val u = ((0.23f - goBannerTimer) / 0.23f).coerceIn(0f, 1f)
-                sin(u * Math.PI.toFloat()) * 5.0f
-            }
-            else -> sin(animTime * 5.2f) * 2.2f
+        if (prop.isHit && s >= 0.06f) {
+            val airShrink = (1f - (rawArc * 0.35f)).coerceIn(0.42f, 1f)
+            val shW = targetW * 0.65f * airShrink
+            val shH = 14f * s * airShrink
+            drawOval(
+                color = Color(0x700B100A).copy(alpha = ((1f - fogFactor * 0.6f) * distFade * hitFade * airShrink).coerceIn(0f, 0.56f)),
+                topLeft = Offset(x + flyX - shW * 0.5f, y - shH * 0.5f),
+                size = Size(shW, shH)
+            )
         }
-        val lungeScaleY = if (prop.isHit) 1f else when {
-            !raceStarted && countdownStage <= 1 -> 0.99f + sin(animTime * 9f) * 0.012f
-            raceStarted && goBannerTimer > 0f -> 1f + kotlin.math.abs(sin(goBannerTimer * 18f)) * 0.030f
-            else -> 1f + sin(animTime * 4.5f) * 0.012f
-        }
+
+        val waveDeg = if (prop.isHit || !shouldWave) 0f else sin(animTime * waveRate * 1.15f) * 3.2f
+        val lungeScaleY = if (prop.isHit || !shouldWave) 1f else 1f + abs(sin(animTime * waveRate * 1.15f)) * 0.022f
 
         withTransform({
-            translate(left = x + flyX + bootAnchorBiasX, top = y - flyLiftY)
+            translate(left = x + flyX, top = y - flyLiftY + groundPinY)
             if (prop.isHit) {
                 rotate(degrees = flySpinDeg, pivot = Offset(0f, -dstH * 0.5f))
             }
-            if (lungeScaleY != 1f) {
-                scale(scaleX = 1f, scaleY = lungeScaleY, pivot = Offset.Zero)
+            if (flipX || lungeScaleY != 1f) {
+                scale(scaleX = if (flipX) -1f else 1f, scaleY = lungeScaleY, pivot = Offset.Zero)
             }
             if (waveDeg != 0f) {
                 rotate(degrees = waveDeg, pivot = Offset.Zero)
             }
         }) {
             drawDirectionalLitSprite(
-                image = bmp,
+                image = marshalSheet.bitmap,
                 dstW = dstW,
                 dstH = dstH,
                 alpha = fogAlpha,
                 colorFilter = fogFilter,
-                sunLocalSign = 1f,
+                sunLocalSign = if (flipX) -1f else 1f,
                 isNight = theme.isNight,
                 enableRelight = !isFar,
                 highlightStrength = 0.16f,
-                shadowStrength = 0.18f
+                shadowStrength = 0.18f,
+                srcOffset = IntOffset(frameIdx * marshalSheet.frameWidth, 0),
+                srcSize = IntSize(marshalSheet.frameWidth, marshalSheet.frameHeight)
             )
         }
     } else {
-        drawRect(Color(0xFFFF6D00).copy(alpha = fogAlpha), Offset(x + flyX - 12f * s, y - flyLiftY - targetH * 0.7f), Size(24f * s, targetH * 0.7f))
+        drawRect(Color(0xFFFF6D00).copy(alpha = fogAlpha), Offset(x + flyX - 12f * s, y - flyLiftY - 150f * s), Size(24f * s, 150f * s))
     }
 }
 
@@ -1437,75 +1453,76 @@ private fun DrawScope.drawFinishFlagMarshal(
     val fogAlpha = ((1f - fogFactor * 0.40f) * distFade * hitFade).coerceIn(0f, 1f)
     if (fogAlpha <= 0.02f) return
 
-    // Continuous lively checkered-flag wave alternating mid-swing and low-sweep poses
-    val wavePhase = (animTime * 3.8f) % 2f
-    val useMidPose = wavePhase < 1.0f
-    val bmp = when {
-        sprites == null -> null
-        useMidPose -> sprites.startMarshalMid
-        else -> sprites.startMarshalGo
-    }
-    val targetH = if (useMidPose) 218f * s else 196f * s
-    val defaultAspect = if (useMidPose) 0.77f else 0.76f
-    val aspect = if (bmp != null) bmp.width.toFloat() / bmp.height.toFloat() else defaultAspect
-    val targetW = targetH * aspect
     val isFar = s < 0.22f
-    val bootAnchorBiasX = if (useMidPose) targetW * 0.19f else targetW * 0.08f
-
+    val flipX = prop.offsetX > 0f
     val flyX = if (prop.isHit) prop.hitVelX * hitT * roadHalfW else 0f
     val rawArc = if (prop.isHit) (prop.hitVelY * hitT - 3.1f * hitT * hitT).coerceAtLeast(0f) else 0f
     val flyLiftY = rawArc * 185f * s
     val flySpinDeg = if (prop.isHit) prop.hitSpinDeg * hitT else 0f
 
-    if (s >= 0.06f) {
-        val airShrink = if (prop.isHit) (1f - (rawArc * 0.35f)).coerceIn(0.42f, 1f) else 1f
-        val shW = targetW * 0.96f * airShrink
-        val shH = 15f * s * airShrink
-        drawOval(
-            color = Color(0x700B100A).copy(alpha = ((1f - fogFactor * 0.6f) * distFade * hitFade * airShrink).coerceIn(0f, 0.56f)),
-            topLeft = Offset(x + flyX - shW * 0.62f, y - shH * 0.5f),
-            size = Size(shW, shH)
-        )
-    }
+    val fogFilter = if (fogFactor > 0.05f) {
+        val tintCol = lerpColor(Color.White, Color(theme.fogColor), (fogFactor * 0.44f).coerceIn(0f, 0.50f))
+        ColorFilter.tint(tintCol, BlendMode.Modulate)
+    } else null
 
-    if (bmp != null) {
+    val marshalSheet = sprites?.marshalWaveSheet
+    if (marshalSheet != null && marshalSheet.frameWidth > 0 && marshalSheet.frameHeight > 0) {
+        val waveRate = 8.4f
+        val frameIdx = if (!prop.isHit) {
+            (((animTime * waveRate).toInt() % marshalSheet.frameCount) + marshalSheet.frameCount) % marshalSheet.frameCount
+        } else 0
+        val targetH = 220f * s
+        val aspect = marshalSheet.frameWidth.toFloat() / marshalSheet.frameHeight.toFloat()
+        val targetW = targetH * aspect
         val dstW = targetW.roundToInt().coerceAtLeast(1)
         val dstH = targetH.roundToInt().coerceAtLeast(1)
-        val fogFilter = if (fogFactor > 0.05f) {
-            val tintCol = lerpColor(Color.White, Color(theme.fogColor), (fogFactor * 0.44f).coerceIn(0f, 0.50f))
-            ColorFilter.tint(tintCol, BlendMode.Modulate)
-        } else null
+        val margins = marshalSheet.frameBottomMarginNorm
+        val marginNorm = if (margins != null && frameIdx in margins.indices) margins[frameIdx] else 0.04f
+        val groundPinY = if (marshalSheet.hasBakedShadow && !prop.isHit) targetH * marginNorm else 0f
 
-        val waveDeg = if (prop.isHit) 0f else sin(animTime * 8.4f) * 8.2f
-        val lungeScaleY = if (prop.isHit) 1f else 1f + abs(sin(animTime * 8.4f)) * 0.032f
+        if (prop.isHit && s >= 0.06f) {
+            val airShrink = (1f - (rawArc * 0.35f)).coerceIn(0.42f, 1f)
+            val shW = targetW * 0.65f * airShrink
+            val shH = 14f * s * airShrink
+            drawOval(
+                color = Color(0x700B100A).copy(alpha = ((1f - fogFactor * 0.6f) * distFade * hitFade * airShrink).coerceIn(0f, 0.56f)),
+                topLeft = Offset(x + flyX - shW * 0.5f, y - shH * 0.5f),
+                size = Size(shW, shH)
+            )
+        }
+
+        val waveDeg = if (prop.isHit) 0f else sin(animTime * 8.4f) * 4.5f
+        val lungeScaleY = if (prop.isHit) 1f else 1f + abs(sin(animTime * 8.4f)) * 0.026f
 
         withTransform({
-            translate(left = x + flyX + bootAnchorBiasX, top = y - flyLiftY)
+            translate(left = x + flyX, top = y - flyLiftY + groundPinY)
             if (prop.isHit) {
                 rotate(degrees = flySpinDeg, pivot = Offset(0f, -dstH * 0.5f))
             }
-            if (lungeScaleY != 1f) {
-                scale(scaleX = 1f, scaleY = lungeScaleY, pivot = Offset.Zero)
+            if (flipX || lungeScaleY != 1f) {
+                scale(scaleX = if (flipX) -1f else 1f, scaleY = lungeScaleY, pivot = Offset.Zero)
             }
             if (waveDeg != 0f) {
                 rotate(degrees = waveDeg, pivot = Offset.Zero)
             }
         }) {
             drawDirectionalLitSprite(
-                image = bmp,
+                image = marshalSheet.bitmap,
                 dstW = dstW,
                 dstH = dstH,
                 alpha = fogAlpha,
                 colorFilter = fogFilter,
-                sunLocalSign = 1f,
+                sunLocalSign = if (flipX) -1f else 1f,
                 isNight = theme.isNight,
                 enableRelight = !isFar,
                 highlightStrength = 0.16f,
-                shadowStrength = 0.18f
+                shadowStrength = 0.18f,
+                srcOffset = IntOffset(frameIdx * marshalSheet.frameWidth, 0),
+                srcSize = IntSize(marshalSheet.frameWidth, marshalSheet.frameHeight)
             )
         }
     } else {
-        drawRect(Color(0xFFFF6D00).copy(alpha = fogAlpha), Offset(x + flyX - 12f * s, y - flyLiftY - targetH * 0.7f), Size(24f * s, targetH * 0.7f))
+        drawRect(Color(0xFFFF6D00).copy(alpha = fogAlpha), Offset(x + flyX - 12f * s, y - flyLiftY - 150f * s), Size(24f * s, 150f * s))
     }
 }
 
@@ -2040,19 +2057,51 @@ fun DrawScope.drawDetailedTrafficCar(
             )
         }
 
-        // 2. Wet puddle tire mist behind wheels when splashing through puddles
-        if (!isFarDistant && inPuddleSpray > 0.05f) {
-            val mistAlpha = (inPuddleSpray * 0.48f * fogAlpha).coerceIn(0f, 0.50f)
-            for (sideIdx in 0..1) {
-                val side = if (sideIdx == 0) -1f else 1f
-                val wx = x + nearFaceCenterX + side * nearFaceW * 0.34f
-                for (k in 0..2) {
-                    val drift = ((animTime * 4f + k * 0.33f + car.id) % 1f)
-                    drawCircle(
-                        color = Color(0xFFE3F2FD).copy(alpha = mistAlpha * (1f - drift)),
-                        radius = (4.5f + drift * 7.5f) * s,
-                        center = Offset(wx + side * drift * 10f * s, y - (4f + drift * 18f) * s)
-                    )
+        // 2. Wet puddle tire splash fanning up from wheels (animated 4-frame img_sheet_water_splash)
+        val effectiveSplash = maxOf(inPuddleSpray, car.inPuddleSpray).coerceIn(0f, 1f)
+        if (!isFarDistant && effectiveSplash > 0.05f) {
+            val splashSheet = sprites?.waterSplashSheet
+            if (splashSheet != null && splashSheet.frameWidth > 0 && splashSheet.frameHeight > 0) {
+                val framePhase = ((animTime * 11f + car.id * 0.7f) % splashSheet.frameCount + splashSheet.frameCount) % splashSheet.frameCount
+                val splashFrame = framePhase.toInt().coerceIn(0, splashSheet.frameCount - 1)
+                val splashH = (76f + 22f * effectiveSplash) * s
+                val splashW = splashH * (splashSheet.frameWidth.toFloat() / splashSheet.frameHeight.toFloat())
+                val dstW = splashW.roundToInt().coerceAtLeast(1)
+                val dstH = splashH.roundToInt().coerceAtLeast(1)
+                val splashAlpha = (effectiveSplash * 0.88f * fogAlpha).coerceIn(0f, 0.90f)
+                for (sideIdx in 0..1) {
+                    val side = if (sideIdx == 0) -1f else 1f
+                    val wx = x + nearFaceCenterX + side * nearFaceW * 0.36f
+                    val wy = y + 6f * s
+                    withTransform({
+                        translate(left = wx, top = wy)
+                        if (side < 0f) {
+                            scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+                        }
+                    }) {
+                        drawImage(
+                            image = splashSheet.bitmap,
+                            srcOffset = IntOffset(splashFrame * splashSheet.frameWidth, 0),
+                            srcSize = IntSize(splashSheet.frameWidth, splashSheet.frameHeight),
+                            dstOffset = IntOffset(-(dstW / 2), -dstH),
+                            dstSize = IntSize(dstW, dstH),
+                            alpha = splashAlpha
+                        )
+                    }
+                }
+            } else {
+                val mistAlpha = (effectiveSplash * 0.48f * fogAlpha).coerceIn(0f, 0.50f)
+                for (sideIdx in 0..1) {
+                    val side = if (sideIdx == 0) -1f else 1f
+                    val wx = x + nearFaceCenterX + side * nearFaceW * 0.34f
+                    for (k in 0..2) {
+                        val drift = ((animTime * 4f + k * 0.33f + car.id) % 1f)
+                        drawCircle(
+                            color = Color(0xFFE3F2FD).copy(alpha = mistAlpha * (1f - drift)),
+                            radius = (4.5f + drift * 7.5f) * s,
+                            center = Offset(wx + side * drift * 10f * s, y - (4f + drift * 18f) * s)
+                        )
+                    }
                 }
             }
         }
