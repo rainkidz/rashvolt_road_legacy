@@ -51,7 +51,11 @@ data class SpriteSheetStrip(
     val frameBottomRightNorm: FloatArray? = null,
     val rowCount: Int = 1,
     val maxAngleDeg: Float = 30f,
-    val hasBakedShadow: Boolean = false
+    val hasBakedShadow: Boolean = false,
+    /** Per-frame opaque (alpha >= threshold) vertical fill ratio of the cell height (row 0), computed once at load. */
+    val frameOpaqueHeightNorm: FloatArray? = null,
+    /** Per-frame opaque (alpha >= threshold) horizontal fill ratio of the cell width (row 0), computed once at load. */
+    val frameOpaqueWidthNorm: FloatArray? = null
 )
 
 data class WorldSpriteBundle(
@@ -126,7 +130,24 @@ data class WorldSpriteBundle(
     val carTaxiRearSheet: SpriteSheetStrip,
     val carTaxiFrontSheet: SpriteSheetStrip,
     val carPoliceRearSheet: SpriteSheetStrip,
-    val carPoliceFrontSheet: SpriteSheetStrip
+    val carPoliceFrontSheet: SpriteSheetStrip,
+    // Far-horizon 4.2° eye-level sheets (6 yaw cols 0..48°, 2 wheel rows, baked shadow).
+    val carSedanRearFarSheet: SpriteSheetStrip? = null,
+    val carSedanFrontFarSheet: SpriteSheetStrip? = null,
+    val carSportsRearFarSheet: SpriteSheetStrip? = null,
+    val carSportsFrontFarSheet: SpriteSheetStrip? = null,
+    val carSuvRearFarSheet: SpriteSheetStrip? = null,
+    val carSuvFrontFarSheet: SpriteSheetStrip? = null,
+    val carTruckRearFarSheet: SpriteSheetStrip? = null,
+    val carTruckFrontFarSheet: SpriteSheetStrip? = null,
+    val carPickupRearFarSheet: SpriteSheetStrip? = null,
+    val carPickupFrontFarSheet: SpriteSheetStrip? = null,
+    val carMinibusRearFarSheet: SpriteSheetStrip? = null,
+    val carMinibusFrontFarSheet: SpriteSheetStrip? = null,
+    val carTaxiRearFarSheet: SpriteSheetStrip? = null,
+    val carTaxiFrontFarSheet: SpriteSheetStrip? = null,
+    val carPoliceRearFarSheet: SpriteSheetStrip? = null,
+    val carPoliceFrontFarSheet: SpriteSheetStrip? = null
 )
 
 @Composable
@@ -201,6 +222,22 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
     val carTaxiFrontSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_taxi_front)
     val carPoliceRearSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_police_rear)
     val carPoliceFrontSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_police_front)
+    val carSedanRearFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_sedan_rear_far)
+    val carSedanFrontFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_sedan_front_far)
+    val carSportsRearFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_sports_rear_far)
+    val carSportsFrontFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_sports_front_far)
+    val carSuvRearFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_suv_rear_far)
+    val carSuvFrontFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_suv_front_far)
+    val carTruckRearFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_truck_rear_far)
+    val carTruckFrontFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_truck_front_far)
+    val carPickupRearFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_pickup_rear_far)
+    val carPickupFrontFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_pickup_front_far)
+    val carMinibusRearFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_minibus_rear_far)
+    val carMinibusFrontFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_minibus_front_far)
+    val carTaxiRearFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_taxi_rear_far)
+    val carTaxiFrontFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_taxi_front_far)
+    val carPoliceRearFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_police_rear_far)
+    val carPoliceFrontFarSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_car_police_front_far)
 
     return remember(
         playerBike,
@@ -272,7 +309,23 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
         carTaxiRearSheetBmp,
         carTaxiFrontSheetBmp,
         carPoliceRearSheetBmp,
-        carPoliceFrontSheetBmp
+        carPoliceFrontSheetBmp,
+        carSedanRearFarSheetBmp,
+        carSedanFrontFarSheetBmp,
+        carSportsRearFarSheetBmp,
+        carSportsFrontFarSheetBmp,
+        carSuvRearFarSheetBmp,
+        carSuvFrontFarSheetBmp,
+        carTruckRearFarSheetBmp,
+        carTruckFrontFarSheetBmp,
+        carPickupRearFarSheetBmp,
+        carPickupFrontFarSheetBmp,
+        carMinibusRearFarSheetBmp,
+        carMinibusFrontFarSheetBmp,
+        carTaxiRearFarSheetBmp,
+        carTaxiFrontFarSheetBmp,
+        carPoliceRearFarSheetBmp,
+        carPoliceFrontFarSheetBmp
     ) {
         val playerRagdollParts = buildPlayerRagdollParts(playerWipeoutRider)
         val rivalRagdollParts = buildRivalRagdollParts(rivalWipeoutRider)
@@ -436,6 +489,119 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             maxAngleDeg = 30f,
             hasBakedShadow = true
         )
+        // Far-horizon 4.2° eye-level sheets (864x216 = 6 yaw cols [0..48°] x 2 wheel rows of 144x108)
+        val carSedanRearFarSheet = buildCarTurnSheetStrip(
+            bitmap = carSedanRearFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carSedanFrontFarSheet = buildCarTurnSheetStrip(
+            bitmap = carSedanFrontFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carSportsRearFarSheet = buildCarTurnSheetStrip(
+            bitmap = carSportsRearFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carSportsFrontFarSheet = buildCarTurnSheetStrip(
+            bitmap = carSportsFrontFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carSuvRearFarSheet = buildCarTurnSheetStrip(
+            bitmap = carSuvRearFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carSuvFrontFarSheet = buildCarTurnSheetStrip(
+            bitmap = carSuvFrontFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carTruckRearFarSheet = buildCarTurnSheetStrip(
+            bitmap = carTruckRearFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carTruckFrontFarSheet = buildCarTurnSheetStrip(
+            bitmap = carTruckFrontFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carPickupRearFarSheet = buildCarTurnSheetStrip(
+            bitmap = carPickupRearFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carPickupFrontFarSheet = buildCarTurnSheetStrip(
+            bitmap = carPickupFrontFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carMinibusRearFarSheet = buildCarTurnSheetStrip(
+            bitmap = carMinibusRearFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carMinibusFrontFarSheet = buildCarTurnSheetStrip(
+            bitmap = carMinibusFrontFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carTaxiRearFarSheet = buildCarTurnSheetStrip(
+            bitmap = carTaxiRearFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carTaxiFrontFarSheet = buildCarTurnSheetStrip(
+            bitmap = carTaxiFrontFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carPoliceRearFarSheet = buildCarTurnSheetStrip(
+            bitmap = carPoliceRearFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
+        val carPoliceFrontFarSheet = buildCarTurnSheetStrip(
+            bitmap = carPoliceFrontFarSheetBmp,
+            frameCount = 6,
+            rowCount = 2,
+            maxAngleDeg = 48f,
+            hasBakedShadow = true
+        )
         WorldSpriteBundle(
             playerBike = playerBike,
             playerStand = playerStand,
@@ -508,7 +674,23 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             carTaxiRearSheet = carTaxiRearSheet,
             carTaxiFrontSheet = carTaxiFrontSheet,
             carPoliceRearSheet = carPoliceRearSheet,
-            carPoliceFrontSheet = carPoliceFrontSheet
+            carPoliceFrontSheet = carPoliceFrontSheet,
+            carSedanRearFarSheet = carSedanRearFarSheet,
+            carSedanFrontFarSheet = carSedanFrontFarSheet,
+            carSportsRearFarSheet = carSportsRearFarSheet,
+            carSportsFrontFarSheet = carSportsFrontFarSheet,
+            carSuvRearFarSheet = carSuvRearFarSheet,
+            carSuvFrontFarSheet = carSuvFrontFarSheet,
+            carTruckRearFarSheet = carTruckRearFarSheet,
+            carTruckFrontFarSheet = carTruckFrontFarSheet,
+            carPickupRearFarSheet = carPickupRearFarSheet,
+            carPickupFrontFarSheet = carPickupFrontFarSheet,
+            carMinibusRearFarSheet = carMinibusRearFarSheet,
+            carMinibusFrontFarSheet = carMinibusFrontFarSheet,
+            carTaxiRearFarSheet = carTaxiRearFarSheet,
+            carTaxiFrontFarSheet = carTaxiFrontFarSheet,
+            carPoliceRearFarSheet = carPoliceRearFarSheet,
+            carPoliceFrontFarSheet = carPoliceFrontFarSheet
         )
     }
 }
@@ -795,6 +977,8 @@ private fun buildCarTurnSheetStrip(
     val bottomMargins = FloatArray(count) { 4f / fh.toFloat() }
     val bottomLefts = FloatArray(count) { -0.25f }
     val bottomRights = FloatArray(count) { 0.25f }
+    val opaqueHeights = FloatArray(count) { 0.60f }
+    val opaqueWidths = FloatArray(count) { 0.50f }
 
     try {
         val rawBmp = bitmap.asAndroidBitmap()
@@ -848,6 +1032,32 @@ private fun buildCarTurnSheetStrip(
                         bottomRights[f] = maxBx * invFw - 0.5f
                     }
                 }
+                // Full-cell opaque bounding box (row 0) -> exact vertical/horizontal body fill ratios
+                var topY = -1
+                var botY = -1
+                var minOx = fw
+                var maxOx = -1
+                for (y in 0 until fh) {
+                    softBmp.getPixels(rowPixels, 0, fw, frameX0, y, fw, 1)
+                    var rowHasOpaque = false
+                    for (x in 0 until fw) {
+                        if (((rowPixels[x] ushr 24) and 0xFF) >= alphaThreshold) {
+                            rowHasOpaque = true
+                            if (x < minOx) minOx = x
+                            if (x > maxOx) maxOx = x
+                        }
+                    }
+                    if (rowHasOpaque) {
+                        if (topY < 0) topY = y
+                        botY = y
+                    }
+                }
+                if (topY >= 0 && botY >= topY) {
+                    opaqueHeights[f] = (botY - topY + 1) * invFh
+                }
+                if (minOx <= maxOx) {
+                    opaqueWidths[f] = (maxOx - minOx + 1) * invFw
+                }
             }
         } finally {
             if (softBmp !== rawBmp) {
@@ -868,7 +1078,9 @@ private fun buildCarTurnSheetStrip(
         frameBottomRightNorm = bottomRights,
         rowCount = rows,
         maxAngleDeg = maxAngleDeg,
-        hasBakedShadow = hasBakedShadow
+        hasBakedShadow = hasBakedShadow,
+        frameOpaqueHeightNorm = opaqueHeights,
+        frameOpaqueWidthNorm = opaqueWidths
     )
 }
 

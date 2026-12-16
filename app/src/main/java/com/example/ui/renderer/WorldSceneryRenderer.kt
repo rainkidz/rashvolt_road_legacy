@@ -54,6 +54,7 @@ internal class CarTurnSheetFrame(
 )
 
 private val sharedCarTurnFrame = CarTurnSheetFrame()
+private val sharedFarCarTurnFrame = CarTurnSheetFrame()
 
 private class CarShadowFootprint(
     var nearOuterX: Float = 0f,
@@ -1200,7 +1201,8 @@ fun DrawScope.drawDetailedTrafficCar(
     relativeCameraX: Float = 0f,
     carTurnSheet: SpriteSheetStrip? = null,
     isSymmetricTurnSheet: Boolean = true,
-    laneAngleDeg: Float = 0f
+    laneAngleDeg: Float = 0f,
+    perspectiveElevationT: Float = 1f
 ) {
     if (distanceAlpha <= 0.02f || scale < 0.016f) return
     val s = scale.coerceIn(0.014f, 3.2f)
@@ -1293,20 +1295,59 @@ fun DrawScope.drawDetailedTrafficCar(
             }
         }
 
+        // Far-horizon 4.2° eye-level sheet (0..48° yaw) for the same CarType / facing.
+        // Only used with the auto-resolved fleet sheets (explicit carTurnSheet overrides stay single-sheet).
+        val farTurnSheet: SpriteSheetStrip? = if (carTurnSheet != null) {
+            null
+        } else if (car.isOncoming) {
+            when (car.type) {
+                CarType.SEDAN -> sprites.carSedanFrontFarSheet
+                CarType.SPORTS_CAR -> sprites.carSportsFrontFarSheet
+                CarType.SUV -> sprites.carSuvFrontFarSheet
+                CarType.PICKUP -> sprites.carPickupFrontFarSheet
+                CarType.MINIBUS -> sprites.carMinibusFrontFarSheet
+                CarType.TAXI -> sprites.carTaxiFrontFarSheet
+                CarType.TRUCK -> sprites.carTruckFrontFarSheet
+                CarType.POLICE_CRUISER -> sprites.carPoliceFrontFarSheet
+            }
+        } else {
+            when (car.type) {
+                CarType.SEDAN -> sprites.carSedanRearFarSheet
+                CarType.SPORTS_CAR -> sprites.carSportsRearFarSheet
+                CarType.SUV -> sprites.carSuvRearFarSheet
+                CarType.PICKUP -> sprites.carPickupRearFarSheet
+                CarType.MINIBUS -> sprites.carMinibusRearFarSheet
+                CarType.TAXI -> sprites.carTaxiRearFarSheet
+                CarType.TRUCK -> sprites.carTruckRearFarSheet
+                CarType.POLICE_CRUISER -> sprites.carPoliceRearFarSheet
+            }
+        }
+
+        // Dynamic distance-based perspective: T >= 0.46 -> 100% near (17.57° pitch),
+        // T <= 0.22 -> 100% far (4.2° eye-level), Hermite smoothstep cross-fade in between.
+        val farWeightRaw = if (farTurnSheet == null || farTurnSheet.frameWidth <= 0 || farTurnSheet.frameHeight <= 0) {
+            0f
+        } else {
+            val u = ((0.46f - perspectiveElevationT) / (0.46f - 0.22f)).coerceIn(0f, 1f)
+            u * u * (3f - 2f * u)
+        }
+
         // Drive car turn angle directly from the projected screen-space lane tangent + lane-change steerYaw
         val absSpeed = abs(car.speed)
         val effectiveCurve = if (car.isCrashed) 0f else lookaheadCurve
         val steerAngleDeg = (if (car.isOncoming) -car.steerYaw else car.steerYaw) * 14f
+        // Near sheet keeps its original ±38° envelope; far eye-level sheet opens up to ±52° (48° baked + mirror)
+        val maxYawDeg = 38f + (52f - 38f) * farWeightRaw
         val rawAngleDeg = if (car.isCrashed) {
             0f
         } else if (absSpeed < 8f) {
-            laneAngleDeg.coerceIn(-38f, 38f)
+            laneAngleDeg.coerceIn(-maxYawDeg, maxYawDeg)
         } else {
-            (laneAngleDeg + steerAngleDeg).coerceIn(-38f, 38f)
+            (laneAngleDeg + steerAngleDeg).coerceIn(-maxYawDeg, maxYawDeg)
         }
         val rawTurnVis = rawAngleDeg / 30f
         car.visualTurnYaw += (rawTurnVis - car.visualTurnYaw) * 0.22f
-        val turnVis = car.visualTurnYaw.coerceIn(-1.27f, 1.27f)
+        val turnVis = car.visualTurnYaw.coerceIn(-52f / 30f, 52f / 30f)
         val smoothedAngleDeg = turnVis * 30f
         val turnFrame = resolveCarTurnSheetFrame(
             sheet = activeTurnSheet,
@@ -1317,6 +1358,17 @@ fun DrawScope.drawDetailedTrafficCar(
         )
         val useSheet = turnFrame.useSheet && activeTurnSheet != null
         val hasBakedShadow = useSheet && activeTurnSheet != null && activeTurnSheet.hasBakedShadow
+        // Far blend only when the near fleet sheet is active (both are ground-pinned baked-shadow sheets)
+        val farWeight = if (useSheet) farWeightRaw else 0f
+        val farFrame = resolveCarTurnSheetFrame(
+            sheet = if (farWeight > 0f) farTurnSheet else null,
+            turnVis = turnVis,
+            isSymmetric3Frame = true,
+            smoothedAngleDeg = smoothedAngleDeg,
+            wheelPhase = car.wheelPhase,
+            out = sharedFarCarTurnFrame
+        )
+        val useFarSheet = farWeight > 0f && farFrame.useSheet && farTurnSheet != null
 
         val spriteImage: ImageBitmap
         val spriteSrcOffset: IntOffset
@@ -1350,7 +1402,50 @@ fun DrawScope.drawDetailedTrafficCar(
         val dstW = faceW.roundToInt().coerceAtLeast(1)
         val dstH = targetH.roundToInt().coerceAtLeast(1)
 
-        val bodyH = baseHeight * s
+        // ---- Near(17.57°) <-> Far(4.2°) scale matching (scalar math only, zero allocation) ----
+        // Track width is invariant to camera pitch, while the near sheet's silhouette height includes projected
+        // roof depth. So match the straight-on (frame 0) opaque WIDTH of both sheets; the far height then follows
+        // the eye-level body proportions physically. Ratio is clamped as a safety guard against odd bakes.
+        var farTargetH = 0f
+        var farHeightRatio = 1f
+        var farDstW = 1
+        var farDstH = 1
+        var farGroundPinOffsetY = 0f
+        if (useFarSheet && farTurnSheet != null && activeTurnSheet != null) {
+            val nearWN = activeTurnSheet.frameOpaqueWidthNorm
+            val nearHN = activeTurnSheet.frameOpaqueHeightNorm
+            val farWN = farTurnSheet.frameOpaqueWidthNorm
+            val farHN = farTurnSheet.frameOpaqueHeightNorm
+            val nearW0 = if (nearWN != null && nearWN.isNotEmpty() && nearWN[0] > 0.02f) nearWN[0] else 0.42f
+            val nearH0 = if (nearHN != null && nearHN.isNotEmpty() && nearHN[0] > 0.02f) nearHN[0] else effectiveFill
+            val farW0 = if (farWN != null && farWN.isNotEmpty() && farWN[0] > 0.02f) farWN[0] else 0.38f
+            val farH0 = if (farHN != null && farHN.isNotEmpty() && farHN[0] > 0.02f) farHN[0] else 0.41f
+            val farAspect = farTurnSheet.frameWidth.toFloat() / farTurnSheet.frameHeight.toFloat()
+            val nearOpaqueW = targetW * nearW0
+            val nearOpaqueH = targetH * nearH0
+            val widthMatchedH = (nearOpaqueW / farW0) / farAspect
+            farHeightRatio = if (nearOpaqueH > 0.01f) {
+                ((widthMatchedH * farH0) / nearOpaqueH).coerceIn(0.62f, 1.0f)
+            } else {
+                0.86f
+            }
+            farTargetH = (farHeightRatio * nearOpaqueH) / farH0
+            farDstW = (farTargetH * farAspect).roundToInt().coerceAtLeast(1)
+            farDstH = farTargetH.roundToInt().coerceAtLeast(1)
+            val farMargins = farTurnSheet.frameBottomMarginNorm
+            val farMarginNorm = if (farMargins != null && farFrame.frameIndex in farMargins.indices) {
+                farMargins[farFrame.frameIndex]
+            } else {
+                4f / farTurnSheet.frameHeight.toFloat()
+            }
+            farGroundPinOffsetY = farTargetH * farMarginNorm
+        }
+        // Layered cross-fade: each layer reaches full opacity at the midpoint so the body never turns see-through
+        val nearLayerAlphaMul = if (useFarSheet) ((1f - farWeight) * 2f).coerceIn(0f, 1f) else 1f
+        val farLayerAlphaMul = if (useFarSheet) (farWeight * 2f).coerceIn(0f, 1f) else 0f
+
+        // Light/detail anchor height eases toward the far sheet's eye-level body height
+        val bodyH = baseHeight * s * (1f + (farHeightRatio - 1f) * (if (useFarSheet) farWeight else 0f))
         val groundYLocal = 0f
         val bottomMarginNorm = if (useSheet && activeTurnSheet != null) {
             val margins = activeTurnSheet.frameBottomMarginNorm
@@ -1743,22 +1838,40 @@ fun DrawScope.drawDetailedTrafficCar(
             }
 
             val spriteSunSign = if (turnFrame.flipX) -1f else 1f
-            if (faceCenterOffsetX != 0f || turnFrame.flipX || groundPinOffsetY != 0f) {
-                withTransform({
-                    if (faceCenterOffsetX != 0f || groundPinOffsetY != 0f) {
-                        translate(left = faceCenterOffsetX, top = groundPinOffsetY)
+            val nearLayerAlpha = fogAlpha * nearLayerAlphaMul
+            if (nearLayerAlpha > 0.004f) {
+                if (faceCenterOffsetX != 0f || turnFrame.flipX || groundPinOffsetY != 0f) {
+                    withTransform({
+                        if (faceCenterOffsetX != 0f || groundPinOffsetY != 0f) {
+                            translate(left = faceCenterOffsetX, top = groundPinOffsetY)
+                        }
+                        if (turnFrame.flipX) {
+                            scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+                        }
+                    }) {
+                        drawDirectionalLitSprite(
+                            image = spriteImage,
+                            dstW = dstW,
+                            dstH = dstH,
+                            alpha = nearLayerAlpha,
+                            colorFilter = colorFilter,
+                            sunLocalSign = spriteSunSign,
+                            isNight = isNight,
+                            enableRelight = !isFarDistant && !hasBakedShadow,
+                            highlightStrength = 0.14f,
+                            shadowStrength = 0.18f,
+                            srcOffset = spriteSrcOffset,
+                            srcSize = spriteSrcSize
+                        )
                     }
-                    if (turnFrame.flipX) {
-                        scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
-                    }
-                }) {
+                } else {
                     drawDirectionalLitSprite(
                         image = spriteImage,
                         dstW = dstW,
                         dstH = dstH,
-                        alpha = fogAlpha,
+                        alpha = nearLayerAlpha,
                         colorFilter = colorFilter,
-                        sunLocalSign = spriteSunSign,
+                        sunLocalSign = 1f,
                         isNight = isNight,
                         enableRelight = !isFarDistant && !hasBakedShadow,
                         highlightStrength = 0.14f,
@@ -1767,21 +1880,38 @@ fun DrawScope.drawDetailedTrafficCar(
                         srcSize = spriteSrcSize
                     )
                 }
-            } else {
-                drawDirectionalLitSprite(
-                    image = spriteImage,
-                    dstW = dstW,
-                    dstH = dstH,
-                    alpha = fogAlpha,
-                    colorFilter = colorFilter,
-                    sunLocalSign = 1f,
-                    isNight = isNight,
-                    enableRelight = !isFarDistant && !hasBakedShadow,
-                    highlightStrength = 0.14f,
-                    shadowStrength = 0.18f,
-                    srcOffset = spriteSrcOffset,
-                    srcSize = spriteSrcSize
-                )
+            }
+
+            // 3.6 Far-horizon 4.2° eye-level sheet layer (cross-faded in toward the horizon), ground-pinned to roadY
+            val farLayerAlpha = fogAlpha * farLayerAlphaMul
+            if (useFarSheet && farTurnSheet != null && farLayerAlpha > 0.004f && farTargetH >= 2f) {
+                val farFlip = farFrame.flipX
+                withTransform({
+                    if (farGroundPinOffsetY != 0f) {
+                        translate(left = 0f, top = farGroundPinOffsetY)
+                    }
+                    if (farFlip) {
+                        scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+                    }
+                }) {
+                    drawDirectionalLitSprite(
+                        image = farTurnSheet.bitmap,
+                        dstW = farDstW,
+                        dstH = farDstH,
+                        alpha = farLayerAlpha,
+                        colorFilter = colorFilter,
+                        sunLocalSign = if (farFlip) -1f else 1f,
+                        isNight = isNight,
+                        enableRelight = false,
+                        highlightStrength = 0.14f,
+                        shadowStrength = 0.18f,
+                        srcOffset = IntOffset(
+                            farFrame.frameIndex * farTurnSheet.frameWidth,
+                            farFrame.rowIndex * farTurnSheet.frameHeight
+                        ),
+                        srcSize = IntSize(farTurnSheet.frameWidth, farTurnSheet.frameHeight)
+                    )
+                }
             }
 
             // 3.7 Animated spinning tire treads on near tires + spinning alloy spokes on 3/4 sheet side wheels

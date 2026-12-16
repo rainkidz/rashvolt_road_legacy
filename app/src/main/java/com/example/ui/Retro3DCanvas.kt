@@ -772,9 +772,17 @@ fun Retro3DCanvas(
                             val u1 = aheadCurveOff + car.x - player.x - gameEngine.cameraFocusOffsetX
                             val dzStep = (aheadRelSeg - relSegFloat).coerceAtLeast(0.25f) * segLength
                             val relSlope = ((u1 - u0) / dzStep - u0 / dz) * 145f
-                            Math.toDegrees(atan(relSlope.toDouble())).toFloat().coerceIn(-38f, 38f)
+                            Math.toDegrees(atan(relSlope.toDouble())).toFloat().coerceIn(-52f, 52f)
                         } else {
                             0f
+                        }
+                        // Screen-space depression factor: 1 = beside the player (~17.5° camera depression),
+                        // 0 = at the horizon (~0-4° eye-level). Drives Near<->Far car sheet perspective blend.
+                        val perspectiveSpanY = playerRoadY - horizonY
+                        val perspectiveElevationT = if (perspectiveSpanY > 1f) {
+                            ((roadY - horizonY) / perspectiveSpanY).coerceIn(0f, 1f)
+                        } else {
+                            1f
                         }
                         drawDetailedTrafficCar(
                             car = car,
@@ -793,7 +801,8 @@ fun Retro3DCanvas(
                             roadCurve = actorSegCurve,
                             lookaheadCurve = lookaheadCurve,
                             relativeCameraX = relativeCameraX,
-                            laneAngleDeg = laneAngleDeg
+                            laneAngleDeg = laneAngleDeg,
+                            perspectiveElevationT = perspectiveElevationT
                         )
                     }
                 } else if (op != null) {
