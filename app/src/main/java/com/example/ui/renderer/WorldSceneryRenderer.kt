@@ -505,7 +505,8 @@ fun DrawScope.drawDetailedSceneryProp(
     raceStarted: Boolean = true,
     countdownStage: Int = 0,
     goBannerTimer: Float = 0f,
-    animTime: Float = 0f
+    animTime: Float = 0f,
+    perspectiveElevationT: Float = 1f
 ) {
     if (fogFactor > 0.94f || baseScale < 0.028f) return
     val s = (baseScale * prop.scaleVar).coerceIn(0.024f, 4.2f)
@@ -539,7 +540,8 @@ fun DrawScope.drawDetailedSceneryProp(
             sprites = sprites,
             vanishingX = vanishingX,
             horizonY = horizonY,
-            roadCurve = roadCurve
+            roadCurve = roadCurve,
+            perspectiveElevationT = perspectiveElevationT
         )
         SceneryType.SPECTATOR_CROWD -> drawSpectatorCrowd(
             prop = prop,
@@ -590,17 +592,18 @@ private fun DrawScope.drawHdPineTree(
     theme: TrackTheme,
     sprites: WorldSpriteBundle?
 ) {
-    // Mature mountain pine ~7.7m tall (2.8x box truck height, ~5.3x rider) vs ~5.1m short conifer
-    val totalH = (if (tall) 880f else 580f) * s
+    // Towering Alpine mountain pine (+50% taller: ~11.5m mature pine vs ~7.6m young conifer)
+    val totalH = (if (tall) 1320f else 870f) * s
     val aspect = if (sprites != null) sprites.pineTree.width.toFloat() / sprites.pineTree.height.toFloat() else 0.58f
-    val totalW = totalH * aspect
+    // Proportional ~1.42x width growth keeps the canopy naturally conical rather than skinny/stretched
+    val totalW = totalH * aspect * 0.945f
 
     // Soft cast shadow on grass falling leftward from upper-right sun
     if (s >= 0.08f) {
         drawOval(
             color = Color(0x660B140B).copy(alpha = ((1f - fogFactor * 0.6f) * distFade).coerceIn(0f, 0.55f)),
-            topLeft = Offset(x - totalW * 0.64f, y - 10f * s),
-            size = Size(totalW * 1.02f, 22f * s)
+            topLeft = Offset(x - totalW * 0.64f, y - 12f * s),
+            size = Size(totalW * 1.02f, 26f * s)
         )
     }
 
@@ -615,7 +618,7 @@ private fun DrawScope.drawHdPineTree(
             image = sprites.pineTree,
             srcOffset = IntOffset.Zero,
             srcSize = IntSize(sprites.pineTree.width, sprites.pineTree.height),
-            dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 2f * s).roundToInt()),
+            dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 3f * s).roundToInt()),
             dstSize = IntSize(dstW, dstH),
             alpha = distFade,
             colorFilter = filter
@@ -874,7 +877,8 @@ private fun DrawScope.drawParkedPatrolCar(
     sprites: WorldSpriteBundle?,
     vanishingX: Float = x,
     horizonY: Float = 0f,
-    roadCurve: Float = 0f
+    roadCurve: Float = 0f,
+    perspectiveElevationT: Float = 1f
 ) {
     val isNight = theme.isNight
     val fogAlpha = ((1f - fogFactor * 0.42f) * distFade).coerceIn(0f, 1f)
@@ -885,47 +889,122 @@ private fun DrawScope.drawParkedPatrolCar(
     val isFar = s < 0.28f
 
     if (sprites != null) {
-        val bmp = sprites.carPolice
-        // Match audited CarType.POLICE_CRUISER height (172f)
-        val targetH = 172f * s
-        val aspect = bmp.width.toFloat() / bmp.height.toFloat()
-        val targetW = targetH * aspect
+        // Match calibrated CarType.POLICE_CRUISER rear height (162f) with 4-tier 3D-to-2D PBR sheets
+        val policeBaseHeight = 162f
+        val nearSheet = sprites.carPoliceRearSheet
+        val activeSheet = selectCarPitchTierSheet(
+            sprites = sprites,
+            carType = CarType.POLICE_CRUISER,
+            isOncoming = false,
+            perspectiveElevationT = perspectiveElevationT,
+            nearSheet = nearSheet
+        )
+        val useSheet = activeSheet.isUsableSheet()
+        val hasBakedShadow = useSheet && activeSheet.hasBakedShadow
+        val fillRatio = if (useSheet) 106f / 168f else 1f
+        val frameIndex = if (useSheet && activeSheet.frameCount > 1) 1 else 0
+        val flipX = useSheet && frameIndex > 0 && x > vanishingX
+
+        val refTargetH = (policeBaseHeight / fillRatio) * s
+        val refAspect = if (useSheet && nearSheet.frameHeight > 0) {
+            nearSheet.frameWidth.toFloat() / nearSheet.frameHeight.toFloat()
+        } else {
+            sprites.carPolice.width.toFloat() / sprites.carPolice.height.toFloat()
+        }
+        val refTargetW = refTargetH * refAspect
+
+        val targetH: Float
+        val targetW: Float
+        val tierHeightRatio: Float
+        if (useSheet && activeSheet !== nearSheet) {
+            val nearWN = nearSheet.frameOpaqueWidthNorm
+            val nearHN = nearSheet.frameOpaqueHeightNorm
+            val activeWN = activeSheet.frameOpaqueWidthNorm
+            val activeHN = activeSheet.frameOpaqueHeightNorm
+            val nearW0 = if (nearWN != null && nearWN.isNotEmpty() && nearWN[0] > 0.02f) nearWN[0] else 0.42f
+            val nearH0 = if (nearHN != null && nearHN.isNotEmpty() && nearHN[0] > 0.02f) nearHN[0] else fillRatio
+            val activeW0 = if (activeWN != null && activeWN.isNotEmpty() && activeWN[0] > 0.02f) activeWN[0] else nearW0
+            val activeH0 = if (activeHN != null && activeHN.isNotEmpty() && activeHN[0] > 0.02f) activeHN[0] else nearH0
+            val activeAspect = activeSheet.frameWidth.toFloat() / activeSheet.frameHeight.toFloat()
+            val nearOpaqueW = refTargetW * nearW0
+            val nearOpaqueH = refTargetH * nearH0
+            val widthMatchedH = (nearOpaqueW / activeW0) / activeAspect
+            tierHeightRatio = if (nearOpaqueH > 0.01f) {
+                ((widthMatchedH * activeH0) / nearOpaqueH).coerceIn(0.62f, 1.08f)
+            } else {
+                0.90f
+            }
+            targetH = (tierHeightRatio * nearOpaqueH) / activeH0
+            targetW = targetH * activeAspect
+        } else {
+            tierHeightRatio = 1f
+            targetH = refTargetH
+            targetW = refTargetW
+        }
+        if (targetH < 2.5f) return
+
         val dstW = targetW.roundToInt().coerceAtLeast(1)
         val dstH = targetH.roundToInt().coerceAtLeast(1)
-
-        // Grounded asphalt/gravel contact shadow falling uniformly leftward (upper-right sun)
-        val shadowShiftX = -targetW * 0.11f
-        if (isFar) {
-            drawOval(
-                color = Color(0x88000000).copy(alpha = 0.55f * fogAlpha),
-                topLeft = Offset(x + shadowShiftX - targetW * 0.50f, y - 7f * s),
-                size = Size(targetW * 1.04f, 14f * s)
-            )
+        val bodyH = policeBaseHeight * s * tierHeightRatio
+        val bottomMarginNorm = if (useSheet) {
+            val margins = activeSheet.frameBottomMarginNorm
+            if (margins != null && frameIndex in margins.indices) {
+                margins[frameIndex]
+            } else {
+                4f / activeSheet.frameHeight.toFloat()
+            }
         } else {
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xC0000000), Color(0x55000000), Color.Transparent),
-                    center = Offset(x + shadowShiftX, y + 1f * s),
-                    radius = targetW * 0.62f
-                ),
-                topLeft = Offset(x + shadowShiftX - targetW * 0.58f, y - 9f * s),
-                size = Size(targetW * 1.16f, 20f * s),
-                alpha = fogAlpha
-            )
+            0f
+        }
+        val groundPinOffsetY = if (useSheet) targetH * bottomMarginNorm else 0f
+
+        val spriteImage = if (useSheet) activeSheet.bitmap else sprites.carPolice
+        val spriteSrcOffset = if (useSheet) {
+            IntOffset(frameIndex * activeSheet.frameWidth, 0)
+        } else {
+            IntOffset.Zero
+        }
+        val spriteSrcSize = if (useSheet) {
+            IntSize(activeSheet.frameWidth, activeSheet.frameHeight)
+        } else {
+            IntSize(sprites.carPolice.width, sprites.carPolice.height)
+        }
+
+        // Skip synthetic shadow when the 3D-to-2D PBR sheet already carries a baked ground shadow
+        if (!hasBakedShadow) {
+            val shadowShiftX = -targetW * 0.11f
+            if (isFar) {
+                drawOval(
+                    color = Color(0x88000000).copy(alpha = 0.55f * fogAlpha),
+                    topLeft = Offset(x + shadowShiftX - targetW * 0.50f, y - 7f * s),
+                    size = Size(targetW * 1.04f, 14f * s)
+                )
+            } else {
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xC0000000), Color(0x55000000), Color.Transparent),
+                        center = Offset(x + shadowShiftX, y + 1f * s),
+                        radius = targetW * 0.62f
+                    ),
+                    topLeft = Offset(x + shadowShiftX - targetW * 0.58f, y - 9f * s),
+                    size = Size(targetW * 1.16f, 20f * s),
+                    alpha = fogAlpha
+                )
+            }
         }
 
         val fogFilter = if (fogFactor > 0.05f) {
             val fogTint = lerpColor(Color.White, Color(theme.fogColor), (fogFactor * 0.44f).coerceIn(0f, 0.55f))
             ColorFilter.tint(fogTint, BlendMode.Modulate)
         } else null
-        val perspMatrix = if (horizonY > 0f && y > horizonY + 8f) {
+        val perspMatrix = if (!hasBakedShadow && horizonY > 0f && y > horizonY + 8f) {
             buildHorizonPerspectiveMatrix(
                 screenX = x,
                 groundY = y,
                 vanishingX = vanishingX,
                 horizonY = horizonY,
                 spriteW = targetW,
-                spriteH = targetH,
+                spriteH = bodyH,
                 depthFactor = 0.14f,
                 curveTangent = roadCurve,
                 topTaper = 0.92f
@@ -938,66 +1017,99 @@ private fun DrawScope.drawParkedPatrolCar(
                 transform(perspMatrix)
             }
         }) {
-            drawDirectionalLitSprite(
-                image = bmp,
-                dstW = dstW,
-                dstH = dstH,
-                alpha = fogAlpha,
-                colorFilter = fogFilter,
-                sunLocalSign = 1f,
-                isNight = isNight,
-                enableRelight = !isFar,
-                highlightStrength = 0.14f,
-                shadowStrength = 0.18f
-            )
+            val spriteSunSign = if (flipX) -1f else 1f
+            if (flipX || groundPinOffsetY != 0f) {
+                withTransform({
+                    if (groundPinOffsetY != 0f) {
+                        translate(left = 0f, top = groundPinOffsetY)
+                    }
+                    if (flipX) {
+                        scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+                    }
+                }) {
+                    drawDirectionalLitSprite(
+                        image = spriteImage,
+                        dstW = dstW,
+                        dstH = dstH,
+                        alpha = fogAlpha,
+                        colorFilter = fogFilter,
+                        sunLocalSign = spriteSunSign,
+                        isNight = isNight,
+                        enableRelight = !isFar && !hasBakedShadow,
+                        highlightStrength = 0.14f,
+                        shadowStrength = 0.18f,
+                        srcOffset = spriteSrcOffset,
+                        srcSize = spriteSrcSize
+                    )
+                }
+            } else {
+                drawDirectionalLitSprite(
+                    image = spriteImage,
+                    dstW = dstW,
+                    dstH = dstH,
+                    alpha = fogAlpha,
+                    colorFilter = fogFilter,
+                    sunLocalSign = 1f,
+                    isNight = isNight,
+                    enableRelight = !isFar && !hasBakedShadow,
+                    highlightStrength = 0.14f,
+                    shadowStrength = 0.18f,
+                    srcOffset = spriteSrcOffset,
+                    srcSize = spriteSrcSize
+                )
+            }
+
+            val nearFaceW = if (useSheet) refTargetW * 0.532f else targetW
 
             // Taillight standby glow + synchronized flashing emergency roof lightbar bloom
             if (!isFar) {
                 val tailAlpha = (if (isNight) 0.52f else 0.24f) * fogAlpha
-                val tailY = -targetH * 0.36f
+                val tailY = -bodyH * 0.36f
+                val tailSpan = nearFaceW * 0.35f
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(Color(0xFFFF2A2A).copy(alpha = tailAlpha), Color.Transparent),
-                        center = Offset(-targetW * 0.35f, tailY),
+                        center = Offset(-tailSpan, tailY),
                         radius = 16f * s
                     ),
                     radius = 16f * s,
-                    center = Offset(-targetW * 0.35f, tailY)
+                    center = Offset(-tailSpan, tailY)
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(Color(0xFFFF2A2A).copy(alpha = tailAlpha), Color.Transparent),
-                        center = Offset(targetW * 0.35f, tailY),
+                        center = Offset(tailSpan, tailY),
                         radius = 16f * s
                     ),
                     radius = 16f * s,
-                    center = Offset(targetW * 0.35f, tailY)
+                    center = Offset(tailSpan, tailY)
                 )
             }
 
-            val barY = -targetH * 0.94f
+            val barY = -bodyH * 0.94f
             val barAlpha = (if (isNight) 0.58f else 0.36f) * fogAlpha
+            val barHalfSpan = nearFaceW * 0.14f
             if (isFar) {
-                drawCircle(leftGlow.copy(alpha = barAlpha * 0.7f), 14f * s, Offset(-targetW * 0.14f, barY))
-                drawCircle(rightGlow.copy(alpha = barAlpha * 0.7f), 14f * s, Offset(targetW * 0.14f, barY))
+                drawCircle(leftGlow.copy(alpha = barAlpha * 0.7f), 14f * s, Offset(-barHalfSpan, barY))
+                drawCircle(rightGlow.copy(alpha = barAlpha * 0.7f), 14f * s, Offset(barHalfSpan, barY))
             } else {
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(leftGlow.copy(alpha = barAlpha), Color.Transparent),
-                        center = Offset(-targetW * 0.14f, barY),
+                        center = Offset(-barHalfSpan, barY),
                         radius = 22f * s
                     ),
                     radius = 22f * s,
-                    center = Offset(-targetW * 0.14f, barY)
+                    center = Offset(-barHalfSpan, barY)
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(rightGlow.copy(alpha = barAlpha), Color.Transparent),
-                        center = Offset(targetW * 0.14f, barY),
+                        center = Offset(barHalfSpan, barY),
                         radius = 22f * s
                     ),
                     radius = 22f * s,
-                    center = Offset(targetW * 0.14f, barY)
+                    center = Offset(barHalfSpan, barY)
                 )
             }
         }
@@ -1349,30 +1461,31 @@ fun DrawScope.drawDetailedTrafficCar(
     val isFarDistant = s < 0.30f
 
     if (sprites != null) {
-        // Audited automotive proportions relative to unchanged 166f motorcycle+rider (~1.45m) and current road width
+        // Calibrated real-world automotive proportions relative to 0.86x crouched rider (142.8f = ~1.4m):
+        // Sports Car ~1.0x, Sedan/Police/Taxi ~1.12x-1.16x, Pickup/SUV ~1.39x-1.44x, Minibus ~1.65x, Box Truck ~2.05x
         val bmp: ImageBitmap
         val baseHeight: Float
         if (car.isOncoming) {
             when (car.type) {
-                CarType.SEDAN -> { bmp = sprites.carSedanFront; baseHeight = 172f }
-                CarType.SPORTS_CAR -> { bmp = sprites.carSportsFront; baseHeight = 148f }
-                CarType.SUV -> { bmp = sprites.carSuvFront; baseHeight = 208f }
-                CarType.PICKUP -> { bmp = sprites.carPickupFront; baseHeight = 202f }
-                CarType.MINIBUS -> { bmp = sprites.carMinibusFront; baseHeight = 262f }
-                CarType.TAXI -> { bmp = sprites.carTaxiFront; baseHeight = 184f }
-                CarType.TRUCK -> { bmp = sprites.carTruckFront; baseHeight = 306f }
-                CarType.POLICE_CRUISER -> { bmp = sprites.carPoliceFront; baseHeight = 170f }
+                CarType.SEDAN -> { bmp = sprites.carSedanFront; baseHeight = 160f }
+                CarType.SPORTS_CAR -> { bmp = sprites.carSportsFront; baseHeight = 146f }
+                CarType.SUV -> { bmp = sprites.carSuvFront; baseHeight = 202f }
+                CarType.PICKUP -> { bmp = sprites.carPickupFront; baseHeight = 198f }
+                CarType.MINIBUS -> { bmp = sprites.carMinibusFront; baseHeight = 232f }
+                CarType.TAXI -> { bmp = sprites.carTaxiFront; baseHeight = 166f }
+                CarType.TRUCK -> { bmp = sprites.carTruckFront; baseHeight = 292f }
+                CarType.POLICE_CRUISER -> { bmp = sprites.carPoliceFront; baseHeight = 160f }
             }
         } else {
             when (car.type) {
-                CarType.SEDAN -> { bmp = sprites.carSedan; baseHeight = 176f }
-                CarType.SPORTS_CAR -> { bmp = sprites.carSports; baseHeight = 144f }
-                CarType.SUV -> { bmp = sprites.carSuv; baseHeight = 212f }
-                CarType.PICKUP -> { bmp = sprites.carPickup; baseHeight = 206f }
-                CarType.MINIBUS -> { bmp = sprites.carMinibus; baseHeight = 268f }
-                CarType.TAXI -> { bmp = sprites.carTaxi; baseHeight = 182f }
-                CarType.TRUCK -> { bmp = sprites.carTruck; baseHeight = 314f }
-                CarType.POLICE_CRUISER -> { bmp = sprites.carPolice; baseHeight = 172f }
+                CarType.SEDAN -> { bmp = sprites.carSedan; baseHeight = 164f }
+                CarType.SPORTS_CAR -> { bmp = sprites.carSports; baseHeight = 142f }
+                CarType.SUV -> { bmp = sprites.carSuv; baseHeight = 206f }
+                CarType.PICKUP -> { bmp = sprites.carPickup; baseHeight = 202f }
+                CarType.MINIBUS -> { bmp = sprites.carMinibus; baseHeight = 238f }
+                CarType.TAXI -> { bmp = sprites.carTaxi; baseHeight = 166f }
+                CarType.TRUCK -> { bmp = sprites.carTruck; baseHeight = 298f }
+                CarType.POLICE_CRUISER -> { bmp = sprites.carPolice; baseHeight = 162f }
             }
         }
 

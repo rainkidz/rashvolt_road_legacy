@@ -155,6 +155,9 @@ fun Retro3DCanvas(
             (visibleRoadHeight * roadProportion).coerceIn(54f * density, 96f * density)
         }
         val playerSpriteScale = targetPlayerHeightPx / 166f
+        // Calibrated biker display scale (0.86x of world metric anchor) so crouched ~1.4m rider
+        // sits naturally beside sports cars (~1.0x), sedans (~1.1x), SUVs (~1.4x), and towering box trucks (~2.05x).
+        val bikerSpriteScale = playerSpriteScale * 0.86f
 
         // Calibrate 2-lane highway half-width proportionally so motorcycles have comfortable overtaking corridors beside cars & trucks
         val desiredHalfRoadPx = targetPlayerHeightPx * 3.55f
@@ -580,6 +583,9 @@ fun Retro3DCanvas(
 
             val vpIdx = minOf(drawDistance - 8, 50)
             val horizonVpX = if (projectedPoints[vpIdx].valid) projectedPoints[vpIdx].x else halfW
+            val actorElevScaleFactor = roadSpanY / 735f
+            val playerRoadY = horizonY + baseProjScale * (cameraHeight - baseElev * 0.28f) * actorElevScaleFactor
+            val perspectiveSpanY = playerRoadY - horizonY
 
             // 4. Render Roadside Scenery & Overhead Finish Gantry BACK-TO-FRONT using unified world scale + distant LOD culling
             for (n in drawDistance - 1 downTo 1) {
@@ -614,6 +620,11 @@ fun Retro3DCanvas(
                 val props = segments[rawSegIdx].props
                 if (props.isEmpty()) continue
                 val skipSmallProps = n > 34 || baseScale < 0.075f
+                val propPerspectiveElevationT = if (perspectiveSpanY > 1f) {
+                    ((pt.y - horizonY) / perspectiveSpanY).coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
 
                 for (pIdx in props.indices) {
                     val prop = props[pIdx]
@@ -624,7 +635,7 @@ fun Retro3DCanvas(
                         )
                     ) continue
                     val propX = pt.x + (prop.offsetX * pt.w)
-                    if (propX > -380f && propX < width + 380f) {
+                    if (propX > -520f && propX < width + 520f) {
                         drawDetailedSceneryProp(
                             prop = prop,
                             x = propX,
@@ -640,7 +651,8 @@ fun Retro3DCanvas(
                             raceStarted = gameEngine.raceStarted,
                             countdownStage = gameEngine.countdownStage,
                             goBannerTimer = gameEngine.goBannerTimer,
-                            animTime = animTime
+                            animTime = animTime,
+                            perspectiveElevationT = propPerspectiveElevationT
                         )
                     }
                 }
@@ -683,10 +695,8 @@ fun Retro3DCanvas(
                 activeActors.sortWith(ACTOR_DEPTH_COMPARATOR)
             }
 
-            val actorElevScaleFactor = roadSpanY / 735f
             val maxSegLastIdx = (segments.size - 1).coerceAtLeast(0)
             val maxSegPrevIdx = (segments.size - 2).coerceAtLeast(0)
-            val playerRoadY = horizonY + baseProjScale * (cameraHeight - baseElev * 0.28f) * actorElevScaleFactor
 
             for (aIdx in activeActors.indices) {
                 val entry = activeActors[aIdx]
@@ -771,14 +781,18 @@ fun Retro3DCanvas(
                             val u0 = actorCurveOff + car.x - player.x - gameEngine.cameraFocusOffsetX
                             val u1 = aheadCurveOff + car.x - player.x - gameEngine.cameraFocusOffsetX
                             val dzStep = (aheadRelSeg - relSegFloat).coerceAtLeast(0.25f) * segLength
-                            val relSlope = ((u1 - u0) / dzStep - u0 / dz) * 145f
-                            Math.toDegrees(atan(relSlope.toDouble())).toFloat().coerceIn(-52f, 52f)
+                            // Road curve tangent drives full banking/turning into bends; lateral camera parallax
+                            // uses its own calibrated small gain clamped to ±8.5° so straight-road cars stay parallel to their lane.
+                            val curveSlope = ((u1 - u0) / dzStep) * 145f
+                            val curveAngleDeg = Math.toDegrees(atan(curveSlope.toDouble())).toFloat()
+                            val parallaxSlope = (-u0 / dz) * 34f
+                            val parallaxAngleDeg = Math.toDegrees(atan(parallaxSlope.toDouble())).toFloat().coerceIn(-8.5f, 8.5f)
+                            (curveAngleDeg + parallaxAngleDeg).coerceIn(-52f, 52f)
                         } else {
                             0f
                         }
                         // Screen-space depression factor: 1 = beside the player (~17.5° camera depression),
                         // 0 = at the horizon (~0-4° eye-level). Drives Near<->Far car sheet perspective blend.
-                        val perspectiveSpanY = playerRoadY - horizonY
                         val perspectiveElevationT = if (perspectiveSpanY > 1f) {
                             ((roadY - horizonY) / perspectiveSpanY).coerceIn(0f, 1f)
                         } else {
@@ -824,19 +838,19 @@ fun Retro3DCanvas(
                             opScreenX = roadX + (op.x * roadW) + sideDir * (backU * 14f * density)
                             // Keep overtaken rider parallel slightly aft rather than dropping downward below console
                             opScreenY = (playerAnchorY + backU * (7f * density)).coerceAtMost(viewHeight + 4f * density)
-                            opScale = (playerSpriteScale * (1f - backU * 0.05f)).coerceAtMost(playerSpriteScale * 1.05f)
+                            opScale = (bikerSpriteScale * (1f - backU * 0.05f)).coerceAtMost(bikerSpriteScale * 1.05f)
                             flankAlpha = 1f
                         } else {
                             opScreenX = roadX + (op.x * roadW)
                             opScreenY = (roadY + anchorShift * nearAlign).coerceAtMost(viewHeight + 8f * density)
                             // Match scale to the near-player ground plane so nearby rivals & cars share 1:1 proportions
-                            val roadPerspScale = playerSpriteScale * ((cameraDepth / dz) / anchorProjScale)
-                            val flatNearScale = playerSpriteScale * (cameraOffsetZ / (cameraOffsetZ + relZ * 0.36f).coerceAtLeast(160f))
+                            val roadPerspScale = bikerSpriteScale * ((cameraDepth / dz) / anchorProjScale)
+                            val flatNearScale = bikerSpriteScale * (cameraOffsetZ / (cameraOffsetZ + relZ * 0.36f).coerceAtLeast(160f))
                             opScale = if (abs(relZ) < 230f) {
                                 lerpFloat(roadPerspScale, flatNearScale, nearFactor * 0.85f)
                             } else {
                                 roadPerspScale
-                            }.coerceAtMost(playerSpriteScale * 1.12f)
+                            }.coerceAtMost(bikerSpriteScale * 1.12f)
                             flankAlpha = distanceAlpha
                         }
 
@@ -867,7 +881,7 @@ fun Retro3DCanvas(
                 biker = player,
                 x = playerOffsetX,
                 y = playerAnchorY,
-                scale = playerSpriteScale,
+                scale = bikerSpriteScale,
                 isSelf = true,
                 sprites = sprites,
                 vanishingX = horizonVpX,
