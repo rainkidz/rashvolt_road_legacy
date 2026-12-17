@@ -87,6 +87,27 @@ class GarageRepository(context: Context) {
         /** Static lookup so the race engine can resolve bike stats from a PlayerProfile alone. */
         fun findBike(bikeId: String): BikeModel =
             BIKE_ROSTER.firstOrNull { it.id == bikeId } ?: BIKE_ROSTER.first()
+
+        fun effectiveTopSpeed(bike: BikeModel, profile: PlayerProfile): Float {
+            val engSteps = (profile.engineLevel - 1).coerceIn(0, 4)
+            return bike.baseTopSpeed + engSteps * 12f
+        }
+
+        fun effectiveAccel(bike: BikeModel, profile: PlayerProfile): Float {
+            val engSteps = (profile.engineLevel - 1).coerceIn(0, 4)
+            val gearSteps = (profile.gearboxLevel - 1).coerceIn(0, 4)
+            return bike.baseAccel * 0.78f + engSteps * 4.5f + gearSteps * 7.5f
+        }
+
+        fun effectiveRiderHealth(bike: BikeModel, profile: PlayerProfile): Float {
+            val armorSteps = (profile.armorLevel - 1).coerceIn(0, 4)
+            return 85f + bike.baseArmor * 0.35f + armorSteps * 18f
+        }
+
+        fun effectiveBikeDurability(bike: BikeModel, profile: PlayerProfile): Float {
+            val armorSteps = (profile.armorLevel - 1).coerceIn(0, 4)
+            return 70f + bike.baseArmor * 0.65f + armorSteps * 22f
+        }
     }
 
     private val db = AppDatabase.getDatabase(context)

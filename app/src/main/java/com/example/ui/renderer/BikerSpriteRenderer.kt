@@ -178,6 +178,21 @@ private fun resolveRiderTumbleSheet(
     return sprites.riderTumblePlayer
 }
 
+private fun resolveRiderRemountSheet(
+    sprites: WorldSpriteBundle,
+    biker: Biker,
+    isSelf: Boolean
+): SpriteSheetStrip? {
+    if (isSelf) return sprites.riderRemountPlayer
+    val liveries = sprites.riderRemountRivals
+    if (liveries.isNotEmpty()) {
+        val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
+        val candidate = liveries[idx]
+        if (candidate != null) return candidate
+    }
+    return sprites.riderRemountPlayer
+}
+
 private fun resolveBikerVictorySheet(
     sprites: WorldSpriteBundle,
     biker: Biker,
@@ -486,6 +501,42 @@ fun DrawScope.drawDetailedBikerSprite(
                 )
             }
         }
+    }
+
+    // 5. Compact overhead rival health bar so combat damage progress is immediately readable
+    if (!isSelf && !isFarDistant && !biker.finished && biker.combatAction != CombatAction.WIPEOUT &&
+        (biker.health < biker.maxHealth - 0.5f || biker.hitReactionTimer > 0f || s >= 0.62f)
+    ) {
+        val hpRatio = (biker.health / biker.maxHealth.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val barW = (52f * s).coerceIn(28f, 64f)
+        val barH = (5.5f * s).coerceIn(3.5f, 6.5f)
+        val barLeft = renderX - barW * 0.5f
+        val barTop = y - 168f * renderS
+        val fillCol = when {
+            hpRatio > 0.45f -> Color(0xFF00E676)
+            hpRatio > 0.22f -> Color(0xFFFFD600)
+            else -> Color(0xFFFF1744)
+        }
+        val borderCol = if (biker.hitReactionTimer > 0f) Color(0xFFFF3D00) else Color(0xFFE0E6ED)
+
+        drawRect(
+            color = Color(0xCC0B0E14).copy(alpha = 0.85f * effectiveAlpha),
+            topLeft = Offset(barLeft - 1.5f, barTop - 1.5f),
+            size = Size(barW + 3f, barH + 3f)
+        )
+        if (hpRatio > 0.01f) {
+            drawRect(
+                color = fillCol.copy(alpha = effectiveAlpha),
+                topLeft = Offset(barLeft, barTop),
+                size = Size(barW * hpRatio, barH)
+            )
+        }
+        drawRect(
+            color = borderCol.copy(alpha = 0.90f * effectiveAlpha),
+            topLeft = Offset(barLeft - 1.5f, barTop - 1.5f),
+            size = Size(barW + 3f, barH + 3f),
+            style = Stroke(width = 1.2f)
+        )
     }
 }
 
@@ -1610,9 +1661,13 @@ private fun DrawScope.drawDetailedWipeout(
         }
     }
 
+    val isRemountAnim = biker.isRemounting && sprites != null
+    val remountSheet = if (isRemountAnim) resolveRiderRemountSheet(sprites!!, biker, isSelf) else null
+    val hasActiveRemountSheet = isRemountAnim && remountSheet != null && remountSheet.frameWidth > 0 && remountSheet.frameHeight > 0
+
     // 2. Fallen 3D bike wreck (bike ONLY, matching biker's livery) + altitude shadow when airborne
-    val bikeWreckStrip = if (sprites != null) resolveBikeWreckSprite(sprites, biker, isSelf) else null
-    val bikeHasBakedGroundShadow = bikeWreckStrip?.hasBakedShadow == true && biker.wipeoutBikeHeight < 2f
+    val bikeWreckStrip = if (sprites != null && !hasActiveRemountSheet) resolveBikeWreckSprite(sprites, biker, isSelf) else null
+    val bikeHasBakedGroundShadow = hasActiveRemountSheet || (bikeWreckStrip?.hasBakedShadow == true && biker.wipeoutBikeHeight < 2f)
     val bikePitchOffset = biker.wipeoutBikePitchDeg * 0.48f * dirSign
     val liftUprightRot = -dirSign * 26f * liftEase
     val bikeRotDeg = biker.wipeoutBikeRollDeg * 0.26f + bikePitchOffset + liftUprightRot
@@ -1788,8 +1843,9 @@ private fun DrawScope.drawDetailedWipeout(
 
     // Beat 1: 5-frame rider-only tumble sheet (0: airborne launch, 1: somersault, 2: skid, 3: roll, 4: push-up)
     // Beat 2: sprint back to fallen bike via riderRunSheet
+    // Beat 3: dedicated 4-frame remount sheet (crouch grip -> hoist -> swing leg -> seated ready)
     val progress = (elapsed / totalDur).coerceIn(0f, 1f)
-    val tumbleProgress = (progress / 0.76f).coerceIn(0f, 1f)
+    val tumbleProgress = (progress / 0.70f).coerceIn(0f, 1f)
     val frameIdx = when {
         tumbleProgress < 0.20f -> 0
         tumbleProgress < 0.40f -> 1
@@ -1797,10 +1853,10 @@ private fun DrawScope.drawDetailedWipeout(
         tumbleProgress < 0.80f -> 3
         else -> 4
     }
-    val isRunningBack = (biker.isRunningToBike || progress >= 0.76f) && liftPhase < 0.72f
+    val isRunningBack = !hasActiveRemountSheet && (biker.isRunningToBike || progress >= 0.70f) && liftPhase < 0.72f
     val runSheet = if (isRunningBack) sprites?.riderRunSheet else null
-    val riderTumbleSheet = if (!isRunningBack && sprites != null) resolveRiderTumbleSheet(sprites, biker, isSelf) else null
-    val activeHasBakedGroundShadow = runSheet != null && runSheet.hasBakedShadow && biker.wipeoutRiderHeight < 2f
+    val riderTumbleSheet = if (!hasActiveRemountSheet && !isRunningBack && sprites != null) resolveRiderTumbleSheet(sprites, biker, isSelf) else null
+    val activeHasBakedGroundShadow = hasActiveRemountSheet || (runSheet != null && runSheet.hasBakedShadow && biker.wipeoutRiderHeight < 2f)
 
     // Separate altitude-scaled dark ground shadow directly below the airborne/tumbling rider
     if (!activeHasBakedGroundShadow) {
@@ -1839,7 +1895,41 @@ private fun DrawScope.drawDetailedWipeout(
         }
     }
 
-    if (sprites != null) {
+    if (hasActiveRemountSheet && remountSheet != null) {
+        val remountFrame = (biker.remountProgress * remountSheet.frameCount).toInt().coerceIn(0, remountSheet.frameCount - 1)
+        val flipRemountX = dirSign < 0f
+        val cellH = 176f * s
+        val aspect = remountSheet.frameWidth.toFloat() / remountSheet.frameHeight.toFloat()
+        val dstW = (cellH * aspect).roundToInt().coerceAtLeast(1)
+        val dstH = cellH.roundToInt().coerceAtLeast(1)
+        val margins = remountSheet.frameBottomMarginNorm
+        val marginNorm = if (margins != null && remountFrame in margins.indices) margins[remountFrame] else 0.03f
+        val groundPinY = if (remountSheet.hasBakedShadow) cellH * marginNorm else 0f
+        val sunLocalSign = if (flipRemountX) -1f else 1f
+        val anchorX = lerpFloat(bikeX, x, biker.remountProgress.coerceIn(0f, 1f))
+
+        withTransform({
+            translate(left = anchorX, top = y + groundPinY)
+            if (flipRemountX) {
+                scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+            }
+        }) {
+            drawDirectionalLitSprite(
+                image = remountSheet.bitmap,
+                dstW = dstW,
+                dstH = dstH,
+                alpha = distanceAlpha.coerceIn(0f, 1f),
+                colorFilter = characterColorFilter,
+                sunLocalSign = sunLocalSign,
+                isNight = isNight,
+                enableRelight = !isFarDistant,
+                highlightStrength = if (flipRemountX) 0.22f else 0.14f,
+                shadowStrength = if (flipRemountX) 0.26f else 0.16f,
+                srcOffset = IntOffset(remountFrame * remountSheet.frameWidth, 0),
+                srcSize = IntSize(remountSheet.frameWidth, remountSheet.frameHeight)
+            )
+        }
+    } else if (sprites != null) {
         val wipeoutFadeOut = ((liftPhase - 0.66f) / 0.30f).coerceIn(0f, 1f)
         val wipeoutAlpha = ((1f - wipeoutFadeOut) * distanceAlpha).coerceIn(0f, 1f)
         if (wipeoutAlpha > 0.02f) {
@@ -1919,7 +2009,7 @@ private fun DrawScope.drawDetailedWipeout(
             }
         }
 
-        // Beat 3 finale: Smooth handoff into upright 3D livery lean sheet (col 0, row 0) — ZERO legacy white sprites
+        // Beat 3 fallback handoff when remountSheet is unavailable
         if (liftPhase > 0.62f) {
             val mountU = ((liftPhase - 0.62f) / 0.38f).coerceIn(0f, 1f)
             val leanSheet = resolveBikerLeanSheet(sprites, biker, isSelf)

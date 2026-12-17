@@ -253,7 +253,7 @@ fun GarageScreen(
 
             // Tab Content
             when (selectedTab) {
-                "BIKES" -> BikesTabContent(garageRepo = garageRepo, unlockedBikes = unlockedBikes, selectedBikeId = profile.selectedBikeId, cash = profile.cash)
+                "BIKES" -> BikesTabContent(garageRepo = garageRepo, unlockedBikes = unlockedBikes, profile = profile)
                 "WEAPONS" -> WeaponsTabContent(garageRepo = garageRepo, unlockedWeapons = unlockedWeapons, selectedWeapon = profile.selectedWeapon, cash = profile.cash)
                 "TUNING" -> TuningTabContent(garageRepo = garageRepo, profile = profile)
             }
@@ -287,7 +287,13 @@ private fun TabButton(
 }
 
 @Composable
-private fun BikesTabContent(garageRepo: GarageRepository, unlockedBikes: Set<String>, selectedBikeId: String, cash: Int) {
+private fun BikesTabContent(
+    garageRepo: GarageRepository,
+    unlockedBikes: Set<String>,
+    profile: com.example.data.PlayerProfile
+) {
+    val selectedBikeId = profile.selectedBikeId
+    val cash = profile.cash
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -295,6 +301,10 @@ private fun BikesTabContent(garageRepo: GarageRepository, unlockedBikes: Set<Str
         items(garageRepo.bikeRoster) { bike ->
             val isUnlocked = unlockedBikes.contains(bike.id)
             val isSelected = bike.id == selectedBikeId
+            val tunedSpeed = GarageRepository.effectiveTopSpeed(bike, profile).toInt()
+            val speedBonus = tunedSpeed - bike.baseTopSpeed.toInt()
+            val tunedAccel = GarageRepository.effectiveAccel(bike, profile).toInt()
+            val tunedArmor = GarageRepository.effectiveBikeDurability(bike, profile).toInt()
 
             Card(
                 colors = CardDefaults.cardColors(containerColor = RetroPanel),
@@ -345,9 +355,19 @@ private fun BikesTabContent(garageRepo: GarageRepository, unlockedBikes: Set<Str
                     Spacer(modifier = Modifier.height(6.dp))
 
                     // Stats progress
-                    StatRow(label = "Top Speed", ratio = bike.baseTopSpeed / 300f, value = "${bike.baseTopSpeed.toInt()} km/h")
-                    StatRow(label = "Akselerasi", ratio = bike.baseAccel / 100f, value = "${bike.baseAccel.toInt()}")
-                    StatRow(label = "Bodi / Armor", ratio = bike.baseArmor / 150f, value = "${bike.baseArmor.toInt()}")
+                    if (isSelected) {
+                        StatRow(
+                            label = "Top Speed",
+                            ratio = tunedSpeed / 345f,
+                            value = if (speedBonus > 0) "$tunedSpeed km/h (+$speedBonus)" else "$tunedSpeed km/h"
+                        )
+                        StatRow(label = "Akselerasi", ratio = tunedAccel / 120f, value = "$tunedAccel")
+                        StatRow(label = "Bodi / Armor", ratio = tunedArmor / 245f, value = "$tunedArmor")
+                    } else {
+                        StatRow(label = "Top Speed", ratio = bike.baseTopSpeed / 345f, value = "${bike.baseTopSpeed.toInt()} km/h")
+                        StatRow(label = "Akselerasi", ratio = bike.baseAccel / 120f, value = "${bike.baseAccel.toInt()}")
+                        StatRow(label = "Bodi / Armor", ratio = bike.baseArmor / 150f, value = "${bike.baseArmor.toInt()}")
+                    }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -478,12 +498,60 @@ private fun WeaponsTabContent(garageRepo: GarageRepository, unlockedWeapons: Set
 
 @Composable
 private fun TuningTabContent(garageRepo: GarageRepository, profile: com.example.data.PlayerProfile) {
+    val activeBike = GarageRepository.findBike(profile.selectedBikeId)
+    val effSpeed = GarageRepository.effectiveTopSpeed(activeBike, profile).toInt()
+    val effAccel = GarageRepository.effectiveAccel(activeBike, profile).toInt()
+    val effRiderHp = GarageRepository.effectiveRiderHealth(activeBike, profile).toInt()
+    val effBikeArmor = GarageRepository.effectiveBikeDurability(activeBike, profile).toInt()
+    val nitroSteps = (profile.nitroLevel - 1).coerceIn(0, 4)
+    val nitroDrain = (38f - nitroSteps * 4.5f).coerceAtLeast(18f)
+    val nitroSec = 100f / nitroDrain
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1E2B)),
+            border = androidx.compose.foundation.BorderStroke(1.2.dp, CyberCyan.copy(alpha = 0.7f)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "AKTIF: ${activeBike.name.uppercase()}",
+                        color = CyberCyan,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                    Text(
+                        text = "${activeBike.engineCc}cc",
+                        color = NeonAmber,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(text = "Top: $effSpeed km/h", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(text = "Accel: $effAccel", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(text = "HP: $effRiderHp", color = HealthGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(text = "Armor: $effBikeArmor", color = NeonOrange, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(text = "NOS: ${String.format("%.1f", nitroSec)}s", color = CyberCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
         Text(
             text = "UPGRADE KOMPONEN MOTOR (Biaya: $350 per Level)",
             color = Color.Gray,

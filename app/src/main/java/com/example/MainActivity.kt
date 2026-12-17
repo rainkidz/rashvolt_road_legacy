@@ -133,12 +133,7 @@ class MainActivity : ComponentActivity() {
         keyShiftLeftHeld = false
         keyShiftRightHeld = false
         keyNitroNHeld = false
-        activeRaceEngine?.apply {
-            keySteerInput = 0f
-            keyThrottleInput = false
-            keyBrakeInput = false
-            keyNitroInput = false
-        }
+        activeRaceEngine?.resetAllInputs()
     }
 
     private fun syncHeldKeysToEngine(engine: RoadRashGameEngine) {

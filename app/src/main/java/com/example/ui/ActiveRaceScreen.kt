@@ -12,6 +12,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,17 +75,20 @@ fun ActiveRaceScreen(
     var resultsRecorded by remember(raceRunKey) { mutableStateOf(false) }
 
     DisposableEffect(gameEngine) {
+        gameEngine.resetAllInputs()
         onActiveRaceEngineChanged(gameEngine)
         soundEngine.isPaused = false
         soundEngine.startEngineSound()
         onDispose {
+            gameEngine.resetAllInputs()
+            gameEngine.dispose()
             soundEngine.isPaused = false
             onActiveRaceEngineChanged(null)
             soundEngine.stopEngineSound()
         }
     }
 
-    LaunchedEffect(isPaused, isFinished) {
+    LaunchedEffect(gameEngine, isPaused, isFinished) {
         soundEngine.isPaused = isPaused || isFinished
     }
 
@@ -121,7 +125,7 @@ fun ActiveRaceScreen(
         }
     }
 
-    LaunchedEffect(isFinished) {
+    LaunchedEffect(gameEngine, isFinished) {
         if (isFinished && !resultsRecorded) {
             val rewards = gameEngine.calculateRewards()
             garageRepo.recordRaceResult(
@@ -148,31 +152,33 @@ fun ActiveRaceScreen(
             (if (isLandscape) 146.dp else 130.dp).toPx()
         } + navBarBottomPx
 
-        // Photorealistic 3D Highway World, Wet Puddles, Dense Pine Scenery & Foreground Player Superbike
-        Retro3DCanvas(
-            gameEngine = gameEngine,
-            frameTickState = frameTickState,
-            crtFilterEnabled = profile.crtFilterEnabled,
-            dashboardBottomPx = dashboardBottomPx,
-            isLandscape = isLandscape,
-            modifier = Modifier.fillMaxSize()
-        )
+        key(raceRunKey) {
+            // Photorealistic 3D Highway World, Wet Puddles, Dense Pine Scenery & Foreground Player Superbike
+            Retro3DCanvas(
+                gameEngine = gameEngine,
+                frameTickState = frameTickState,
+                crtFilterEnabled = profile.crtFilterEnabled,
+                dashboardBottomPx = dashboardBottomPx,
+                isLandscape = isLandscape,
+                modifier = Modifier.fillMaxSize()
+            )
 
-        // Symmetrical Classic Dashboard Console, Twin Live Mirrors & Translucent Floating Edge Controls
-        GameHud(
-            gameEngine = gameEngine,
-            frameTickState = frameTickState,
-            hudRefreshTickState = hudRefreshTickState,
-            isLandscape = isLandscape,
-            isPaused = isPaused,
-            onPauseRace = {
-                if (!isFinished) {
-                    isMutedState = soundEngine.isMuted
-                    isPaused = true
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+            // Symmetrical Classic Dashboard Console, Twin Live Mirrors & Translucent Floating Edge Controls
+            GameHud(
+                gameEngine = gameEngine,
+                frameTickState = frameTickState,
+                hudRefreshTickState = hudRefreshTickState,
+                isLandscape = isLandscape,
+                isPaused = isPaused,
+                onPauseRace = {
+                    if (!isFinished) {
+                        isMutedState = soundEngine.isMuted
+                        isPaused = true
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // Pause Menu Overlay (Resume, Sound, Restart, Exit Game)
         if (isPaused && !isFinished) {
@@ -201,6 +207,7 @@ fun ActiveRaceScreen(
             RaceResultsDialog(
                 gameEngine = gameEngine,
                 onRematch = {
+                    soundEngine.isPaused = false
                     resultsRecorded = false
                     isPaused = false
                     raceRunKey++

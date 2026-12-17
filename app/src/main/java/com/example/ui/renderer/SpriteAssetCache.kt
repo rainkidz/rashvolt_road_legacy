@@ -124,6 +124,8 @@ data class WorldSpriteBundle(
     val bikeWreckRivals: List<SpriteSheetStrip?> = emptyList(),
     val riderTumblePlayer: SpriteSheetStrip? = null,
     val riderTumbleRivals: List<SpriteSheetStrip?> = emptyList(),
+    val riderRemountPlayer: SpriteSheetStrip? = null,
+    val riderRemountRivals: List<SpriteSheetStrip?> = emptyList(),
     val riderRunSheet: SpriteSheetStrip? = null,
     val riderVictorySheet: SpriteSheetStrip? = null,
     val rivalVictorySheets: List<SpriteSheetStrip?> = emptyList(),
@@ -289,6 +291,11 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
     val riderTumbleGreenBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_tumble_green)
     val riderTumbleOrangeBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_tumble_orange)
     val riderTumblePurpleBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_tumble_purple)
+    val riderRemountPlayerBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_remount_player)
+    val riderRemountBlueBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_remount_blue)
+    val riderRemountGreenBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_remount_green)
+    val riderRemountOrangeBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_remount_orange)
+    val riderRemountPurpleBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_remount_purple)
     val riderRunSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run)
     val riderVictorySheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_victory)
     val rivalVictoryBlueSheetBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rival_victory_blue)
@@ -456,6 +463,11 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
         riderTumbleGreenBmp,
         riderTumbleOrangeBmp,
         riderTumblePurpleBmp,
+        riderRemountPlayerBmp,
+        riderRemountBlueBmp,
+        riderRemountGreenBmp,
+        riderRemountOrangeBmp,
+        riderRemountPurpleBmp,
         riderRunSheetBmp,
         riderVictorySheetBmp,
         rivalVictoryBlueSheetBmp,
@@ -787,6 +799,43 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
                 rowCount = 1,
                 maxAngleDeg = 0f,
                 hasBakedShadow = false
+            )
+        )
+        val riderRemountPlayer = buildCarTurnSheetStrip(
+            bitmap = riderRemountPlayerBmp,
+            frameCount = 4,
+            rowCount = 1,
+            maxAngleDeg = 0f,
+            hasBakedShadow = true
+        )
+        val riderRemountRivals: List<SpriteSheetStrip?> = listOf(
+            buildCarTurnSheetStrip(
+                bitmap = riderRemountBlueBmp,
+                frameCount = 4,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = true
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = riderRemountGreenBmp,
+                frameCount = 4,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = true
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = riderRemountOrangeBmp,
+                frameCount = 4,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = true
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = riderRemountPurpleBmp,
+                frameCount = 4,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = true
             )
         )
         val riderRunSheet = buildCarTurnSheetStrip(
@@ -1408,6 +1457,8 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             bikeWreckRivals = bikeWreckRivals,
             riderTumblePlayer = riderTumblePlayer,
             riderTumbleRivals = riderTumbleRivals,
+            riderRemountPlayer = riderRemountPlayer,
+            riderRemountRivals = riderRemountRivals,
             riderRunSheet = riderRunSheet,
             riderVictorySheet = riderVictorySheet,
             rivalVictorySheets = rivalVictorySheets,

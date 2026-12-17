@@ -8,10 +8,10 @@ enum class WeaponType(
     val iconName: String,
     val price: Int
 ) {
-    FISTS("Bare Knuckles", 15f, 1.2f, 1.0f, "fist", 0),
-    BATON("Police Baton", 25f, 1.4f, 1.4f, "baton", 400),
-    CHAIN("Heavy Iron Chain", 35f, 1.8f, 1.8f, "chain", 850),
-    CROWBAR("Titanium Crowbar", 45f, 1.6f, 2.2f, "crowbar", 1400)
+    FISTS("Bare Knuckles", 19f, 1.2f, 1.0f, "fist", 0),
+    BATON("Police Baton", 25f, 1.4f, 1.15f, "baton", 400),
+    CHAIN("Heavy Iron Chain", 31f, 1.8f, 1.30f, "chain", 850),
+    CROWBAR("Titanium Crowbar", 36f, 1.6f, 1.45f, "crowbar", 1400)
 }
 
 enum class CombatAction {
@@ -306,6 +306,8 @@ data class Biker(
     var wipeoutBikeLiftPhase: Float = 0f,
     var isRunningToBike: Boolean = false,
     var runBackDirX: Float = 0f,
+    var isRemounting: Boolean = false,
+    var remountProgress: Float = 0f,
     var wheelPhase: Float = 0f,
     var isAccelerating: Boolean = false,
     var isBraking: Boolean = false,

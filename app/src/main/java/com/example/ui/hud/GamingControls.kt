@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -133,7 +134,8 @@ fun LeftHandlebarControlCluster(
             onPress = { gameEngine.brakeInput = true },
             onRelease = { gameEngine.brakeInput = false },
             width = if (isLandscape) 124.dp else 100.dp,
-            height = if (isLandscape) 48.dp else 44.dp
+            height = if (isLandscape) 48.dp else 44.dp,
+            inputKey = gameEngine
         )
     }
 }
@@ -151,8 +153,9 @@ fun AnalogSteeringThumbPad(
     padHeight: Dp,
     modifier: Modifier = Modifier
 ) {
-    var rawSteer by remember { mutableFloatStateOf(0f) }
-    var isEngaged by remember { mutableStateOf(false) }
+    val currentEngine by rememberUpdatedState(gameEngine)
+    var rawSteer by remember(gameEngine) { mutableFloatStateOf(0f) }
+    var isEngaged by remember(gameEngine) { mutableStateOf(false) }
 
     val displayTarget = if (isEngaged) rawSteer else steerValue
     val showEngaged = isEngaged || abs(steerValue) > 0.05f
@@ -163,9 +166,9 @@ fun AnalogSteeringThumbPad(
         label = "steer_puck"
     )
 
-    DisposableEffect(Unit) {
+    DisposableEffect(gameEngine) {
         onDispose {
-            gameEngine.steerInput = 0f
+            currentEngine.steerInput = 0f
         }
     }
 
@@ -180,27 +183,28 @@ fun AnalogSteeringThumbPad(
     Box(
         modifier = modifier
             .size(width = padWidth, height = padHeight)
-            .pointerInput(Unit) {
+            .pointerInput(gameEngine) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     isEngaged = true
                     rawSteer = computeSteer(down.position.x, size.width.toFloat())
-                    gameEngine.steerInput = rawSteer
-
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val activePointer = event.changes.firstOrNull { it.id == down.id }
-                        if (activePointer == null || !activePointer.pressed) {
-                            break
+                    currentEngine.steerInput = rawSteer
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val activePointer = event.changes.firstOrNull { it.id == down.id }
+                            if (activePointer == null || !activePointer.pressed) {
+                                break
+                            }
+                            rawSteer = computeSteer(activePointer.position.x, size.width.toFloat())
+                            currentEngine.steerInput = rawSteer
+                            activePointer.consume()
                         }
-                        rawSteer = computeSteer(activePointer.position.x, size.width.toFloat())
-                        gameEngine.steerInput = rawSteer
-                        activePointer.consume()
+                    } finally {
+                        isEngaged = false
+                        rawSteer = 0f
+                        currentEngine.steerInput = 0f
                     }
-
-                    isEngaged = false
-                    rawSteer = 0f
-                    gameEngine.steerInput = 0f
                 }
             }
     ) {
@@ -374,9 +378,12 @@ fun ChamferedBrakePedal(
     onRelease: () -> Unit,
     width: Dp,
     height: Dp,
+    inputKey: Any = Unit,
     modifier: Modifier = Modifier
 ) {
-    var pressed by remember { mutableStateOf(false) }
+    val currentOnPress by rememberUpdatedState(onPress)
+    val currentOnRelease by rememberUpdatedState(onRelease)
+    var pressed by remember(inputKey) { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
         animationSpec = spring(stiffness = 900f),
@@ -386,8 +393,8 @@ fun ChamferedBrakePedal(
         chamferedHudShape(cutTopStart = 0.14f, cutTopEnd = 0.34f, cutBottomStart = 0.22f, cutBottomEnd = 0.10f)
     }
 
-    DisposableEffect(Unit) {
-        onDispose { onRelease() }
+    DisposableEffect(inputKey) {
+        onDispose { currentOnRelease() }
     }
 
     Box(
@@ -399,18 +406,21 @@ fun ChamferedBrakePedal(
             }
             .clip(shape)
             .testTag("brake_button")
-            .pointerInput(Unit) {
+            .pointerInput(inputKey) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     pressed = true
-                    onPress()
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val pointer = event.changes.firstOrNull { it.id == down.id }
-                        if (pointer == null || !pointer.pressed) break
+                    currentOnPress()
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val pointer = event.changes.firstOrNull { it.id == down.id }
+                            if (pointer == null || !pointer.pressed) break
+                        }
+                    } finally {
+                        pressed = false
+                        currentOnRelease()
                     }
-                    pressed = false
-                    onRelease()
                 }
             },
         contentAlignment = Alignment.Center
@@ -507,6 +517,7 @@ fun SweptCombatAndThrottleArc(
                         chamferedHudShape(cutTopStart = 0.28f, cutTopEnd = 0.08f, cutBottomStart = 0.08f, cutBottomEnd = 0.22f)
                     },
                     onTrigger = { gameEngine.triggerPlayerAttack(CombatAction.WEAPON_ATTACK) },
+                    inputKey = gameEngine,
                     modifier = Modifier
                         .offset(y = (-12).dp)
                         .size(width = combatW, height = combatH)
@@ -522,6 +533,7 @@ fun SweptCombatAndThrottleArc(
                     chamferedHudShape(cutTopStart = 0.24f, cutTopEnd = 0.12f, cutBottomStart = 0.10f, cutBottomEnd = 0.22f)
                 },
                 onTrigger = { gameEngine.triggerSmartAttack(isKick = false) },
+                inputKey = gameEngine,
                 modifier = Modifier
                     .offset(y = (-6).dp)
                     .size(width = combatW, height = combatH)
@@ -536,6 +548,7 @@ fun SweptCombatAndThrottleArc(
                     chamferedHudShape(cutTopStart = 0.14f, cutTopEnd = 0.28f, cutBottomStart = 0.18f, cutBottomEnd = 0.08f)
                 },
                 onTrigger = { gameEngine.triggerSmartAttack(isKick = true) },
+                inputKey = gameEngine,
                 modifier = Modifier
                     .size(width = combatW, height = combatH)
                     .testTag("kick_button")
@@ -554,6 +567,7 @@ fun SweptCombatAndThrottleArc(
                 onRelease = { gameEngine.nitroInput = false },
                 width = nosW,
                 height = nosH,
+                inputKey = gameEngine,
                 modifier = Modifier.offset(y = (-4).dp)
             )
 
@@ -563,7 +577,8 @@ fun SweptCombatAndThrottleArc(
                 onPress = { gameEngine.throttleInput = true },
                 onRelease = { gameEngine.throttleInput = false },
                 width = gasW,
-                height = gasH
+                height = gasH,
+                inputKey = gameEngine
             )
         }
     }
@@ -576,9 +591,11 @@ private fun TacticalCombatTrigger(
     accentColor: Color,
     shape: Shape,
     onTrigger: () -> Unit,
+    inputKey: Any = Unit,
     modifier: Modifier = Modifier
 ) {
-    var pressed by remember { mutableStateOf(false) }
+    val currentOnTrigger by rememberUpdatedState(onTrigger)
+    var pressed by remember(inputKey) { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.90f else 1f,
         animationSpec = spring(stiffness = 1000f),
@@ -601,17 +618,20 @@ private fun TacticalCombatTrigger(
                     }
                 )
             )
-            .pointerInput(Unit) {
+            .pointerInput(inputKey) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     pressed = true
-                    onTrigger()
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val pointer = event.changes.firstOrNull { it.id == down.id }
-                        if (pointer == null || !pointer.pressed) break
+                    currentOnTrigger()
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val pointer = event.changes.firstOrNull { it.id == down.id }
+                            if (pointer == null || !pointer.pressed) break
+                        }
+                    } finally {
+                        pressed = false
                     }
-                    pressed = false
                 }
             },
         contentAlignment = Alignment.Center
@@ -665,9 +685,12 @@ private fun NitroWedgeTrigger(
     onRelease: () -> Unit,
     width: Dp,
     height: Dp,
+    inputKey: Any = Unit,
     modifier: Modifier = Modifier
 ) {
-    var pressed by remember { mutableStateOf(false) }
+    val currentOnPress by rememberUpdatedState(onPress)
+    val currentOnRelease by rememberUpdatedState(onRelease)
+    var pressed by remember(inputKey) { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.92f else 1f,
         animationSpec = spring(stiffness = 950f),
@@ -677,8 +700,8 @@ private fun NitroWedgeTrigger(
         chamferedHudShape(cutTopStart = 0.30f, cutTopEnd = 0.08f, cutBottomStart = 0.12f, cutBottomEnd = 0.22f)
     }
 
-    DisposableEffect(Unit) {
-        onDispose { onRelease() }
+    DisposableEffect(inputKey) {
+        onDispose { currentOnRelease() }
     }
 
     Box(
@@ -690,18 +713,21 @@ private fun NitroWedgeTrigger(
             }
             .clip(shape)
             .testTag("nitro_button")
-            .pointerInput(Unit) {
+            .pointerInput(inputKey) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     pressed = true
-                    onPress()
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val pointer = event.changes.firstOrNull { it.id == down.id }
-                        if (pointer == null || !pointer.pressed) break
+                    currentOnPress()
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val pointer = event.changes.firstOrNull { it.id == down.id }
+                            if (pointer == null || !pointer.pressed) break
+                        }
+                    } finally {
+                        pressed = false
+                        currentOnRelease()
                     }
-                    pressed = false
-                    onRelease()
                 }
             },
         contentAlignment = Alignment.Center
@@ -761,9 +787,12 @@ private fun SculptedGasTrigger(
     onRelease: () -> Unit,
     width: Dp,
     height: Dp,
+    inputKey: Any = Unit,
     modifier: Modifier = Modifier
 ) {
-    var pressed by remember { mutableStateOf(false) }
+    val currentOnPress by rememberUpdatedState(onPress)
+    val currentOnRelease by rememberUpdatedState(onRelease)
+    var pressed by remember(inputKey) { mutableStateOf(false) }
     val gasEngaged = pressed || isActive
     val scale by animateFloatAsState(
         targetValue = if (gasEngaged) 0.94f else 1f,
@@ -774,8 +803,8 @@ private fun SculptedGasTrigger(
         chamferedHudShape(cutTopStart = 0.34f, cutTopEnd = 0.10f, cutBottomStart = 0.10f, cutBottomEnd = 0.18f)
     }
 
-    DisposableEffect(Unit) {
-        onDispose { onRelease() }
+    DisposableEffect(inputKey) {
+        onDispose { currentOnRelease() }
     }
 
     Box(
@@ -787,18 +816,21 @@ private fun SculptedGasTrigger(
             }
             .clip(shape)
             .testTag("throttle_button")
-            .pointerInput(Unit) {
+            .pointerInput(inputKey) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     pressed = true
-                    onPress()
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val pointer = event.changes.firstOrNull { it.id == down.id }
-                        if (pointer == null || !pointer.pressed) break
+                    currentOnPress()
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val pointer = event.changes.firstOrNull { it.id == down.id }
+                            if (pointer == null || !pointer.pressed) break
+                        }
+                    } finally {
+                        pressed = false
+                        currentOnRelease()
                     }
-                    pressed = false
-                    onRelease()
                 }
             },
         contentAlignment = Alignment.Center

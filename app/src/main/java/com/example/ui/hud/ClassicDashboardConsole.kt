@@ -180,21 +180,23 @@ private fun RetroStatusBarStrip(
     @Suppress("UNUSED_VARIABLE")
     val tick = refreshTick
     val panelHeight = if (isLandscape) 48.dp else 44.dp
-    val barHeight = if (isLandscape) 7.dp else 6.dp
+    val barHeight = if (isLandscape) 9.dp else 8.dp
     val primaryFont = if (isLandscape) 9.sp else 7.5.sp
     val secondaryFont = if (isLandscape) 8.sp else 6.8.sp
 
+    val playerHpPct = ((playerHealth / player.maxHealth).coerceIn(0f, 1f) * 100f).roundToInt()
     val bikeHpPct = ((playerBikeHealth / player.maxBikeHealth).coerceIn(0f, 1f) * 100f).roundToInt()
     val mins = (raceTimeSec / 60).toInt()
     val secs = (raceTimeSec % 60).toInt()
     val timeStr = String.format("%02d:%02d", mins, secs)
 
+    val rivalHpPct = if (rival != null) ((rival.health / rival.maxHealth).coerceIn(0f, 1f) * 100f).roundToInt() else 0
     val rivalStatusText = when {
         rival == null -> "CLEAR"
-        rival.isPolice -> "POLICE"
-        abs(rival.z - player.z) < 220f -> "IN RANGE"
-        rival.z > player.z -> "+${((rival.z - player.z) / 15f).roundToInt()}M"
-        else -> "-${((player.z - rival.z) / 15f).roundToInt()}M"
+        rival.isPolice -> "POLICE $rivalHpPct%"
+        abs(rival.z - player.z) < 220f -> "HP $rivalHpPct% DUEL"
+        rival.z > player.z -> "HP $rivalHpPct% +${((rival.z - player.z) / 15f).roundToInt()}M"
+        else -> "HP $rivalHpPct% -${((player.z - rival.z) / 15f).roundToInt()}M"
     }
 
     Row(
@@ -207,10 +209,10 @@ private fun RetroStatusBarStrip(
             barRatio = (playerHealth / player.maxHealth).coerceIn(0f, 1f),
             barOverrideColor = null,
             line1 = player.name.uppercase(),
-            line2 = "${formatOrdinal(playerRank)} PLACE",
+            line2 = "HP $playerHpPct% • ${formatOrdinal(playerRank)}",
             line1Color = Color.White,
-            line2Color = Color(0xFFD5DCE4),
-            borderColor = HudBarBorder,
+            line2Color = if (playerHpPct > 25) Color(0xFFD5DCE4) else DashLedRed,
+            borderColor = if (player.hitReactionTimer > 0f) DashLedRed else HudBarBorder,
             panelHeight = panelHeight,
             barHeight = barHeight,
             primaryFont = primaryFont,
@@ -259,7 +261,7 @@ private fun RetroStatusBarStrip(
             line2 = rivalStatusText,
             line1Color = if (rival?.isPolice == true) Color(0xFFFF8A80) else Color.White,
             line2Color = if (rival?.isPolice == true) DashLedRed else DashLedYellow,
-            borderColor = if (rival?.isPolice == true) DashLedRed else HudBarBorder,
+            borderColor = if (rival != null && (rival.isPolice || rival.hitReactionTimer > 0f)) DashLedRed else HudBarBorder,
             panelHeight = panelHeight,
             barHeight = barHeight,
             primaryFont = primaryFont,
