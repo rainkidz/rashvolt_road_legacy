@@ -109,6 +109,7 @@ private fun resolveBikerPunchSheet(
     isSelf: Boolean
 ): SpriteSheetStrip {
     if (isSelf) return sprites.playerPunchSheet
+    if (biker.isPolice && sprites.policeBatonPunchSheet != null) return sprites.policeBatonPunchSheet
     val liveries = sprites.rivalPunchSheets
     if (liveries.isNotEmpty()) {
         val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
@@ -198,28 +199,29 @@ private fun resolveRiderRunSheet(
     biker: Biker,
     isSelf: Boolean
 ): SpriteSheetStrip? {
-    val runningTowardCamera = biker.runBackDirZ < -4f
+    val runningSideways = abs(biker.runBackDirX) > 0.35f && abs(biker.runBackDirZ) < 18f
+    val runningTowardCamera = !runningSideways && biker.runBackDirZ < -4f
     if (isSelf) {
-        return if (runningTowardCamera) {
-            sprites.riderRunBackPlayer ?: sprites.riderRunPlayer
-        } else {
-            sprites.riderRunPlayer
+        return when {
+            runningSideways -> sprites.riderRunSidePlayer ?: sprites.riderRunPlayer
+            runningTowardCamera -> sprites.riderRunBackPlayer ?: sprites.riderRunPlayer
+            else -> sprites.riderRunPlayer
         }
     }
-    val liveries = if (runningTowardCamera && sprites.riderRunBackRivals.isNotEmpty()) {
-        sprites.riderRunBackRivals
-    } else {
-        sprites.riderRunRivals
+    val liveries = when {
+        runningSideways && sprites.riderRunSideRivals.isNotEmpty() -> sprites.riderRunSideRivals
+        runningTowardCamera && sprites.riderRunBackRivals.isNotEmpty() -> sprites.riderRunBackRivals
+        else -> sprites.riderRunRivals
     }
     if (liveries.isNotEmpty()) {
         val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
         val candidate = liveries[idx]
         if (candidate != null) return candidate
     }
-    return if (runningTowardCamera) {
-        sprites.riderRunBackPlayer ?: sprites.riderRunPlayer
-    } else {
-        sprites.riderRunPlayer
+    return when {
+        runningSideways -> sprites.riderRunSidePlayer ?: sprites.riderRunPlayer
+        runningTowardCamera -> sprites.riderRunBackPlayer ?: sprites.riderRunPlayer
+        else -> sprites.riderRunPlayer
     }
 }
 

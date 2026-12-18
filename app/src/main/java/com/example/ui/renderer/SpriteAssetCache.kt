@@ -74,6 +74,9 @@ data class WorldSpriteBundle(
     val riderRunRivals: List<SpriteSheetStrip?> = emptyList(),
     val riderRunBackPlayer: SpriteSheetStrip? = null,
     val riderRunBackRivals: List<SpriteSheetStrip?> = emptyList(),
+    val riderRunSidePlayer: SpriteSheetStrip? = null,
+    val riderRunSideRivals: List<SpriteSheetStrip?> = emptyList(),
+    val policeBatonPunchSheet: SpriteSheetStrip? = null,
     val riderTurnSlowPlayer: SpriteSheetStrip? = null,
     val riderTurnSlowRivals: List<SpriteSheetStrip?> = emptyList(),
     val riderVictorySheet: SpriteSheetStrip? = null,
@@ -231,6 +234,12 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
     val riderRunBackGreenBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_back_green)
     val riderRunBackOrangeBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_back_orange)
     val riderRunBackPurpleBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_back_purple)
+    val riderRunSidePlayerBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_side_player)
+    val riderRunSideBlueBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_side_blue)
+    val riderRunSideGreenBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_side_green)
+    val riderRunSideOrangeBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_side_orange)
+    val riderRunSidePurpleBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_side_purple)
+    val policeBatonPunchBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_police_baton_punch)
     val riderTurnSlowPlayerBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_turn_slow_player)
     val riderTurnSlowBlueBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_turn_slow_blue)
     val riderTurnSlowGreenBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_turn_slow_green)
@@ -814,6 +823,50 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
                 maxAngleDeg = 0f,
                 hasBakedShadow = false
             )
+        )
+        val riderRunSidePlayer = buildCarTurnSheetStrip(
+            bitmap = riderRunSidePlayerBmp,
+            frameCount = 6,
+            rowCount = 1,
+            maxAngleDeg = 0f,
+            hasBakedShadow = false
+        )
+        val riderRunSideRivals: List<SpriteSheetStrip?> = listOf(
+            buildCarTurnSheetStrip(
+                bitmap = riderRunSideBlueBmp,
+                frameCount = 6,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = false
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = riderRunSideGreenBmp,
+                frameCount = 6,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = false
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = riderRunSideOrangeBmp,
+                frameCount = 6,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = false
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = riderRunSidePurpleBmp,
+                frameCount = 6,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = false
+            )
+        )
+        val policeBatonPunchSheet = buildCarTurnSheetStrip(
+            bitmap = policeBatonPunchBmp,
+            frameCount = 4,
+            rowCount = 1,
+            maxAngleDeg = 0f,
+            hasBakedShadow = false
         )
         val riderTurnSlowPlayer = buildCarTurnSheetStrip(
             bitmap = riderTurnSlowPlayerBmp,
@@ -1444,6 +1497,9 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             riderRunRivals = riderRunRivals,
             riderRunBackPlayer = riderRunBackPlayer,
             riderRunBackRivals = riderRunBackRivals,
+            riderRunSidePlayer = riderRunSidePlayer,
+            riderRunSideRivals = riderRunSideRivals,
+            policeBatonPunchSheet = policeBatonPunchSheet,
             riderTurnSlowPlayer = riderTurnSlowPlayer,
             riderTurnSlowRivals = riderTurnSlowRivals,
             riderVictorySheet = riderVictorySheet,
