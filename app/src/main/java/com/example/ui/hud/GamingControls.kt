@@ -75,6 +75,7 @@ import com.example.ui.theme.RetroYellow
 import com.example.ui.theme.TextLight
 import kotlin.math.abs
 import kotlin.math.sign
+import kotlin.math.sqrt
 
 /**
  * Custom chamfered sports-cockpit polygon shape so HUD triggers look like sculpted
@@ -105,37 +106,25 @@ fun chamferedHudShape(
 }
 
 /**
- * Left ergonomic control zone:
- * 1) Curved handlebar Analog Steering Thumb-Pad (supports smooth analog slide + quick edge tap)
- * 2) Angled chamfered carbon Brake pedal anchored underneath
+ * Left ergonomic steering zone:
+ * Curved handlebar Analog Steering Thumb-Pad (supports smooth analog slide + quick edge tap)
  */
 @Composable
 fun LeftHandlebarControlCluster(
     gameEngine: RoadRashGameEngine,
     isLandscape: Boolean,
     steerValue: Float = gameEngine.effectiveSteerInput,
-    brakeActive: Boolean = gameEngine.effectiveBrakeInput,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = if (isLandscape) modifier else modifier.alpha(0.78f),
-        horizontalAlignment = Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 6.dp)
+        horizontalAlignment = Alignment.Start
     ) {
         AnalogSteeringThumbPad(
             gameEngine = gameEngine,
             steerValue = steerValue,
-            padWidth = if (isLandscape) 168.dp else 136.dp,
-            padHeight = if (isLandscape) 62.dp else 52.dp
-        )
-
-        ChamferedBrakePedal(
-            isActive = brakeActive,
-            onPress = { gameEngine.brakeInput = true },
-            onRelease = { gameEngine.brakeInput = false },
-            width = if (isLandscape) 124.dp else 100.dp,
-            height = if (isLandscape) 48.dp else 44.dp,
-            inputKey = gameEngine
+            padWidth = if (isLandscape) 176.dp else 144.dp,
+            padHeight = if (isLandscape) 66.dp else 56.dp
         )
     }
 }
@@ -174,10 +163,10 @@ fun AnalogSteeringThumbPad(
 
     val computeSteer: (Float, Float) -> Float = { x, widthPx ->
         val half = (widthPx * 0.5f).coerceAtLeast(1f)
-        val normalized = ((x - half) / (half * 0.78f)).coerceIn(-1f, 1f)
-        // Responsive curve: slight center deadzone + crisp edge response
+        val normalized = ((x - half) / (half * 0.64f)).coerceIn(-1f, 1f)
+        // Quick initial cornering bite + full edge lock inside bezel margin
         val mag = abs(normalized)
-        if (mag < 0.08f) 0f else (sign(normalized) * (0.18f + 0.82f * mag)).coerceIn(-1f, 1f)
+        if (mag < 0.06f) 0f else (sign(normalized) * (0.28f + 0.72f * sqrt(mag))).coerceIn(-1f, 1f)
     }
 
     Box(
@@ -439,13 +428,15 @@ fun ChamferedBrakePedal(
             )
             // Angled danger stripes on left caliper edge
             val brakeEngaged = pressed || isActive
-            for (i in 0..2) {
-                val sx = w * (0.09f + i * 0.075f)
+            val isCompact = width < 80.dp
+            val stripeCount = if (isCompact) 2 else 3
+            for (i in 0 until stripeCount) {
+                val sx = if (isCompact) w * (0.08f + i * 0.06f) else w * (0.09f + i * 0.075f)
                 drawLine(
                     color = HealthRed.copy(alpha = if (brakeEngaged) 0.95f else 0.6f),
                     start = Offset(sx, h * 0.24f),
                     end = Offset(sx - w * 0.04f, h * 0.76f),
-                    strokeWidth = 3f,
+                    strokeWidth = if (isCompact) 2.5f else 3f,
                     cap = StrokeCap.Round
                 )
             }
@@ -456,14 +447,20 @@ fun ChamferedBrakePedal(
             )
         }
 
+        val isCompact = width < 80.dp
         Text(
-            text = "BRAKE",
+            text = if (isCompact) "BRK" else "BRAKE",
             color = if (pressed || isActive) TextLight else HealthRed,
-            fontSize = 13.sp,
-            letterSpacing = 1.4.sp,
+            fontSize = when {
+                width < 60.dp -> 10.sp
+                isCompact -> 11.sp
+                else -> 13.sp
+            },
+            letterSpacing = if (isCompact) 0.8.sp else 1.4.sp,
+            maxLines = 1,
             fontFamily = ChakraPetchFontFamily,
             fontWeight = FontWeight.Black,
-            modifier = Modifier.padding(start = 16.dp)
+            modifier = Modifier.padding(start = if (isCompact) 6.dp else 16.dp)
         )
     }
 }
@@ -471,7 +468,7 @@ fun ChamferedBrakePedal(
 /**
  * Right ergonomic zone:
  * Swept arc of tactical chamfered combat triggers (WPN, PUNCH, KICK) arching cleanly
- * above the angled NOS boost wedge and sculpted GAS throttle trigger.
+ * above the compact BRK / NOS / GAS lower thumb row.
  */
 @Composable
 fun SweptCombatAndThrottleArc(
@@ -480,15 +477,18 @@ fun SweptCombatAndThrottleArc(
     speedRatio: Float = (gameEngine.playerBiker.speed / gameEngine.playerBiker.maxSpeed).coerceIn(0f, 1.2f),
     nitroRatio: Float = (gameEngine.playerBiker.nitroFuel / 100f).coerceIn(0f, 1f),
     throttleActive: Boolean = gameEngine.effectiveThrottleInput,
+    brakeActive: Boolean = gameEngine.effectiveBrakeInput,
     nitroActive: Boolean = gameEngine.playerBiker.isNitroActive || gameEngine.effectiveNitroInput,
     modifier: Modifier = Modifier
 ) {
     val player = gameEngine.playerBiker
     val hasWeapon = player.weapon != WeaponType.FISTS
-    val gasW = if (isLandscape) 86.dp else 72.dp
+    val gasW = if (isLandscape) 82.dp else 68.dp
     val gasH = if (isLandscape) 60.dp else 52.dp
-    val nosW = if (isLandscape) 68.dp else 62.dp
+    val nosW = if (isLandscape) 64.dp else 52.dp
     val nosH = if (isLandscape) 50.dp else 48.dp
+    val brkW = if (isLandscape) 64.dp else 52.dp
+    val brkH = if (isLandscape) 50.dp else 48.dp
     val combatW = if (isLandscape) 56.dp else 52.dp
     val combatH = if (isLandscape) 50.dp else 48.dp
 
@@ -555,11 +555,21 @@ fun SweptCombatAndThrottleArc(
             )
         }
 
-        // Lower thumb base: Slanted NOS wedge tucked beside sculpted GAS pedal
+        // Lower thumb base: Compact [BRK] [NOS] [GAS] row anchored for natural right-thumb control
         Row(
-            horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 5.dp),
             verticalAlignment = Alignment.Bottom
         ) {
+            ChamferedBrakePedal(
+                isActive = brakeActive,
+                onPress = { gameEngine.brakeInput = true },
+                onRelease = { gameEngine.brakeInput = false },
+                width = brkW,
+                height = brkH,
+                inputKey = gameEngine,
+                modifier = Modifier.offset(y = (-4).dp)
+            )
+
             NitroWedgeTrigger(
                 nitroRatio = nitroRatio,
                 isNitroActive = nitroActive,

@@ -42,6 +42,8 @@ class GarageRepository(context: Context) {
                 baseTopSpeed = 190f,
                 baseAccel = 45f,
                 baseArmor = 70f,
+                baseHandling = 1.08f,
+                baseGrip = 1.04f,
                 price = 0,
                 color = 0xFFFF5722,
                 unlocked = true
@@ -54,6 +56,8 @@ class GarageRepository(context: Context) {
                 baseTopSpeed = 230f,
                 baseAccel = 65f,
                 baseArmor = 90f,
+                baseHandling = 1.04f,
+                baseGrip = 1.02f,
                 price = 1200,
                 color = 0xFF00E5FF,
                 unlocked = false
@@ -66,6 +70,8 @@ class GarageRepository(context: Context) {
                 baseTopSpeed = 260f,
                 baseAccel = 75f,
                 baseArmor = 130f,
+                baseHandling = 0.92f,
+                baseGrip = 0.96f,
                 price = 2800,
                 color = 0xFFFFD600,
                 unlocked = false
@@ -78,6 +84,8 @@ class GarageRepository(context: Context) {
                 baseTopSpeed = 295f,
                 baseAccel = 95f,
                 baseArmor = 110f,
+                baseHandling = 1.12f,
+                baseGrip = 1.14f,
                 price = 5500,
                 color = 0xFFFF1744,
                 unlocked = false
@@ -87,6 +95,14 @@ class GarageRepository(context: Context) {
         /** Static lookup so the race engine can resolve bike stats from a PlayerProfile alone. */
         fun findBike(bikeId: String): BikeModel =
             BIKE_ROSTER.firstOrNull { it.id == bikeId } ?: BIKE_ROSTER.first()
+
+        fun upgradeCostForLevel(currentLevel: Int): Int = when (currentLevel) {
+            1 -> 350
+            2 -> 550
+            3 -> 850
+            4 -> 1250
+            else -> 0
+        }
 
         fun effectiveTopSpeed(bike: BikeModel, profile: PlayerProfile): Float {
             val engSteps = (profile.engineLevel - 1).coerceIn(0, 4)
@@ -99,6 +115,29 @@ class GarageRepository(context: Context) {
             return bike.baseAccel * 0.78f + engSteps * 4.5f + gearSteps * 7.5f
         }
 
+        fun effectiveHandling(bike: BikeModel, profile: PlayerProfile): Float {
+            val handSteps = (profile.handlingLevel - 1).coerceIn(0, 4)
+            return 1.68f * bike.baseHandling + handSteps * 0.20f
+        }
+
+        fun effectiveHandlingScore(bike: BikeModel, profile: PlayerProfile): Int =
+            (effectiveHandling(bike, profile) * 40f).toInt()
+
+        fun effectiveCurveGripCoeff(bike: BikeModel, profile: PlayerProfile): Float {
+            val gripSteps = (profile.tireGripLevel - 1).coerceIn(0, 4)
+            val handSteps = (profile.handlingLevel - 1).coerceIn(0, 4)
+            return ((0.35f / bike.baseGrip) - gripSteps * 0.048f - handSteps * 0.015f).coerceAtLeast(0.08f)
+        }
+
+        fun effectiveGripScore(bike: BikeModel, profile: PlayerProfile): Int =
+            (((1f - effectiveCurveGripCoeff(bike, profile) / 0.42f) * 100f).toInt()).coerceIn(20, 99)
+
+        fun effectiveBrakeDecel(bike: BikeModel, profile: PlayerProfile): Float {
+            val gripSteps = (profile.tireGripLevel - 1).coerceIn(0, 4)
+            val handSteps = (profile.handlingLevel - 1).coerceIn(0, 4)
+            return 175f + gripSteps * 18f + handSteps * 10f
+        }
+
         fun effectiveRiderHealth(bike: BikeModel, profile: PlayerProfile): Float {
             val armorSteps = (profile.armorLevel - 1).coerceIn(0, 4)
             return 85f + bike.baseArmor * 0.35f + armorSteps * 18f
@@ -107,6 +146,17 @@ class GarageRepository(context: Context) {
         fun effectiveBikeDurability(bike: BikeModel, profile: PlayerProfile): Float {
             val armorSteps = (profile.armorLevel - 1).coerceIn(0, 4)
             return 70f + bike.baseArmor * 0.65f + armorSteps * 22f
+        }
+
+        fun effectiveNitroDurationSec(profile: PlayerProfile): Float {
+            val nitroSteps = (profile.nitroLevel - 1).coerceIn(0, 4)
+            val drain = (38f - nitroSteps * 4.5f).coerceAtLeast(18f)
+            return 100f / drain
+        }
+
+        fun effectiveNitroAccelMult(profile: PlayerProfile): Float {
+            val nitroSteps = (profile.nitroLevel - 1).coerceIn(0, 4)
+            return 1.28f + nitroSteps * 0.08f
         }
     }
 
@@ -274,44 +324,30 @@ class GarageRepository(context: Context) {
 
     fun upgradeStat(stat: String): Boolean {
         val p = _profile.value
-        val cost = 350
-        if (p.cash < cost) return false
+        val currentLevel = when (stat) {
+            "ENGINE" -> p.engineLevel
+            "HANDLING" -> p.handlingLevel
+            "ARMOR" -> p.armorLevel
+            "NITRO" -> p.nitroLevel
+            "TIRE_GRIP" -> p.tireGripLevel
+            "GEARBOX" -> p.gearboxLevel
+            else -> return false
+        }
+        if (currentLevel >= 5) return false
+        val cost = upgradeCostForLevel(currentLevel)
+        if (cost <= 0 || p.cash < cost) return false
 
         val newCash = p.cash - cost
-
         when (stat) {
-            "ENGINE" -> {
-                if (p.engineLevel >= 5) return false
-                saveProfile(p.copy(cash = newCash, engineLevel = p.engineLevel + 1))
-                return true
-            }
-            "HANDLING" -> {
-                if (p.handlingLevel >= 5) return false
-                saveProfile(p.copy(cash = newCash, handlingLevel = p.handlingLevel + 1))
-                return true
-            }
-            "ARMOR" -> {
-                if (p.armorLevel >= 5) return false
-                saveProfile(p.copy(cash = newCash, armorLevel = p.armorLevel + 1))
-                return true
-            }
-            "NITRO" -> {
-                if (p.nitroLevel >= 5) return false
-                saveProfile(p.copy(cash = newCash, nitroLevel = p.nitroLevel + 1))
-                return true
-            }
-            "TIRE_GRIP" -> {
-                if (p.tireGripLevel >= 5) return false
-                saveProfile(p.copy(cash = newCash, tireGripLevel = p.tireGripLevel + 1))
-                return true
-            }
-            "GEARBOX" -> {
-                if (p.gearboxLevel >= 5) return false
-                saveProfile(p.copy(cash = newCash, gearboxLevel = p.gearboxLevel + 1))
-                return true
-            }
+            "ENGINE" -> saveProfile(p.copy(cash = newCash, engineLevel = p.engineLevel + 1))
+            "HANDLING" -> saveProfile(p.copy(cash = newCash, handlingLevel = p.handlingLevel + 1))
+            "ARMOR" -> saveProfile(p.copy(cash = newCash, armorLevel = p.armorLevel + 1))
+            "NITRO" -> saveProfile(p.copy(cash = newCash, nitroLevel = p.nitroLevel + 1))
+            "TIRE_GRIP" -> saveProfile(p.copy(cash = newCash, tireGripLevel = p.tireGripLevel + 1))
+            "GEARBOX" -> saveProfile(p.copy(cash = newCash, gearboxLevel = p.gearboxLevel + 1))
+            else -> return false
         }
-        return false
+        return true
     }
 
     fun recordRaceResult(rank: Int, kos: Int, rewardCash: Int) {

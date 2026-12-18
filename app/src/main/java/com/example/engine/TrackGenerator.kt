@@ -27,15 +27,7 @@ object TrackGenerator {
             val worldZ = i * SEGMENT_LENGTH
 
             // Sweeping realistic mountain highway curves, smoothly tapering to a flat straight finish approach
-            val rawCurve = when {
-                i in 25..75 -> sin((i - 25) / 50f * Math.PI.toFloat()) * 2.4f
-                i in 95..145 -> -sin((i - 95) / 50f * Math.PI.toFloat()) * 3.1f
-                i in 170..225 -> sin((i - 170) / 55f * Math.PI.toFloat()) * 3.8f
-                i in 250..315 -> -sin((i - 250) / 65f * Math.PI.toFloat()) * 2.8f
-                i in 340..405 -> sin((i - 340) / 65f * Math.PI.toFloat()) * 3.4f
-                i in 425..475 && total >= 500 -> -sin((i - 425) / 50f * Math.PI.toFloat()) * 2.2f
-                else -> 0f
-            }
+            val rawCurve = rawCurveAt(i, total)
             val curveTaper = ((flatZoneStart - i) / 10f).coerceIn(0f, 1f)
             val curve = rawCurve * curveTaper
 
@@ -65,7 +57,55 @@ object TrackGenerator {
             list.add(segment)
         }
 
+        populateCurveChevrons(list, total)
+
         return list
+    }
+
+    private fun rawCurveAt(i: Int, total: Int): Float = when {
+        i in 25..75 -> sin((i - 25) / 50f * Math.PI.toFloat()) * 2.4f
+        i in 95..145 -> -sin((i - 95) / 50f * Math.PI.toFloat()) * 3.1f
+        i in 170..225 -> sin((i - 170) / 55f * Math.PI.toFloat()) * 3.8f
+        i in 250..315 -> -sin((i - 250) / 65f * Math.PI.toFloat()) * 2.8f
+        i in 340..405 -> sin((i - 340) / 65f * Math.PI.toFloat()) * 3.4f
+        i in 425..475 && total >= 500 -> -sin((i - 425) / 50f * Math.PI.toFloat()) * 2.2f
+        else -> 0f
+    }
+
+    private fun populateCurveChevrons(segments: List<RoadSegment>, total: Int) {
+        val finishSegIdx = (total - FINISH_RUNOFF_SEGMENTS).coerceAtLeast(10)
+        for (i in segments.indices) {
+            val reserveInnerShoulder =
+                (i in 0..(START_LINE_SEG_IDX + 3)) || (i in (finishSegIdx - 7)..(finishSegIdx + 6))
+            if (reserveInnerShoulder) continue
+
+            val seg = segments[i]
+            val curRaw = rawCurveAt(i, total)
+            val isAdvance4 = abs(curRaw) == 0f && abs(rawCurveAt(i + 4, total)) == 0f && abs(rawCurveAt(i + 5, total)) > 0f
+            val isCurveEntry = abs(curRaw) == 0f && abs(rawCurveAt(i + 1, total)) > 0f
+            val isRegularApexChevron = abs(seg.curve) >= 1.45f && i % 5 == 0
+
+            val bendSign = if (isRegularApexChevron) {
+                seg.curve
+            } else {
+                segments.getOrNull(i + 10)?.curve ?: 0f
+            }
+            val shouldPlace = isRegularApexChevron || ((isAdvance4 || isCurveEntry) && abs(bendSign) >= 1.45f)
+
+            if (shouldPlace) {
+                val type = if (bendSign > 0f) SceneryType.CURVE_CHEVRON_RIGHT else SceneryType.CURVE_CHEVRON_LEFT
+                // Place on outer bend shoulder facing oncoming riders (right bend pushes outer edge to -x)
+                val outerOffsetX = if (bendSign > 0f) -1.32f else 1.32f
+                seg.props.add(
+                    SceneryProp(
+                        type = type,
+                        offsetX = outerOffsetX,
+                        scaleVar = 1.0f,
+                        shadeSeed = i
+                    )
+                )
+            }
+        }
     }
 
     private fun addOrganicCrowdClusters(

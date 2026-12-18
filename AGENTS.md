@@ -27,7 +27,7 @@ description: Compact repo map and token-efficient, high-precision coding rules f
 - `data/` (`AppDatabase.kt`, `Entities.kt`, `GarageDao.kt`, `GarageRepository.kt`): Room DB & bike/upgrade persistence.
 - `multiplayer/` (`MultiplayerModels.kt`, `OnlineMultiplayerManager.kt`): Online multiplayer sync.
 - `MainActivity.kt`: App entry point & screen/engine lifecycle wiring.
-- `app/src/main/res/drawable/`: 157 drawables (`img_sheet_*`, `img_sprite_*`, `img_bg_*`).
+- `app/src/main/res/drawable/`: 162 drawables (`img_sheet_*`, `img_sprite_*`, `img_bg_*`).
 
 ## 4. Verification & Repo Hygiene
 - After Kotlin/resource edits, verify locally with `./gradlew :app:compileDebugKotlin --no-daemon` and `git diff --check`.

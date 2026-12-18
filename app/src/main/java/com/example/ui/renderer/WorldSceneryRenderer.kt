@@ -522,6 +522,8 @@ fun DrawScope.drawDetailedSceneryProp(
         SceneryType.GRASS_TUFT -> drawGrassTuft(x, y, s, withFlowers = false, seed = prop.shadeSeed, alpha = fogAlpha)
         SceneryType.WILDFLOWERS -> drawGrassTuft(x, y, s, withFlowers = true, seed = prop.shadeSeed, alpha = fogAlpha)
         SceneryType.WOODEN_POST -> drawWoodenRoadPost(x, y, s, alpha = fogAlpha)
+        SceneryType.CURVE_CHEVRON_LEFT -> drawCurveChevronSign(x, y, s, pointRight = false, isNight = theme.isNight, alpha = fogAlpha)
+        SceneryType.CURVE_CHEVRON_RIGHT -> drawCurveChevronSign(x, y, s, pointRight = true, isNight = theme.isNight, alpha = fogAlpha)
         SceneryType.PALM_TREE -> drawDetailedPalm(x, y, s, seed = prop.shadeSeed, alpha = fogAlpha)
         SceneryType.COASTAL_CYPRESS -> drawHdPineTree(x, y, s * 1.08f, tall = false, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites)
         SceneryType.CACTUS -> drawDetailedCactus(x, y, s, alpha = fogAlpha)
@@ -749,6 +751,80 @@ private fun DrawScope.drawWoodenRoadPost(x: Float, y: Float, s: Float, alpha: Fl
         color = Color(0xFFFFD54F).copy(alpha = alpha),
         topLeft = Offset(x - w * 0.42f, y - h * 0.84f),
         size = Size(w * 0.84f, h * 0.16f)
+    )
+}
+
+private fun DrawScope.drawCurveChevronSign(
+    x: Float,
+    y: Float,
+    s: Float,
+    pointRight: Boolean,
+    isNight: Boolean,
+    alpha: Float
+) {
+    val postW = 10f * s
+    val postH = 148f * s
+    val plateW = 74f * s
+    val plateH = 92f * s
+    val plateLeft = x - plateW * 0.5f
+    val plateTop = y - postH
+
+    // Ground contact oval shadow
+    drawOval(
+        color = Color(0x55000000).copy(alpha = 0.48f * alpha),
+        topLeft = Offset(x - 30f * s, y - 4.5f * s),
+        size = Size(38f * s, 9.5f * s)
+    )
+
+    // Galvanized steel mounting post
+    drawRect(
+        brush = Brush.horizontalGradient(
+            colors = listOf(Color(0xFF424A54), Color(0xFF8C96A2), Color(0xFF56606C)),
+            startX = x - postW * 0.5f,
+            endX = x + postW * 0.5f
+        ),
+        topLeft = Offset(x - postW * 0.5f, y - postH + plateH * 0.4f),
+        size = Size(postW, postH - plateH * 0.4f),
+        alpha = alpha
+    )
+
+    // Black outer sign frame
+    val borderPad = 3.5f * s
+    drawRect(
+        color = Color(0xFF141619).copy(alpha = alpha),
+        topLeft = Offset(plateLeft - borderPad, plateTop - borderPad),
+        size = Size(plateW + borderPad * 2f, plateH + borderPad * 2f)
+    )
+
+    // Reflective highway yellow plate
+    val yellowFace = if (isNight) Color(0xFFFFEB3B) else Color(0xFFFFD600)
+    drawRect(
+        color = yellowFace.copy(alpha = alpha),
+        topLeft = Offset(plateLeft, plateTop),
+        size = Size(plateW, plateH)
+    )
+
+    // Bold black chevron arrow pointing in turn direction (> or <)
+    val dir = if (pointRight) 1f else -1f
+    val outerBackX = x - dir * plateW * 0.28f
+    val outerTipX = x + dir * plateW * 0.30f
+    val innerBackX = outerBackX + dir * plateW * 0.20f
+    val innerTipX = outerTipX - dir * plateW * 0.20f
+    val midY = plateTop + plateH * 0.50f
+    val halfArrowH = plateH * 0.34f
+
+    scratchSceneryPath.rewind()
+    scratchSceneryPath.moveTo(outerBackX, midY - halfArrowH)
+    scratchSceneryPath.lineTo(innerBackX, midY - halfArrowH)
+    scratchSceneryPath.lineTo(outerTipX, midY)
+    scratchSceneryPath.lineTo(innerBackX, midY + halfArrowH)
+    scratchSceneryPath.lineTo(outerBackX, midY + halfArrowH)
+    scratchSceneryPath.lineTo(innerTipX, midY)
+    scratchSceneryPath.close()
+
+    drawPath(
+        path = scratchSceneryPath,
+        color = Color(0xFF111214).copy(alpha = alpha)
     )
 }
 

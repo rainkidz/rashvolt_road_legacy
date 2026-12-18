@@ -261,8 +261,7 @@ fun GameHud(
             LeftHandlebarControlCluster(
                 gameEngine = gameEngine,
                 isLandscape = isLandscape,
-                steerValue = gameEngine.effectiveSteerInput,
-                brakeActive = gameEngine.effectiveBrakeInput
+                steerValue = gameEngine.effectiveSteerInput
             )
             SweptCombatAndThrottleArc(
                 gameEngine = gameEngine,
@@ -270,6 +269,7 @@ fun GameHud(
                 speedRatio = (player.speed / player.maxSpeed).coerceIn(0f, 1.2f),
                 nitroRatio = (player.nitroFuel / 100f).coerceIn(0f, 1f),
                 throttleActive = gameEngine.effectiveThrottleInput,
+                brakeActive = gameEngine.effectiveBrakeInput,
                 nitroActive = player.isNitroActive || gameEngine.effectiveNitroInput
             )
         }

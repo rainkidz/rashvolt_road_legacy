@@ -57,6 +57,8 @@ enum class SceneryType {
     BILLBOARD_NITRO,
     STREET_LAMP,
     ROCK_BOULDER,
+    CURVE_CHEVRON_LEFT,
+    CURVE_CHEVRON_RIGHT,
     POLICE_CAR,
     SPECTATOR_CROWD,
     START_MARSHAL,
@@ -365,7 +367,9 @@ data class BikeModel(
     val baseArmor: Float,
     val price: Int,
     val color: Long,
-    val unlocked: Boolean = false
+    val unlocked: Boolean = false,
+    val baseHandling: Float = 1.0f,
+    val baseGrip: Float = 1.0f
 )
 
 data class CombatHitEvent(

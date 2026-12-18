@@ -45,6 +45,7 @@ private enum class BikerPose {
 private enum class BikerSheetKind {
     NONE,
     LEAN,
+    TURN_SLOW,
     PUNCH,
     KICK,
     HIT,
@@ -207,6 +208,21 @@ private fun resolveRiderRunSheet(
     return sprites.riderRunPlayer
 }
 
+private fun resolveBikerTurnSlowSheet(
+    sprites: WorldSpriteBundle,
+    biker: Biker,
+    isSelf: Boolean
+): SpriteSheetStrip {
+    if (isSelf) return sprites.riderTurnSlowPlayer ?: sprites.playerLeanSheet
+    val liveries = sprites.riderTurnSlowRivals
+    if (liveries.isNotEmpty()) {
+        val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
+        val candidate = liveries[idx]
+        if (candidate != null) return candidate
+    }
+    return sprites.riderTurnSlowPlayer ?: resolveBikerLeanSheet(sprites, biker, isSelf)
+}
+
 private fun resolveBikerVictorySheet(
     sprites: WorldSpriteBundle,
     biker: Biker,
@@ -281,12 +297,15 @@ fun DrawScope.drawDetailedBikerSprite(
         sin(biker.wheelPhase * 7.5f) * 5.8f * biker.offRoadSlipRisk
     } else 0f
 
-    // When using the pre-leaned 5-column symmetric 3D-to-2D sprite pose, apply only residual bank so it doesn't double-tilt
+    // When using the pre-leaned 6-column symmetric 3D-to-2D sprite pose, apply only residual bank so it doesn't double-tilt
     val baseTiltDeg = when {
         motion.sheetKind == BikerSheetKind.LEAN -> {
-            val signedFrameLean = (if (motion.flipX) -motion.frameIndex else motion.frameIndex) * 0.25f
-            val residualDeg = ((biker.lean - signedFrameLean) * 24f).coerceIn(-5f, 5f)
+            val signedFrameLean = (if (motion.flipX) -motion.frameIndex else motion.frameIndex) * 0.20f
+            val residualDeg = ((biker.lean - signedFrameLean) * 20f).coerceIn(-4f, 4f)
             (residualDeg + motion.extraTiltDeg + staggerExtraDeg + slipJitterDeg).coerceIn(-24f, 24f)
+        }
+        motion.sheetKind == BikerSheetKind.TURN_SLOW -> {
+            (motion.extraTiltDeg + staggerExtraDeg + slipJitterDeg).coerceIn(-12f, 12f)
         }
         motion.sheetKind == BikerSheetKind.HIT -> {
             (staggerExtraDeg * 0.35f + slipJitterDeg).coerceIn(-14f, 14f)
@@ -330,6 +349,7 @@ fun DrawScope.drawDetailedBikerSprite(
     val activeSheetHasBakedShadow = if (sprites != null) {
         when (motion.sheetKind) {
             BikerSheetKind.LEAN -> resolveBikerLeanSheet(sprites, biker, isSelf).hasBakedShadow
+            BikerSheetKind.TURN_SLOW -> resolveBikerTurnSlowSheet(sprites, biker, isSelf).hasBakedShadow
             BikerSheetKind.PUNCH -> resolveBikerPunchSheet(sprites, biker, isSelf).hasBakedShadow
             BikerSheetKind.KICK -> resolveBikerKickSheet(sprites, biker, isSelf).hasBakedShadow
             BikerSheetKind.HIT -> resolveBikerHitSheet(sprites, biker, isSelf).hasBakedShadow
@@ -701,8 +721,27 @@ private fun resolveCombatAndLeanMotion(biker: Biker, s: Float): CombatMotionStat
         )
     }
 
+    val absLean = abs(biker.lean).coerceIn(0f, 1f)
+    val leanFlipX = biker.lean < -0.06f
+    val leanDir = if (biker.lean < 0f) -1f else 1f
+
+    // Low-speed turning animation (18/34/48 deg handlebar pivot + inner foot brace) once moving >= 1.8 km/h
+    if (biker.speed in 1.8f..40f && absLean >= 0.14f) {
+        val slowCol = ((absLean - 0.14f) / 0.86f * 2f).roundToInt().coerceIn(0, 2)
+        val slowPose = if (slowCol >= 2) BikerPose.DEEP_LEAN else BikerPose.LEAN
+        return CombatMotionState(
+            pose = slowPose,
+            flipX = leanFlipX,
+            extraTiltDeg = 0f,
+            extraShiftX = leanDir * (slowCol + 1) * 1.4f * s,
+            scaleMultiplier = 1f,
+            sheetKind = BikerSheetKind.TURN_SLOW,
+            frameIndex = slowCol
+        )
+    }
+
     // Idle / starting grid / standing: ALWAYS use 3D lean sheet col 0, row 0 (never fall back to legacy white sprites)
-    if (biker.leftFootPlant >= 0.58f) {
+    if (biker.leftFootPlant >= 0.58f && biker.speed < 1.8f) {
         return CombatMotionState(
             pose = BikerPose.STAND,
             flipX = false,
@@ -713,7 +752,7 @@ private fun resolveCombatAndLeanMotion(biker: Biker, s: Float): CombatMotionStat
             frameIndex = 0
         )
     }
-    if (biker.leftFootPlant >= 0.10f) {
+    if (biker.leftFootPlant >= 0.10f && absLean < 0.14f) {
         return CombatMotionState(
             pose = BikerPose.FOOT_LIFT,
             flipX = false,
@@ -725,19 +764,17 @@ private fun resolveCombatAndLeanMotion(biker: Biker, s: Float): CombatMotionStat
         )
     }
 
-    val absLean = abs(biker.lean).coerceIn(0f, 1f)
-    val leanCol = (absLean * 4f).roundToInt().coerceIn(0, 4)
-    val leanFlipX = biker.lean < -0.06f && leanCol > 0
     val isDeep = biker.deepLean >= 0.45f && absLean > 0.35f
+    val leanCol = (absLean * 5f + if (isDeep) 0.5f else 0f).roundToInt().coerceIn(0, 5)
+    val leanColFlipX = biker.lean < -0.06f && leanCol > 0
     val leanPose = when {
-        isDeep -> BikerPose.DEEP_LEAN
+        isDeep || leanCol >= 5 -> BikerPose.DEEP_LEAN
         absLean > 0.24f -> BikerPose.LEAN
         else -> BikerPose.BASE
     }
-    val leanDir = if (biker.lean < 0f) -1f else 1f
     return CombatMotionState(
         pose = leanPose,
-        flipX = leanFlipX,
+        flipX = leanColFlipX,
         extraTiltDeg = 0f,
         extraShiftX = if (isDeep) leanDir * 4.5f * s * biker.deepLean else 0f,
         scaleMultiplier = if (isDeep) 1f + 0.015f * biker.deepLean else 1f,
@@ -763,6 +800,7 @@ private fun DrawScope.drawHdSpriteBiker(
 ) {
     val sheet = when (sheetKind) {
         BikerSheetKind.LEAN -> resolveBikerLeanSheet(sprites, biker, isSelf)
+        BikerSheetKind.TURN_SLOW -> resolveBikerTurnSlowSheet(sprites, biker, isSelf)
         BikerSheetKind.VICTORY -> resolveBikerVictorySheet(sprites, biker, isSelf)
         BikerSheetKind.PUNCH -> resolveBikerPunchSheet(sprites, biker, isSelf)
         BikerSheetKind.KICK -> resolveBikerKickSheet(sprites, biker, isSelf)

@@ -305,6 +305,11 @@ private fun BikesTabContent(
             val speedBonus = tunedSpeed - bike.baseTopSpeed.toInt()
             val tunedAccel = GarageRepository.effectiveAccel(bike, profile).toInt()
             val tunedArmor = GarageRepository.effectiveBikeDurability(bike, profile).toInt()
+            val tunedHandling = GarageRepository.effectiveHandlingScore(bike, profile)
+            val tunedGrip = GarageRepository.effectiveGripScore(bike, profile)
+            val baseHandlingScore = (1.68f * bike.baseHandling * 40f).toInt()
+            val baseGripCoeff = (0.35f / bike.baseGrip).coerceAtLeast(0.08f)
+            val baseGripScore = (((1f - baseGripCoeff / 0.42f) * 100f).toInt()).coerceIn(20, 99)
 
             Card(
                 colors = CardDefaults.cardColors(containerColor = RetroPanel),
@@ -362,10 +367,14 @@ private fun BikesTabContent(
                             value = if (speedBonus > 0) "$tunedSpeed km/h (+$speedBonus)" else "$tunedSpeed km/h"
                         )
                         StatRow(label = "Akselerasi", ratio = tunedAccel / 120f, value = "$tunedAccel")
+                        StatRow(label = "Handling & Belok", ratio = tunedHandling / 115f, value = "$tunedHandling")
+                        StatRow(label = "Grip Tikungan", ratio = tunedGrip / 100f, value = "${tunedGrip}%")
                         StatRow(label = "Bodi / Armor", ratio = tunedArmor / 245f, value = "$tunedArmor")
                     } else {
                         StatRow(label = "Top Speed", ratio = bike.baseTopSpeed / 345f, value = "${bike.baseTopSpeed.toInt()} km/h")
                         StatRow(label = "Akselerasi", ratio = bike.baseAccel / 120f, value = "${bike.baseAccel.toInt()}")
+                        StatRow(label = "Handling & Belok", ratio = baseHandlingScore / 115f, value = "$baseHandlingScore")
+                        StatRow(label = "Grip Tikungan", ratio = baseGripScore / 100f, value = "${baseGripScore}%")
                         StatRow(label = "Bodi / Armor", ratio = bike.baseArmor / 150f, value = "${bike.baseArmor.toInt()}")
                     }
 
@@ -501,11 +510,19 @@ private fun TuningTabContent(garageRepo: GarageRepository, profile: com.example.
     val activeBike = GarageRepository.findBike(profile.selectedBikeId)
     val effSpeed = GarageRepository.effectiveTopSpeed(activeBike, profile).toInt()
     val effAccel = GarageRepository.effectiveAccel(activeBike, profile).toInt()
+    val effHandling = GarageRepository.effectiveHandlingScore(activeBike, profile)
+    val effGrip = GarageRepository.effectiveGripScore(activeBike, profile)
+    val effBrake = GarageRepository.effectiveBrakeDecel(activeBike, profile).toInt()
     val effRiderHp = GarageRepository.effectiveRiderHealth(activeBike, profile).toInt()
     val effBikeArmor = GarageRepository.effectiveBikeDurability(activeBike, profile).toInt()
-    val nitroSteps = (profile.nitroLevel - 1).coerceIn(0, 4)
-    val nitroDrain = (38f - nitroSteps * 4.5f).coerceAtLeast(18f)
-    val nitroSec = 100f / nitroDrain
+    val nitroSec = GarageRepository.effectiveNitroDurationSec(profile)
+
+    val engCost = GarageRepository.upgradeCostForLevel(profile.engineLevel)
+    val gearCost = GarageRepository.upgradeCostForLevel(profile.gearboxLevel)
+    val handCost = GarageRepository.upgradeCostForLevel(profile.handlingLevel)
+    val gripCost = GarageRepository.upgradeCostForLevel(profile.tireGripLevel)
+    val armCost = GarageRepository.upgradeCostForLevel(profile.armorLevel)
+    val nosCost = GarageRepository.upgradeCostForLevel(profile.nitroLevel)
 
     Column(
         modifier = Modifier
@@ -545,15 +562,23 @@ private fun TuningTabContent(garageRepo: GarageRepository, profile: com.example.
                 ) {
                     Text(text = "Top: $effSpeed km/h", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text(text = "Accel: $effAccel", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text(text = "HP: $effRiderHp", color = HealthGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text(text = "Armor: $effBikeArmor", color = NeonOrange, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text(text = "NOS: ${String.format("%.1f", nitroSec)}s", color = CyberCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(text = "Handling: $effHandling", color = NeonAmber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(text = "Grip: ${effGrip}%", color = HealthGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(text = "Brake: $effBrake", color = Color.LightGray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(text = "HP/Arm: $effRiderHp/$effBikeArmor", color = NeonOrange, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
 
         Text(
-            text = "UPGRADE KOMPONEN MOTOR (Biaya: $350 per Level)",
+            text = "UPGRADE KOMPONEN MOTOR (Biaya Berjenjang per Level)",
             color = Color.Gray,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold
@@ -562,54 +587,66 @@ private fun TuningTabContent(garageRepo: GarageRepository, profile: com.example.
         UpgradeCard(
             title = "Peningkatan Mesin (Engine Tuning)",
             sub = "Menaikkan top speed puncak dan tenaga putaran atas",
+            deltaHint = "+12 km/h Top Speed • +4.5 Akselerasi",
             level = profile.engineLevel,
+            cost = engCost,
             onUpgrade = { garageRepo.upgradeStat("ENGINE") },
-            canAfford = profile.cash >= 350,
+            canAfford = engCost > 0 && profile.cash >= engCost,
             tag = "upgrade_engine_button"
         )
 
         UpgradeCard(
             title = "Gearbox & Rantai Akselerasi",
             sub = "Memperkuat akselerasi tarikan awal dan keluar tikungan",
+            deltaHint = "+7.5 Akselerasi • +4.5% Torsi Keluar Tikungan",
             level = profile.gearboxLevel,
+            cost = gearCost,
             onUpgrade = { garageRepo.upgradeStat("GEARBOX") },
-            canAfford = profile.cash >= 350,
+            canAfford = gearCost > 0 && profile.cash >= gearCost,
             tag = "upgrade_gearbox_button"
         )
 
         UpgradeCard(
             title = "Handling & Suspensi Balap",
-            sub = "Respons belok lebih tajam dan lincah saat menyalip",
+            sub = "Respons belok lebih tajam, rebah cepat & redam guncangan",
+            deltaHint = "+8 Handling • Belok & Rebah Lebih Cepat • Suspensi Stabil",
             level = profile.handlingLevel,
+            cost = handCost,
             onUpgrade = { garageRepo.upgradeStat("HANDLING") },
-            canAfford = profile.cash >= 350,
+            canAfford = handCost > 0 && profile.cash >= handCost,
             tag = "upgrade_handling_button"
         )
 
         UpgradeCard(
             title = "Ban Slick & Grip Tikungan",
-            sub = "Menahan gaya sentrifugal agar tidak mudah melebar di tikungan panjang",
+            sub = "Menahan gaya sentrifugal, rem lebih pakem & tahan selip rumput",
+            deltaHint = "+11% Grip Tikungan • +18 Rem • Tahan Rumput & Genangan",
             level = profile.tireGripLevel,
+            cost = gripCost,
             onUpgrade = { garageRepo.upgradeStat("TIRE_GRIP") },
-            canAfford = profile.cash >= 350,
+            canAfford = gripCost > 0 && profile.cash >= gripCost,
             tag = "upgrade_tire_grip_button"
         )
 
         UpgradeCard(
             title = "Armor Rangka & Rompi Besi",
-            sub = "Tahan tendangan dan pukulan rantai musuh",
+            sub = "Tahan tendangan, rantai musuh, serta benturan lalu lintas",
+            deltaHint = "+18 HP • +22 Armor • -8% Damage Duel & Tabrakan",
             level = profile.armorLevel,
+            cost = armCost,
             onUpgrade = { garageRepo.upgradeStat("ARMOR") },
-            canAfford = profile.cash >= 350,
+            canAfford = armCost > 0 && profile.cash >= armCost,
             tag = "upgrade_armor_button"
         )
 
         UpgradeCard(
             title = "Kapasitas Tabung Nitro NOS",
-            sub = "Durasi semburan turbo lebih lama dan isi ulang cepat",
+            sub = "Durasi semburan turbo lebih lama, isi ulang & tarikan instan",
+            deltaHint = "+Durasi & Isi Ulang NOS • +8% Dorongan Turbo Instan",
             level = profile.nitroLevel,
+            cost = nosCost,
             onUpgrade = { garageRepo.upgradeStat("NITRO") },
-            canAfford = profile.cash >= 350,
+            canAfford = nosCost > 0 && profile.cash >= nosCost,
             tag = "upgrade_nitro_button"
         )
 
@@ -621,7 +658,9 @@ private fun TuningTabContent(garageRepo: GarageRepository, profile: com.example.
 private fun UpgradeCard(
     title: String,
     sub: String,
+    deltaHint: String,
     level: Int,
+    cost: Int,
     onUpgrade: () -> Unit,
     canAfford: Boolean,
     tag: String
@@ -639,6 +678,15 @@ private fun UpgradeCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Text(text = sub, color = Color.Gray, fontSize = 11.sp)
+                if (level < 5) {
+                    Text(
+                        text = "Lv.${level + 1}: $deltaHint",
+                        color = CyberCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (i in 1..5) {
@@ -671,7 +719,7 @@ private fun UpgradeCard(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.testTag(tag)
                 ) {
-                    Text(text = "UPGRADE", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 12.sp)
+                    Text(text = "UPGRADE ($$cost)", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 11.sp)
                 }
             }
         }
