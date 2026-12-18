@@ -705,30 +705,7 @@ class RoadRashGameEngine(
 
         val effectiveMaxSpeed = if (b.isNitroActive) b.maxSpeed * nitroBoostMult else b.maxSpeed
 
-        if (activeThrottle) {
-            val torqueMult = if (b.speed < b.maxSpeed * 0.55f) 1.12f else 0.88f
-            b.speed = min(effectiveMaxSpeed, b.speed + b.accel * torqueMult * dt)
-        } else if (activeBrake) {
-            b.speed = max(0f, b.speed - 165f * dt)
-        } else {
-            b.speed = max(0f, b.speed - 24f * dt)
-        }
-        b.isBraking = activeBrake && !activeThrottle && b.speed > 2f
-        b.isAccelerating = (activeThrottle || b.isNitroActive) && b.speed in 3f..(b.maxSpeed * 0.58f)
-
-        // Smooth 0 KM/H left-foot ground plant & lift onto footpeg as bike starts rolling
-        val targetFootPlant = if (b.speed < 2.0f) {
-            1f
-        } else {
-            (1f - ((b.speed - 2.0f) / 18f)).coerceIn(0f, 1f)
-        }
-        b.leftFootPlant = if (targetFootPlant < b.leftFootPlant) {
-            max(targetFootPlant, b.leftFootPlant - dt * 4.2f)
-        } else {
-            min(targetFootPlant, b.leftFootPlant + dt * 5.5f)
-        }
-
-        // Detect off-road shoulder & small grass/wildflower clumps (non-fatal slip only, never wipeout)
+        // Detect off-road shoulder & small grass/wildflower clumps (non-fatal slip + surface rolling drag, never permanent stall)
         val centerSegIdx = ((b.z / TrackGenerator.SEGMENT_LENGTH).toInt()).coerceIn(0, segments.size - 1)
         val seg = segments[centerSegIdx]
         var touchingSmallPlant = false
@@ -749,20 +726,65 @@ class RoadRashGameEngine(
 
         val isOffRoad = abs(b.x) > 1.06f
         b.isOnGrassOrPlant = isOffRoad || touchingSmallPlant
-        if (isOffRoad) {
-            b.speed = max(0f, b.speed - 62f * dt)
-            if (b.speed > 30f) {
-                cameraShake = max(cameraShake, 0.14f)
+
+        val offRoadCap = (effectiveMaxSpeed * (0.58f + gripSteps * 0.045f)).coerceAtLeast(95f)
+        val plantCap = (effectiveMaxSpeed * (0.82f + gripSteps * 0.03f)).coerceAtLeast(130f)
+        val surfaceMaxSpeed = when {
+            isOffRoad -> offRoadCap
+            touchingSmallPlant -> plantCap
+            else -> effectiveMaxSpeed
+        }
+        val surfaceAccelMult = when {
+            isOffRoad -> (0.72f + gripSteps * 0.05f).coerceAtMost(0.94f)
+            touchingSmallPlant -> 0.88f
+            else -> 1.0f
+        }
+
+        if (activeThrottle) {
+            val torqueMult = if (b.speed < b.maxSpeed * 0.55f) 1.12f else 0.88f
+            if (b.speed < surfaceMaxSpeed) {
+                b.speed = min(surfaceMaxSpeed, b.speed + b.accel * torqueMult * surfaceAccelMult * dt)
+            } else {
+                val excessDrag = if (isOffRoad) 46f + (b.speed - surfaceMaxSpeed) * 0.90f else 24f
+                b.speed = max(surfaceMaxSpeed, b.speed - excessDrag * dt)
             }
-        } else if (touchingSmallPlant) {
-            b.speed = max(0f, b.speed - 26f * dt)
-            if (b.speed > 30f) {
-                cameraShake = max(cameraShake, 0.11f)
+        } else if (activeBrake) {
+            b.speed = max(0f, b.speed - 165f * dt)
+        } else {
+            val coastDrag = when {
+                isOffRoad -> 42f
+                touchingSmallPlant -> 32f
+                else -> 24f
             }
+            b.speed = max(0f, b.speed - coastDrag * dt)
+        }
+        if (isOffRoad && b.speed > 30f) {
+            cameraShake = max(cameraShake, 0.14f)
+        } else if (touchingSmallPlant && b.speed > 30f) {
+            cameraShake = max(cameraShake, 0.11f)
+        }
+
+        b.isBraking = activeBrake && !activeThrottle && b.speed > 2f
+        b.isAccelerating = (activeThrottle || b.isNitroActive) && b.speed in 3f..(b.maxSpeed * 0.58f)
+
+        // Smooth 0 KM/H left-foot ground plant & lift onto footpeg as bike starts rolling
+        val targetFootPlant = if (b.speed < 2.0f) {
+            1f
+        } else {
+            (1f - ((b.speed - 2.0f) / 18f)).coerceIn(0f, 1f)
+        }
+        b.leftFootPlant = if (targetFootPlant < b.leftFootPlant) {
+            max(targetFootPlant, b.leftFootPlant - dt * 4.2f)
+        } else {
+            min(targetFootPlant, b.leftFootPlant + dt * 5.5f)
         }
 
         val handlingFactor = 1.42f + (handlingSteps * 0.18f)
-        val steerSpeedScale = if (b.speed < 1.5f) 0f else (0.28f + 0.72f * (b.speed / b.maxSpeed))
+        val steerSpeedScale = when {
+            b.speed >= 1.5f -> (0.28f + 0.72f * (b.speed / b.maxSpeed))
+            activeThrottle -> 0.22f
+            else -> 0f
+        }
         b.x += activeSteer * steerSpeedScale * handlingFactor * dt
         if (b.combatAction == CombatAction.HIT_STAGGER || b.bumpWobbleTimer > 0f || abs(b.staggerDir) > 0.12f) {
             b.x += b.staggerDir * 0.20f * dt
