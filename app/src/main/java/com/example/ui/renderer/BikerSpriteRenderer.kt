@@ -198,14 +198,29 @@ private fun resolveRiderRunSheet(
     biker: Biker,
     isSelf: Boolean
 ): SpriteSheetStrip? {
-    if (isSelf) return sprites.riderRunPlayer
-    val liveries = sprites.riderRunRivals
+    val runningTowardCamera = biker.runBackDirZ < -4f
+    if (isSelf) {
+        return if (runningTowardCamera) {
+            sprites.riderRunBackPlayer ?: sprites.riderRunPlayer
+        } else {
+            sprites.riderRunPlayer
+        }
+    }
+    val liveries = if (runningTowardCamera && sprites.riderRunBackRivals.isNotEmpty()) {
+        sprites.riderRunBackRivals
+    } else {
+        sprites.riderRunRivals
+    }
     if (liveries.isNotEmpty()) {
         val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
         val candidate = liveries[idx]
         if (candidate != null) return candidate
     }
-    return sprites.riderRunPlayer
+    return if (runningTowardCamera) {
+        sprites.riderRunBackPlayer ?: sprites.riderRunPlayer
+    } else {
+        sprites.riderRunPlayer
+    }
 }
 
 private fun resolveBikerTurnSlowSheet(
@@ -346,40 +361,18 @@ fun DrawScope.drawDetailedBikerSprite(
     val isHorizonTiny = !isSelf && s < 0.18f
     val effectiveAlpha = (remountAlpha * distanceAlpha).coerceIn(0f, 1f)
 
-    val activeSheetHasBakedShadow = if (sprites != null) {
-        when (motion.sheetKind) {
-            BikerSheetKind.LEAN -> resolveBikerLeanSheet(sprites, biker, isSelf).hasBakedShadow
-            BikerSheetKind.TURN_SLOW -> resolveBikerTurnSlowSheet(sprites, biker, isSelf).hasBakedShadow
-            BikerSheetKind.PUNCH -> resolveBikerPunchSheet(sprites, biker, isSelf).hasBakedShadow
-            BikerSheetKind.KICK -> resolveBikerKickSheet(sprites, biker, isSelf).hasBakedShadow
-            BikerSheetKind.HIT -> resolveBikerHitSheet(sprites, biker, isSelf).hasBakedShadow
-            BikerSheetKind.VICTORY -> resolveBikerVictorySheet(sprites, biker, isSelf).hasBakedShadow
-            BikerSheetKind.NONE -> false
-        }
-    } else false
+    // Always render dynamic grounded contact shadow on asphalt so it responds to lean angle and stays pinned during jumps
+    val activeSheetHasBakedShadow = false
 
-    // 1. Dynamic grounded contact shadow on asphalt (skip generic oval when 3D-to-2D sheet already has raytraced baked shadow)
-    val leanShadowExtend = abs(biker.lean) * 5.5f + abs(staggerExtraDeg) * 0.16f
-    val shadowShift = -(14f + leanShadowExtend) * s
-    if (!activeSheetHasBakedShadow) {
-        if (isFarDistant) {
-            drawOval(
-                color = Color(0x88000000).copy(alpha = 0.52f * effectiveAlpha),
-                topLeft = Offset(renderX - 42f * s + shadowShift, y - 8f * s),
-                size = Size(84f * s, 18f * s)
-            )
-        } else {
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xC8000000), Color(0x66000000), Color.Transparent),
-                    center = Offset(renderX + shadowShift, y + 1f * s),
-                    radius = 52f * s
-                ),
-                topLeft = Offset(renderX - 50f * s + shadowShift, y - 11f * s),
-                size = Size(100f * s, 24f * s),
-                alpha = effectiveAlpha
-            )
-        }
+    // 1. Dynamic grounded contact shadow on asphalt (silhouette shadow is drawn in the sprite pass; keep fast oval only for tiny horizon dots)
+    val airborneScale = (1f - biker.airborneHeight * 0.28f).coerceIn(0.45f, 1f)
+    val airborneAlpha = (1f - biker.airborneHeight * 0.35f).coerceIn(0.30f, 1f)
+    if (!activeSheetHasBakedShadow && isHorizonTiny) {
+        drawOval(
+            color = Color(0x88000000).copy(alpha = 0.45f * effectiveAlpha * airborneAlpha),
+            topLeft = Offset(renderX - 28f * s * airborneScale, y - 6f * s * airborneScale),
+            size = Size(56f * s * airborneScale, 12f * s * airborneScale)
+        )
     }
     if (!isFarDistant) {
         // Extra grounded boot contact shadow only when rendering legacy non-baked sprites
@@ -881,10 +874,35 @@ private fun DrawScope.drawHdSpriteBiker(
     val relightHighlight = if (flipX) 0.24f else 0.14f
     val relightShadow = if (flipX) 0.28f else 0.16f
 
+    val airborneLiftY = if (biker.airborneHeight > 0.01f) -biker.airborneHeight * 62f * s else 0f
+
+    // True motorcycle + rider silhouette shadow projected onto the asphalt (stays grounded during jumps)
+    if (s >= 0.18f) {
+        val airborneScale = (1f - biker.airborneHeight * 0.28f).coerceIn(0.45f, 1f)
+        val airborneAlpha = (1f - biker.airborneHeight * 0.35f).coerceIn(0.30f, 1f)
+        val shadowAlpha = (0.46f * spriteAlpha * airborneAlpha).coerceIn(0f, 0.55f)
+        if (shadowAlpha > 0.02f) {
+            withTransform({
+                translate(left = -10f * s * sunLocalSign, top = groundPinOffsetY + 2f * s)
+                scale(scaleX = airborneScale, scaleY = 0.22f * airborneScale, pivot = Offset.Zero)
+            }) {
+                drawImage(
+                    image = bmp,
+                    srcOffset = srcOffset,
+                    srcSize = srcSize,
+                    dstOffset = IntOffset(-dstW / 2, -dstH),
+                    dstSize = IntSize(dstW, dstH),
+                    alpha = shadowAlpha,
+                    colorFilter = ColorFilter.tint(Color.Black, BlendMode.SrcIn)
+                )
+            }
+        }
+    }
+
     // Draw the pose PNG sprite anchored cleanly at rear tire contact patch (0, 0) with fixed top-right sun relighting
-    if (groundPinOffsetY != 0f) {
+    if (groundPinOffsetY != 0f || airborneLiftY != 0f) {
         withTransform({
-            translate(left = 0f, top = groundPinOffsetY)
+            translate(left = 0f, top = groundPinOffsetY + airborneLiftY)
         }) {
             drawDirectionalLitSprite(
                 image = bmp,
@@ -926,6 +944,70 @@ private fun DrawScope.drawHdSpriteBiker(
             s = s,
             isPlayerLeanSheet = sheetKind == BikerSheetKind.LEAN
         )
+    }
+
+    // Road Rash weapon swing overlay (CHAIN, BATON, CROWBAR) attached to striking hand
+    if (!isFarDistant &&
+        biker.combatAction == CombatAction.WEAPON_ATTACK &&
+        biker.weapon != WeaponType.FISTS &&
+        clampedFrame in 1..2
+    ) {
+        val handX = 48f * s
+        val handY = (-122f + airborneLiftY) * s
+        when (biker.weapon) {
+            WeaponType.CHAIN -> {
+                // Whipping steel chain links with motion arc
+                for (link in 0..4) {
+                    val lx = handX + (6f + link * 7.5f) * s
+                    val ly = handY + sin(link * 0.85f) * 6f * s
+                    drawCircle(
+                        color = Color(0xFFB0BEC5).copy(alpha = spriteAlpha),
+                        radius = 3.2f * s,
+                        center = Offset(lx, ly)
+                    )
+                    drawCircle(
+                        color = Color(0xFF37474F).copy(alpha = spriteAlpha),
+                        radius = 1.4f * s,
+                        center = Offset(lx, ly)
+                    )
+                }
+            }
+            WeaponType.BATON -> {
+                // Police / tactical nightstick
+                drawLine(
+                    color = Color(0xFF1C222B).copy(alpha = spriteAlpha),
+                    start = Offset(handX, handY),
+                    end = Offset(handX + 34f * s, handY - 12f * s),
+                    strokeWidth = 6.5f * s,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color(0xFF90A4AE).copy(alpha = 0.65f * spriteAlpha),
+                    start = Offset(handX + 10f * s, handY - 4f * s),
+                    end = Offset(handX + 32f * s, handY - 12f * s),
+                    strokeWidth = 2.0f * s,
+                    cap = StrokeCap.Round
+                )
+            }
+            WeaponType.CROWBAR -> {
+                // Heavy crimson-and-steel hooked crowbar
+                drawLine(
+                    color = Color(0xFFD32F2F).copy(alpha = spriteAlpha),
+                    start = Offset(handX, handY),
+                    end = Offset(handX + 36f * s, handY - 10f * s),
+                    strokeWidth = 6.0f * s,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color(0xFFCFD8DC).copy(alpha = spriteAlpha),
+                    start = Offset(handX + 32f * s, handY - 9f * s),
+                    end = Offset(handX + 41f * s, handY - 2f * s),
+                    strokeWidth = 5.0f * s,
+                    cap = StrokeCap.Round
+                )
+            }
+            WeaponType.FISTS -> Unit
+        }
     }
 
     if (sheetKind == BikerSheetKind.HIT &&
@@ -1750,7 +1832,7 @@ private fun DrawScope.drawDetailedWipeout(
     val activeHasBakedGroundShadow = hasActiveRemountSheet || (runSheet != null && runSheet.hasBakedShadow && biker.wipeoutRiderHeight < 2f)
 
     // Separate altitude-scaled dark ground shadow directly below the airborne/tumbling rider
-    if (!activeHasBakedGroundShadow) {
+    if (!activeHasBakedGroundShadow && !(isRunningBack && runSheet != null)) {
         val altitudeShrink = (1f - 0.44f * heightRatio).coerceIn(0.48f, 1f)
         val (baseShadowRx, baseShadowRy) = when {
             isRunningBack -> 24f to 9f
@@ -1835,7 +1917,7 @@ private fun DrawScope.drawDetailedWipeout(
                 val dstH = cellH.roundToInt().coerceAtLeast(1)
                 val margins = runSheet.frameBottomMarginNorm
                 val marginNorm = if (margins != null && runFrame in margins.indices) margins[runFrame] else 0.04f
-                val runGroundPinY = if (runSheet.hasBakedShadow) cellH * marginNorm else 0f
+                val runGroundPinY = cellH * marginNorm
                 val sunLocalSign = if (runFlipX) -1f else 1f
 
                 withTransform({
@@ -1844,6 +1926,21 @@ private fun DrawScope.drawDetailedWipeout(
                         scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
                     }
                 }) {
+                    // Flattened runner silhouette shadow on asphalt
+                    withTransform({
+                        translate(left = -6f * s * riderDepthScale * sunLocalSign, top = 2f * s * riderDepthScale)
+                        scale(scaleX = 1f, scaleY = 0.22f, pivot = Offset.Zero)
+                    }) {
+                        drawImage(
+                            image = runSheet.bitmap,
+                            srcOffset = IntOffset(runFrame * runSheet.frameWidth, 0),
+                            srcSize = IntSize(runSheet.frameWidth, runSheet.frameHeight),
+                            dstOffset = IntOffset(-dstW / 2, -dstH),
+                            dstSize = IntSize(dstW, dstH),
+                            alpha = (0.44f * wipeoutAlpha).coerceIn(0f, 0.55f),
+                            colorFilter = ColorFilter.tint(Color.Black, BlendMode.SrcIn)
+                        )
+                    }
                     drawDirectionalLitSprite(
                         image = runSheet.bitmap,
                         dstW = dstW,

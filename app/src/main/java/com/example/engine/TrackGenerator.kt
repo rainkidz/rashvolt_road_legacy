@@ -8,6 +8,7 @@ import com.example.model.SceneryType
 import com.example.model.TrackTheme
 import com.example.model.TrafficVehicle
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -17,31 +18,27 @@ object TrackGenerator {
     const val START_LINE_SEG_IDX = 13
     const val FINISH_RUNOFF_SEGMENTS = 20
 
+    private fun smoothBell(u: Float): Float {
+        val c = u.coerceIn(0f, 1f)
+        return 0.5f * (1f - cos(2f * Math.PI.toFloat() * c))
+    }
+
     fun generateSegments(theme: TrackTheme): List<RoadSegment> {
         val total = theme.lengthSegments
         val list = ArrayList<RoadSegment>(total)
-        val flatZoneStart = (total - (FINISH_RUNOFF_SEGMENTS + 22)).coerceAtLeast(360)
-        val hill4End = minOf(445, flatZoneStart - 4)
+        val flatZoneStart = (total - (FINISH_RUNOFF_SEGMENTS + 26)).coerceAtLeast(360)
 
         for (i in 0 until total) {
             val worldZ = i * SEGMENT_LENGTH
 
-            // Sweeping realistic mountain highway curves, smoothly tapering to a flat straight finish approach
+            // Sweeping realistic highway curves across multi-zone cycles, tapering cleanly to flat finish
             val rawCurve = rawCurveAt(i, total)
-            val curveTaper = ((flatZoneStart - i) / 10f).coerceIn(0f, 1f)
+            val curveTaper = ((flatZoneStart - i) / 14f).coerceIn(0f, 1f)
             val curve = rawCurve * curveTaper
 
-            // Rolling alpine elevation hills & valleys, flattening cleanly before finish so the gantry stays continuously visible
-            val rawElevation = when {
-                i in 20..95 -> sin((i - 20) / 75f * Math.PI.toFloat()) * 950f
-                i in 120..200 -> -sin((i - 120) / 80f * Math.PI.toFloat()) * 650f
-                i in 230..330 -> sin((i - 230) / 100f * Math.PI.toFloat()) * 1150f
-                i in 360..hill4End && hill4End > 365 ->
-                    sin((i - 360) / (hill4End - 360).toFloat() * Math.PI.toFloat()) * 850f
-                i >= flatZoneStart -> 0f
-                else -> sin(i * 0.06f) * 140f
-            }
-            val elevTaper = ((flatZoneStart - i) / 12f).coerceIn(0f, 1f)
+            // C1-smooth rolling hills & valleys (zero abrupt kinks), flattening cleanly before finish
+            val rawElevation = rawElevationAt(i, flatZoneStart)
+            val elevTaper = ((flatZoneStart - i) / 16f).coerceIn(0f, 1f)
             val elevation = rawElevation * elevTaper
 
             val segment = RoadSegment(
@@ -62,14 +59,36 @@ object TrackGenerator {
         return list
     }
 
-    private fun rawCurveAt(i: Int, total: Int): Float = when {
-        i in 25..75 -> sin((i - 25) / 50f * Math.PI.toFloat()) * 2.4f
-        i in 95..145 -> -sin((i - 95) / 50f * Math.PI.toFloat()) * 3.1f
-        i in 170..225 -> sin((i - 170) / 55f * Math.PI.toFloat()) * 3.8f
-        i in 250..315 -> -sin((i - 250) / 65f * Math.PI.toFloat()) * 2.8f
-        i in 340..405 -> sin((i - 340) / 65f * Math.PI.toFloat()) * 3.4f
-        i in 425..475 && total >= 500 -> -sin((i - 425) / 50f * Math.PI.toFloat()) * 2.2f
-        else -> 0f
+    private fun rawElevationAt(i: Int, flatZoneStart: Int): Float {
+        if (i < 20 || i >= flatZoneStart) return 0f
+        val local = i - 20
+        val m = local % 480
+        val zone = local / 480
+        val zoneAmp = if (zone % 2 == 0) 1.0f else 1.15f
+        return when {
+            m in 0..90 -> smoothBell(m / 90f) * 920f * zoneAmp
+            m in 110..205 -> -smoothBell((m - 110) / 95f) * 680f * zoneAmp
+            m in 225..335 -> smoothBell((m - 225) / 110f) * 1120f * zoneAmp
+            m in 355..455 -> -smoothBell((m - 355) / 100f) * 540f * zoneAmp
+            else -> 0f
+        }
+    }
+
+    private fun rawCurveAt(i: Int, total: Int): Float {
+        if (i < 25 || i >= total - (FINISH_RUNOFF_SEGMENTS + 26)) return 0f
+        val local = i - 25
+        val m = local % 480
+        val zone = local / 480
+        val flip = if (zone % 2 == 0) 1f else -1f
+        return flip * when {
+            m in 0..55 -> smoothBell(m / 55f) * 2.3f
+            m in 75..130 -> -smoothBell((m - 75) / 55f) * 3.0f
+            m in 155..215 -> smoothBell((m - 155) / 60f) * 3.7f
+            m in 240..305 -> -smoothBell((m - 240) / 65f) * 2.8f
+            m in 330..395 -> smoothBell((m - 330) / 65f) * 3.3f
+            m in 415..465 -> -smoothBell((m - 415) / 50f) * 2.2f
+            else -> 0f
+        }
     }
 
     private fun populateCurveChevrons(segments: List<RoadSegment>, total: Int) {

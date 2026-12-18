@@ -1718,7 +1718,7 @@ fun DrawScope.drawDetailedTrafficCar(
             (laneAngleDeg + steerAngleDeg).coerceIn(-maxYawDeg, maxYawDeg)
         }
         val rawTurnVis = rawAngleDeg / 30f
-        car.visualTurnYaw += (rawTurnVis - car.visualTurnYaw) * 0.22f
+        car.visualTurnYaw += (rawTurnVis - car.visualTurnYaw) * 0.36f
         val maxTurnVis = maxYawDeg / 30f
         val turnVis = car.visualTurnYaw.coerceIn(-maxTurnVis, maxTurnVis)
         val smoothedAngleDeg = turnVis * 30f

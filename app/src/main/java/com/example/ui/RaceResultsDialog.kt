@@ -48,14 +48,18 @@ fun RaceResultsDialog(
     val player = gameEngine.playerBiker
     val rewardCash = gameEngine.calculateRewards()
 
-    val rankTitle = when (player.rank) {
+    val rankTitle = if (gameEngine.isBusted) {
+        "BUSTED BY POLICE!"
+    } else when (player.rank) {
         1 -> "1ST PLACE - WINNER!"
         2 -> "2ND PLACE - PODIUM!"
         3 -> "3RD PLACE - PODIUM!"
         else -> "${player.rank}TH PLACE - FINISHED"
     }
 
-    val rankColor = when (player.rank) {
+    val rankColor = if (gameEngine.isBusted) {
+        Color(0xFFFF3D57)
+    } else when (player.rank) {
         1 -> RetroYellow
         2 -> Color(0xFFCFD8DC)
         3 -> Color(0xFFCD7F32)

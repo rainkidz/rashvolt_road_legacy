@@ -116,7 +116,7 @@ enum class TrackTheme(
         puddleSkyColor = 0xFF9AC5EB,
         hasPuddles = true,
         isNight = false,
-        lengthSegments = 500
+        lengthSegments = 2500
     ),
     PACIFIC_COAST(
         title = "Pacific Coast Highway",
@@ -137,7 +137,7 @@ enum class TrackTheme(
         puddleSkyColor = 0xFF8CCCF2,
         hasPuddles = false,
         isNight = false,
-        lengthSegments = 460
+        lengthSegments = 2300
     ),
     DESERT_CANYON(
         title = "Mojave Canyon Run",
@@ -158,7 +158,7 @@ enum class TrackTheme(
         puddleSkyColor = 0xFFFFC178,
         hasPuddles = false,
         isNight = false,
-        lengthSegments = 500
+        lengthSegments = 2500
     ),
     NEON_TOKYO(
         title = "Tokyo Midnight Expressway",
@@ -179,7 +179,7 @@ enum class TrackTheme(
         puddleSkyColor = 0xFF4CA8D8,
         hasPuddles = true,
         isNight = true,
-        lengthSegments = 550
+        lengthSegments = 2750
     )
 }
 
@@ -308,6 +308,7 @@ data class Biker(
     var wipeoutBikeLiftPhase: Float = 0f,
     var isRunningToBike: Boolean = false,
     var runBackDirX: Float = 0f,
+    var runBackDirZ: Float = 0f,
     var isRemounting: Boolean = false,
     var remountProgress: Float = 0f,
     var wheelPhase: Float = 0f,
@@ -320,6 +321,8 @@ data class Biker(
     var deepLean: Float = 0f,
     var isOnGrassOrPlant: Boolean = false,
     var suspensionBounce: Float = 0f,
+    var airborneHeight: Float = 0f,
+    var airborneVelY: Float = 0f,
     var inPuddleSpray: Float = 0f,
     var inPuddleTimer: Float = 0f,
     var puddleSlipCooldown: Float = 0f,

@@ -1640,10 +1640,11 @@ private fun DrawScope.drawRoadActor(
                 val dzStep = (aheadRelSeg - relSegFloat).coerceAtLeast(0.25f) * segLength
                 // Road curve tangent drives full banking/turning into bends; lateral camera parallax
                 // uses its own calibrated small gain clamped to ±8.5° so straight-road cars stay parallel to their lane.
-                val curveSlope = ((u1 - u0) / dzStep) * 145f
+                val curveSlope = ((u1 - u0) / dzStep) * 88f
                 val curveAngleDeg = Math.toDegrees(atan(curveSlope.toDouble())).toFloat()
                 val parallaxSlope = (-u0 / dz) * 34f
-                val parallaxAngleDeg = Math.toDegrees(atan(parallaxSlope.toDouble())).toFloat().coerceIn(-8.5f, 8.5f)
+                val parallaxWeight = (1f - abs(curveAngleDeg) / 42f).coerceIn(0.25f, 1f)
+                val parallaxAngleDeg = Math.toDegrees(atan(parallaxSlope.toDouble())).toFloat().coerceIn(-8.5f, 8.5f) * parallaxWeight
                 (curveAngleDeg + parallaxAngleDeg).coerceIn(-52f, 52f)
             } else {
                 0f

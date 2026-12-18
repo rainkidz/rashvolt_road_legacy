@@ -72,6 +72,8 @@ data class WorldSpriteBundle(
     val riderRemountRivals: List<SpriteSheetStrip?> = emptyList(),
     val riderRunPlayer: SpriteSheetStrip? = null,
     val riderRunRivals: List<SpriteSheetStrip?> = emptyList(),
+    val riderRunBackPlayer: SpriteSheetStrip? = null,
+    val riderRunBackRivals: List<SpriteSheetStrip?> = emptyList(),
     val riderTurnSlowPlayer: SpriteSheetStrip? = null,
     val riderTurnSlowRivals: List<SpriteSheetStrip?> = emptyList(),
     val riderVictorySheet: SpriteSheetStrip? = null,
@@ -224,6 +226,11 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
     val riderRunGreenBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_green)
     val riderRunOrangeBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_orange)
     val riderRunPurpleBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_purple)
+    val riderRunBackPlayerBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_back_player)
+    val riderRunBackBlueBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_back_blue)
+    val riderRunBackGreenBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_back_green)
+    val riderRunBackOrangeBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_back_orange)
+    val riderRunBackPurpleBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_back_purple)
     val riderTurnSlowPlayerBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_turn_slow_player)
     val riderTurnSlowBlueBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_turn_slow_blue)
     val riderTurnSlowGreenBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_turn_slow_green)
@@ -381,6 +388,11 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
         riderRunGreenBmp,
         riderRunOrangeBmp,
         riderRunPurpleBmp,
+        riderRunBackPlayerBmp,
+        riderRunBackBlueBmp,
+        riderRunBackGreenBmp,
+        riderRunBackOrangeBmp,
+        riderRunBackPurpleBmp,
         riderTurnSlowPlayerBmp,
         riderTurnSlowBlueBmp,
         riderTurnSlowGreenBmp,
@@ -734,7 +746,7 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             frameCount = 6,
             rowCount = 1,
             maxAngleDeg = 0f,
-            hasBakedShadow = true
+            hasBakedShadow = false
         )
         val riderRunRivals: List<SpriteSheetStrip?> = listOf(
             buildCarTurnSheetStrip(
@@ -742,28 +754,65 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
                 frameCount = 6,
                 rowCount = 1,
                 maxAngleDeg = 0f,
-                hasBakedShadow = true
+                hasBakedShadow = false
             ),
             buildCarTurnSheetStrip(
                 bitmap = riderRunGreenBmp,
                 frameCount = 6,
                 rowCount = 1,
                 maxAngleDeg = 0f,
-                hasBakedShadow = true
+                hasBakedShadow = false
             ),
             buildCarTurnSheetStrip(
                 bitmap = riderRunOrangeBmp,
                 frameCount = 6,
                 rowCount = 1,
                 maxAngleDeg = 0f,
-                hasBakedShadow = true
+                hasBakedShadow = false
             ),
             buildCarTurnSheetStrip(
                 bitmap = riderRunPurpleBmp,
                 frameCount = 6,
                 rowCount = 1,
                 maxAngleDeg = 0f,
-                hasBakedShadow = true
+                hasBakedShadow = false
+            )
+        )
+        val riderRunBackPlayer = buildCarTurnSheetStrip(
+            bitmap = riderRunBackPlayerBmp,
+            frameCount = 6,
+            rowCount = 1,
+            maxAngleDeg = 0f,
+            hasBakedShadow = false
+        )
+        val riderRunBackRivals: List<SpriteSheetStrip?> = listOf(
+            buildCarTurnSheetStrip(
+                bitmap = riderRunBackBlueBmp,
+                frameCount = 6,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = false
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = riderRunBackGreenBmp,
+                frameCount = 6,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = false
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = riderRunBackOrangeBmp,
+                frameCount = 6,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = false
+            ),
+            buildCarTurnSheetStrip(
+                bitmap = riderRunBackPurpleBmp,
+                frameCount = 6,
+                rowCount = 1,
+                maxAngleDeg = 0f,
+                hasBakedShadow = false
             )
         )
         val riderTurnSlowPlayer = buildCarTurnSheetStrip(
@@ -1393,6 +1442,8 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             riderRemountRivals = riderRemountRivals,
             riderRunPlayer = riderRunPlayer,
             riderRunRivals = riderRunRivals,
+            riderRunBackPlayer = riderRunBackPlayer,
+            riderRunBackRivals = riderRunBackRivals,
             riderTurnSlowPlayer = riderTurnSlowPlayer,
             riderTurnSlowRivals = riderTurnSlowRivals,
             riderVictorySheet = riderVictorySheet,

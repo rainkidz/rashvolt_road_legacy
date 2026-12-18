@@ -120,6 +120,7 @@ class RoadRashGameEngine(
 
     private val _raceFinished = MutableStateFlow(false)
     val raceFinished = _raceFinished.asStateFlow()
+    var isBusted: Boolean = false
 
     var raceTimeSec: Float = 0f
     var countdownRemainingSec: Float = 3.05f
@@ -867,6 +868,26 @@ class RoadRashGameEngine(
         b.wheelPhase = (b.wheelPhase + distanceTraveled * 0.08f) % 100f
         b.suspensionBounce = sin(raceTimeSec * (7.5f + speedRatio * 8.5f)) * (0.28f + speedRatio * 0.92f) * playerSuspDamp
 
+        // Hill-crest airborne wheelie/jump at high speed
+        val prevSeg = segments.getOrNull(centerSegIdx - 1)
+        val nextSeg = segments.getOrNull(centerSegIdx + 1)
+        if (b.airborneHeight <= 0.001f && prevSeg != null && nextSeg != null && b.speed > 135f) {
+            val prevSlope = seg.elevation - prevSeg.elevation
+            val nextSlope = nextSeg.elevation - seg.elevation
+            if (prevSlope > 18f && nextSlope < -8f) {
+                b.airborneVelY = ((b.speed - 135f) / 75f).coerceIn(0.65f, 1.45f) * 2.1f
+            }
+        }
+        if (b.airborneHeight > 0f || b.airborneVelY > 0f) {
+            b.airborneHeight += b.airborneVelY * dt
+            b.airborneVelY -= 6.8f * dt
+            if (b.airborneHeight <= 0f) {
+                b.airborneHeight = 0f
+                b.airborneVelY = 0f
+                cameraShake = max(cameraShake, 0.16f)
+            }
+        }
+
         // Realistic water puddle physics: straight = hydroplane wobble + mild drag; turning at speed = slip-out forward tumble
         updateBikerPuddlePhysics(b, seg, dt, activeSteer, isPlayer = true)
         if (b.combatAction == CombatAction.WIPEOUT) return
@@ -1054,6 +1075,21 @@ class RoadRashGameEngine(
                 targetSpeed *= 1.06f
             } else if (op.isPolice && abs(op.z - playerZ) < 520f) {
                 targetSpeed *= 1.05f
+                op.weapon = WeaponType.BATON
+                if (playerBiker.combatAction == CombatAction.WIPEOUT &&
+                    !playerBiker.finished &&
+                    !_raceFinished.value &&
+                    op.combatAction != CombatAction.WIPEOUT &&
+                    abs(op.z - playerZ) < 42f &&
+                    abs(op.x - playerBiker.x) < 0.78f
+                ) {
+                    op.speed = 0f
+                    op.isBraking = true
+                    isBusted = true
+                    playerBiker.finished = true
+                    playerBiker.finishRank = opponentBikers.count { !it.isPolice } + 1
+                    _raceFinished.value = true
+                }
             }
             if (op.isPolice && op.z >= trackLengthZ + 360f) {
                 targetSpeed = 0f
@@ -1706,8 +1742,7 @@ class RoadRashGameEngine(
     private fun resolveSameDirectionRearEndWithPlayer(car: TrafficVehicle, carIndex: Int, prevCarZ: Float) {
         if (car.isOncoming || car.isCrashed) return
         val b = playerBiker
-        if (b.finished ||
-            b.combatAction == CombatAction.WIPEOUT ||
+        if (b.combatAction == CombatAction.WIPEOUT ||
             b.combatAction == CombatAction.REMOUNTING
         ) return
 
@@ -1802,14 +1837,14 @@ class RoadRashGameEngine(
     }
 
     private fun trafficCoreHalfWidth(type: CarType): Float = when (type) {
-        CarType.SEDAN -> 0.148f
-        CarType.TAXI -> 0.152f
-        CarType.SPORTS_CAR -> 0.162f
-        CarType.SUV -> 0.164f
-        CarType.PICKUP -> 0.164f
-        CarType.MINIBUS -> 0.174f
-        CarType.TRUCK -> 0.182f
-        CarType.POLICE_CRUISER -> 0.156f
+        CarType.SEDAN -> 0.173f
+        CarType.TAXI -> 0.177f
+        CarType.SPORTS_CAR -> 0.187f
+        CarType.SUV -> 0.189f
+        CarType.PICKUP -> 0.189f
+        CarType.MINIBUS -> 0.199f
+        CarType.TRUCK -> 0.207f
+        CarType.POLICE_CRUISER -> 0.181f
     }
 
     private fun trafficHalfWidth(type: CarType): Float = when (type) {
@@ -1912,13 +1947,13 @@ class RoadRashGameEngine(
     }
 
     private fun checkBikerTrafficCollision(b: Biker, isPlayer: Boolean) {
-        if (b.combatAction == CombatAction.WIPEOUT || b.combatAction == CombatAction.REMOUNTING || b.finished) return
+        if (b.combatAction == CombatAction.WIPEOUT || b.combatAction == CombatAction.REMOUNTING) return
 
         for (carIdx in traffic.indices) {
             val car = traffic[carIdx]
             // Asymmetric Z overlap: prevents high-closing-speed oncoming tunneling while keeping bumper contact crisp
             val relZ = car.z - b.z
-            if (relZ !in -34f..20f) continue
+            if (relZ !in -38f..24f) continue
 
             val dx = abs(b.x - car.x)
             val coreHalfW = trafficCoreHalfWidth(car.type)
@@ -2384,13 +2419,13 @@ class RoadRashGameEngine(
                 // - WEAPON: heavy HP damage, moderate jolt -> still followable
                 // - KICK: smaller boot damage, strong lateral shove toward traffic/trees/shoulder
                 val dmg = when {
-                    isKick -> 11f
+                    isKick -> 6f
                     isWeapon -> playerBiker.weapon.damage
-                    else -> 19f
+                    else -> 10f
                 }
                 val knockDir = if (dx >= 0f) 1f else -1f
                 val knockback = when {
-                    isKick -> knockDir * 0.36f
+                    isKick -> knockDir * 0.18f
                     isWeapon -> knockDir * 0.11f * playerBiker.weapon.knockback.coerceAtMost(1.35f)
                     else -> knockDir * 0.045f
                 }
@@ -2517,18 +2552,18 @@ class RoadRashGameEngine(
         attacker.x = (attacker.x - hitDir * 0.04f).coerceIn(-1.65f, 1.65f)
 
         val rawDmg = if (isKick) {
-            9f
+            5f
         } else {
             when (attacker.weapon) {
-                WeaponType.FISTS -> 14f
-                WeaponType.BATON -> 18f
-                WeaponType.CHAIN -> 22f
-                WeaponType.CROWBAR -> 25f
+                WeaponType.FISTS -> 9f
+                WeaponType.BATON -> 13f
+                WeaponType.CHAIN -> 16f
+                WeaponType.CROWBAR -> 19f
             }
         }
         val dmg = if (target.isPlayer) rawDmg * playerDamageTakenMult else rawDmg
         val knockback = if (isKick) {
-            hitDir * 0.28f * (if (target.isPlayer) playerKnockbackResist else 1f)
+            hitDir * 0.16f * (if (target.isPlayer) playerKnockbackResist else 1f)
         } else {
             hitDir * 0.045f
         }
@@ -2642,6 +2677,7 @@ class RoadRashGameEngine(
         biker.wipeoutBikeLiftPhase = 0f
         biker.isRunningToBike = false
         biker.runBackDirX = 0f
+        biker.runBackDirZ = 0f
         biker.isRemounting = false
         biker.remountProgress = 0f
         when (crashType) {
@@ -2999,6 +3035,7 @@ class RoadRashGameEngine(
 
         b.isRunningToBike = false
         b.runBackDirX = 0f
+        b.runBackDirZ = 0f
         b.isRemounting = false
         b.remountProgress = 0f
 
@@ -3126,9 +3163,12 @@ class RoadRashGameEngine(
                     val arriveDamp = (1f - ((rU - 0.80f) / 0.20f).coerceIn(0f, 1f))
                     b.wipeoutRiderHeight = abs(stride) * 5.2f * arriveDamp
 
-                    val runDir = if (bikeSideX >= endSlideOffsetX) 1f else -1f
+                    val runDx = bikeSideX - endSlideOffsetX
+                    val runDz = bikeSideZ - endSlideOffsetZ
+                    val runDir = if (runDx >= 0f) 1f else -1f
                     b.isRunningToBike = true
-                    b.runBackDirX = runDir
+                    b.runBackDirX = runDx
+                    b.runBackDirZ = runDz
                     val leanTarget = runDir * 15f * arriveDamp
                     b.ragdollTorsoDeg += (leanTarget - b.ragdollTorsoDeg) * min(1f, dt * 14f)
                     b.ragdollSpineBendDeg += (runDir * 10f * arriveDamp - b.ragdollSpineBendDeg) * min(1f, dt * 14f)
@@ -3330,6 +3370,7 @@ class RoadRashGameEngine(
         b.wipeoutBikeLiftPhase = 0f
         b.isRunningToBike = false
         b.runBackDirX = 0f
+        b.runBackDirZ = 0f
         b.isRemounting = false
         b.remountProgress = 0f
     }
