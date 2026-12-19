@@ -205,18 +205,18 @@ fun MainMenuScreen(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "ROAD RASH",
-                    fontSize = 44.sp,
+                    text = "RASHVOLT",
+                    fontSize = 46.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = ChakraPetchFontFamily,
-                    letterSpacing = 3.sp,
+                    letterSpacing = 4.sp,
                     color = Color.White
                 )
                 Text(
-                    text = "HD COMBAT RACER",
-                    fontSize = 11.sp,
+                    text = "ROAD LEGACY • HD COMBAT RACER",
+                    fontSize = 10.sp,
                     fontFamily = PressStart2PFontFamily,
-                    color = DashLedGreen,
+                    color = RetroYellow,
                     letterSpacing = 1.5.sp
                 )
                 Spacer(modifier = Modifier.height(6.dp))
@@ -274,7 +274,7 @@ fun MainMenuScreen(
             ) {
                 MenuBigButton(
                     title = "MULAI BALAPAN (SINGLE PLAYER)",
-                    sub = "${selectedTrack.title} • 8 Pembalap + Polisi",
+                    sub = "${selectedTrack.title} • 16 Pembalap + Polisi",
                     icon = Icons.Default.PlayArrow,
                     bgColor = NeonOrange,
                     textColor = Color.Black,
@@ -374,7 +374,7 @@ private fun TrackSelectCard(
                 maxLines = 1
             )
             Text(
-                text = "${track.lengthSegments / 10}km",
+                text = "${track.lengthSegments / 50}km",
                 color = RetroYellow,
                 fontSize = 10.sp,
                 fontFamily = ChakraPetchFontFamily,

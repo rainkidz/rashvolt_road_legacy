@@ -55,9 +55,14 @@ class OnlineMultiplayerManager(
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
 
+    @Volatile
     private var webSocket: WebSocket? = null
+    @Volatile
     private var syncJob: Job? = null
+    @Volatile
     private var simulatedLobbyJob: Job? = null
+    @Volatile
+    private var raceStartJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.IO)
 
     fun createRoom(trackIndex: Int = 0, bikeName: String = "Kamikaze 500") {
@@ -147,9 +152,12 @@ class OnlineMultiplayerManager(
         val room = _currentRoom.value ?: return
         val allReady = room.players.size >= 2 && room.players.all { it.isReady }
         if (allReady && _connectionStatus.value == MultiplayerConnectionStatus.IN_LOBBY) {
-            scope.launch {
-                _connectionStatus.value = MultiplayerConnectionStatus.RACE_STARTING
+            raceStartJob?.cancel()
+            _connectionStatus.value = MultiplayerConnectionStatus.RACE_STARTING
+            raceStartJob = scope.launch {
                 delay(2000)
+                // Room may have been left during the countdown
+                if (_connectionStatus.value != MultiplayerConnectionStatus.RACE_STARTING) return@launch
                 _connectionStatus.value = MultiplayerConnectionStatus.IN_RACE
                 startInRaceSync()
             }
@@ -236,6 +244,9 @@ class OnlineMultiplayerManager(
     }
 
     private fun connectToNetworkRelay(roomCode: String) {
+        // Never leak a previous socket when (re)joining
+        webSocket?.close(1000, "Reconnecting")
+        webSocket = null
         val request = Request.Builder()
             .url("wss://echo.websocket.events")
             .build()
@@ -252,6 +263,8 @@ class OnlineMultiplayerManager(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                // Drop late packets from a socket we've already left
+                if (_connectionStatus.value == MultiplayerConnectionStatus.DISCONNECTED) return
                 try {
                     val json = JSONObject(text)
                     when (json.optString("type")) {
@@ -394,14 +407,23 @@ class OnlineMultiplayerManager(
     }
 
     fun leaveRoom() {
+        // Flip status first so any in-flight loops (sync / race-start) observe the exit and stop
+        _connectionStatus.value = MultiplayerConnectionStatus.DISCONNECTED
+        raceStartJob?.cancel()
+        raceStartJob = null
         simulatedLobbyJob?.cancel()
+        simulatedLobbyJob = null
         syncJob?.cancel()
-        webSocket?.close(1000, "Leaving room")
+        syncJob = null
+        try {
+            webSocket?.close(1000, "Leaving room")
+        } catch (e: Exception) {
+            // Ignore
+        }
         webSocket = null
         _currentRoom.value = null
         _remotePlayers.value = emptyMap()
         _chatMessages.value = emptyList()
-        _connectionStatus.value = MultiplayerConnectionStatus.DISCONNECTED
     }
 
     private fun generateRoomCode(): String {
