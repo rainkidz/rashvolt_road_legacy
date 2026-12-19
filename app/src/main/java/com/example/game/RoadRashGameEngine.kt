@@ -9,6 +9,8 @@ import com.example.model.CarType
 import com.example.model.CombatAction
 import com.example.model.CombatHitEvent
 import com.example.model.CrashType
+import com.example.model.CrossingObstacle
+import com.example.model.CrossingObstacleType
 import com.example.model.HitReactionType
 import com.example.model.RoadSegment
 import com.example.model.SceneryProp
@@ -121,6 +123,7 @@ class RoadRashGameEngine(
     private val _raceFinished = MutableStateFlow(false)
     val raceFinished = _raceFinished.asStateFlow()
     var isBusted: Boolean = false
+    val crossingObstacles = mutableListOf<CrossingObstacle>()
 
     var raceTimeSec: Float = 0f
     var countdownRemainingSec: Float = 3.05f
@@ -579,6 +582,7 @@ class RoadRashGameEngine(
         updateTraffic(dt)
         updateCombatTimers(dt)
         updateHitSceneryProps(dt)
+        updateCrossingObstacles(dt)
 
         // Track peak speed after all speed modifiers this frame (throttle, NOS, bump boosts)
         if (playerBiker.speed > playerBiker.peakSpeedReached) {
@@ -871,11 +875,11 @@ class RoadRashGameEngine(
         // Hill-crest airborne wheelie/jump at high speed
         val prevSeg = segments.getOrNull(centerSegIdx - 1)
         val nextSeg = segments.getOrNull(centerSegIdx + 1)
-        if (b.airborneHeight <= 0.001f && prevSeg != null && nextSeg != null && b.speed > 135f) {
+        if (b.airborneHeight <= 0.001f && prevSeg != null && nextSeg != null && b.speed > 110f) {
             val prevSlope = seg.elevation - prevSeg.elevation
             val nextSlope = nextSeg.elevation - seg.elevation
-            if (prevSlope > 18f && nextSlope < -8f) {
-                b.airborneVelY = ((b.speed - 135f) / 75f).coerceIn(0.65f, 1.45f) * 2.1f
+            if (prevSlope > 12f && nextSlope < -6f) {
+                b.airborneVelY = ((b.speed - 110f) / 70f).coerceIn(0.75f, 1.65f) * 2.5f
             }
         }
         if (b.airborneHeight > 0f || b.airborneVelY > 0f) {
@@ -1739,6 +1743,56 @@ class RoadRashGameEngine(
         }
     }
 
+    private fun updateCrossingObstacles(dt: Float) {
+        if (crossingObstacles.isEmpty() && trackLengthZ > 4000f) {
+            var zPos = 3200f
+            var idx = 0
+            while (zPos < trackLengthZ - 1200f) {
+                val isDeer = (idx % 2 == 1)
+                val fromLeft = (idx % 3 != 0)
+                val startX = if (fromLeft) -1.25f else 1.25f
+                val dirX = if (fromLeft) 1f else -1f
+                crossingObstacles.add(
+                    CrossingObstacle(
+                        id = idx,
+                        type = if (isDeer) CrossingObstacleType.DEER else CrossingObstacleType.PEDESTRIAN,
+                        x = startX,
+                        z = zPos,
+                        dirX = dirX,
+                        speedX = if (isDeer) 0.58f else 0.36f
+                    )
+                )
+                zPos += 2800f + ((idx % 3) * 650f)
+                idx++
+            }
+        }
+        val p = playerBiker
+        for (i in crossingObstacles.indices) {
+            val obs = crossingObstacles[i]
+            val dz = obs.z - p.z
+            if (dz in -120f..1500f) {
+                obs.x = (obs.x + obs.dirX * obs.speedX * dt).coerceIn(-1.6f, 1.6f)
+                obs.animPhase += dt * (if (obs.type == CrossingObstacleType.DEER) 11f else 9f)
+                if (!obs.hit && !p.finished && p.combatAction != CombatAction.WIPEOUT && p.combatAction != CombatAction.REMOUNTING) {
+                    if (abs(dz) < 24f && abs(obs.x - p.x) < 0.22f && p.airborneHeight < 0.45f) {
+                        obs.hit = true
+                        p.health = max(0f, p.health - 18f * playerDamageTakenMult)
+                        p.bikeHealth = max(0f, p.bikeHealth - 22f * playerDamageTakenMult)
+                        cameraShake = max(cameraShake, 0.55f)
+                        triggerWipeout(
+                            biker = p,
+                            isPlayer = true,
+                            reason = if (obs.type == CrossingObstacleType.DEER) "HIT DEER!" else "HIT PEDESTRIAN!",
+                            impactX = obs.x,
+                            attackerName = "",
+                            crashType = CrashType.ENDO
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun resolveSameDirectionRearEndWithPlayer(car: TrafficVehicle, carIndex: Int, prevCarZ: Float) {
         if (car.isOncoming || car.isCrashed) return
         val b = playerBiker
@@ -2399,11 +2453,11 @@ class RoadRashGameEngine(
 
             val isKick = action == CombatAction.KICK_LEFT || action == CombatAction.KICK_RIGHT
             val isWeapon = action == CombatAction.WEAPON_ATTACK
-            val rangeZ = if (isWeapon) 165f else 135f
+            val rangeZ = if (isWeapon) 58f else 44f
             val rangeX = when {
-                isWeapon -> 0.72f
-                isKick -> 0.58f
-                else -> 0.50f
+                isWeapon -> 0.50f
+                isKick -> 0.42f
+                else -> 0.36f
             }
 
             val matchesSide = when (action) {

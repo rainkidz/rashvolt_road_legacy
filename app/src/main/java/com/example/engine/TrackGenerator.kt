@@ -66,10 +66,10 @@ object TrackGenerator {
         val zone = local / 480
         val zoneAmp = if (zone % 2 == 0) 1.0f else 1.15f
         return when {
-            m in 0..90 -> smoothBell(m / 90f) * 920f * zoneAmp
-            m in 110..205 -> -smoothBell((m - 110) / 95f) * 680f * zoneAmp
-            m in 225..335 -> smoothBell((m - 225) / 110f) * 1120f * zoneAmp
-            m in 355..455 -> -smoothBell((m - 355) / 100f) * 540f * zoneAmp
+            m in 0..75 -> smoothBell(m / 75f) * 2350f * zoneAmp
+            m in 95..175 -> -smoothBell((m - 95) / 80f) * 1850f * zoneAmp
+            m in 195..285 -> smoothBell((m - 195) / 90f) * 2750f * zoneAmp
+            m in 310..395 -> -smoothBell((m - 310) / 85f) * 1650f * zoneAmp
             else -> 0f
         }
     }

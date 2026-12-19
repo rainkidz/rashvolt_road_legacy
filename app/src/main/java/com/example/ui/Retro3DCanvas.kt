@@ -83,6 +83,7 @@ fun rememberTrackBackdrop(theme: TrackTheme): ImageBitmap {
 
 @Composable
 fun Retro3DCanvas(
+    crossingObstacles: List<com.example.model.CrossingObstacle> = emptyList(),
     gameEngine: RoadRashGameEngine,
     frameTickState: State<Float>,
     crtFilterEnabled: Boolean,

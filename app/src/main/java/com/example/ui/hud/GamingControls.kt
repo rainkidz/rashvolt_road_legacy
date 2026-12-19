@@ -117,14 +117,14 @@ fun LeftHandlebarControlCluster(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = if (isLandscape) modifier else modifier.alpha(0.78f),
+        modifier = modifier.alpha(if (abs(steerValue) > 0.05f) 0.45f else 0.14f),
         horizontalAlignment = Alignment.Start
     ) {
         AnalogSteeringThumbPad(
             gameEngine = gameEngine,
             steerValue = steerValue,
-            padWidth = if (isLandscape) 176.dp else 144.dp,
-            padHeight = if (isLandscape) 66.dp else 56.dp
+            padWidth = if (isLandscape) 240.dp else 196.dp,
+            padHeight = if (isLandscape) 86.dp else 74.dp
         )
     }
 }

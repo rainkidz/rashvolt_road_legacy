@@ -383,3 +383,19 @@ data class CombatHitEvent(
     val wasKO: Boolean,
     val timestamp: Long = System.currentTimeMillis()
 )
+
+enum class CrossingObstacleType {
+    PEDESTRIAN,
+    DEER
+}
+
+data class CrossingObstacle(
+    val id: Int,
+    val type: CrossingObstacleType,
+    var x: Float,
+    val z: Float,
+    val dirX: Float,
+    val speedX: Float,
+    var animPhase: Float = 0f,
+    var hit: Boolean = false
+)
