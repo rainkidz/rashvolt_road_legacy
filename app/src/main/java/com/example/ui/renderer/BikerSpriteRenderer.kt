@@ -94,6 +94,7 @@ private fun resolveBikerLeanSheet(
     isSelf: Boolean
 ): SpriteSheetStrip {
     if (isSelf) return sprites.playerLeanSheet
+    if (biker.isPolice && sprites.policeLeanSheet != null) return sprites.policeLeanSheet
     val liveries = sprites.rivalLeanSheets
     if (liveries.isNotEmpty()) {
         val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
@@ -109,6 +110,7 @@ private fun resolveBikerPunchSheet(
     isSelf: Boolean
 ): SpriteSheetStrip {
     if (isSelf) return sprites.playerPunchSheet
+    if (biker.isPolice && sprites.policePunchSheet != null) return sprites.policePunchSheet
     val liveries = sprites.rivalPunchSheets
     if (liveries.isNotEmpty()) {
         val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
@@ -124,6 +126,7 @@ private fun resolveBikerKickSheet(
     isSelf: Boolean
 ): SpriteSheetStrip {
     if (isSelf) return sprites.playerKickSheet
+    if (biker.isPolice && sprites.policeKickSheet != null) return sprites.policeKickSheet
     val liveries = sprites.rivalKickSheets
     if (liveries.isNotEmpty()) {
         val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
@@ -168,7 +171,14 @@ private fun resolveRiderTumbleSheet(
     biker: Biker,
     isSelf: Boolean
 ): SpriteSheetStrip? {
-    if (isSelf) return sprites.riderTumblePlayer
+    if (isSelf) {
+        return when (biker.wipeoutCrashType) {
+            CrashType.ENDO -> sprites.riderTumbleEndoPlayer ?: sprites.riderTumblePlayer
+            CrashType.HIGHSIDE -> sprites.riderTumbleHighsidePlayer ?: sprites.riderTumblePlayer
+            CrashType.HEAD_ON -> sprites.riderTumbleHeadonPlayer ?: sprites.riderTumblePlayer
+            CrashType.LOWSIDE -> sprites.riderTumbleLowsidePlayer ?: sprites.riderTumblePlayer
+        }
+    }
     val liveries = sprites.riderTumbleRivals
     if (liveries.isNotEmpty()) {
         val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
@@ -198,28 +208,30 @@ private fun resolveRiderRunSheet(
     biker: Biker,
     isSelf: Boolean
 ): SpriteSheetStrip? {
-    val runningTowardCamera = biker.runBackDirZ < -4f
+    if (biker.isPolice && sprites.policeRunSheet != null) return sprites.policeRunSheet
+    val runningSideways = abs(biker.runBackDirX) > 0.35f && abs(biker.runBackDirZ) < 18f
+    val runningTowardCamera = !runningSideways && biker.runBackDirZ < -4f
     if (isSelf) {
-        return if (runningTowardCamera) {
-            sprites.riderRunBackPlayer ?: sprites.riderRunPlayer
-        } else {
-            sprites.riderRunPlayer
+        return when {
+            runningSideways -> sprites.riderRunSidePlayer ?: sprites.riderRunPlayer
+            runningTowardCamera -> sprites.riderRunBackPlayer ?: sprites.riderRunPlayer
+            else -> sprites.riderRunPlayer
         }
     }
-    val liveries = if (runningTowardCamera && sprites.riderRunBackRivals.isNotEmpty()) {
-        sprites.riderRunBackRivals
-    } else {
-        sprites.riderRunRivals
+    val liveries = when {
+        runningSideways && sprites.riderRunSideRivals.isNotEmpty() -> sprites.riderRunSideRivals
+        runningTowardCamera && sprites.riderRunBackRivals.isNotEmpty() -> sprites.riderRunBackRivals
+        else -> sprites.riderRunRivals
     }
     if (liveries.isNotEmpty()) {
         val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
         val candidate = liveries[idx]
         if (candidate != null) return candidate
     }
-    return if (runningTowardCamera) {
-        sprites.riderRunBackPlayer ?: sprites.riderRunPlayer
-    } else {
-        sprites.riderRunPlayer
+    return when {
+        runningSideways -> sprites.riderRunSidePlayer ?: sprites.riderRunPlayer
+        runningTowardCamera -> sprites.riderRunBackPlayer ?: sprites.riderRunPlayer
+        else -> sprites.riderRunPlayer
     }
 }
 

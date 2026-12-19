@@ -74,6 +74,19 @@ data class WorldSpriteBundle(
     val riderRunRivals: List<SpriteSheetStrip?> = emptyList(),
     val riderRunBackPlayer: SpriteSheetStrip? = null,
     val riderRunBackRivals: List<SpriteSheetStrip?> = emptyList(),
+    val riderRunSidePlayer: SpriteSheetStrip? = null,
+    val riderRunSideRivals: List<SpriteSheetStrip?> = emptyList(),
+    val riderTumbleEndoPlayer: SpriteSheetStrip? = null,
+    val riderTumbleHighsidePlayer: SpriteSheetStrip? = null,
+    val riderTumbleHeadonPlayer: SpriteSheetStrip? = null,
+    val riderTumbleLowsidePlayer: SpriteSheetStrip? = null,
+    val policeLeanSheet: SpriteSheetStrip? = null,
+    val policePunchSheet: SpriteSheetStrip? = null,
+    val policeKickSheet: SpriteSheetStrip? = null,
+    val policeHitSheet: SpriteSheetStrip? = null,
+    val policeRunSheet: SpriteSheetStrip? = null,
+    val pedestrianCrossSheet: SpriteSheetStrip? = null,
+    val deerCrossSheet: SpriteSheetStrip? = null,
     val riderTurnSlowPlayer: SpriteSheetStrip? = null,
     val riderTurnSlowRivals: List<SpriteSheetStrip?> = emptyList(),
     val riderVictorySheet: SpriteSheetStrip? = null,
@@ -231,6 +244,22 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
     val riderRunBackGreenBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_back_green)
     val riderRunBackOrangeBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_back_orange)
     val riderRunBackPurpleBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_back_purple)
+    val riderRunSidePlayerBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_side_player)
+    val riderRunSideBlueBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_side_blue)
+    val riderRunSideGreenBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_side_green)
+    val riderRunSideOrangeBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_side_orange)
+    val riderRunSidePurpleBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_run_side_purple)
+    val riderTumbleEndoPlayerBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_tumble_endo_player)
+    val riderTumbleHighsidePlayerBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_tumble_highside_player)
+    val riderTumbleHeadonPlayerBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_tumble_headon_player)
+    val riderTumbleLowsidePlayerBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_tumble_lowside_player)
+    val policeLeanBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_police_lean)
+    val policePunchBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_police_punch)
+    val policeKickBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_police_kick)
+    val policeHitBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_police_hit)
+    val policeRunBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_police_run)
+    val pedestrianCrossBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_pedestrian_cross)
+    val deerCrossBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_deer_cross)
     val riderTurnSlowPlayerBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_turn_slow_player)
     val riderTurnSlowBlueBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_turn_slow_blue)
     val riderTurnSlowGreenBmp = ImageBitmap.imageResource(id = R.drawable.img_sheet_rider_turn_slow_green)
@@ -815,6 +844,24 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
                 hasBakedShadow = false
             )
         )
+        val riderRunSidePlayer = buildCarTurnSheetStrip(riderRunSidePlayerBmp, 8, 1, 0f, hasBakedShadow = false)
+        val riderRunSideRivals: List<SpriteSheetStrip?> = listOf(
+            buildCarTurnSheetStrip(riderRunSideBlueBmp, 8, 1, 0f, hasBakedShadow = false),
+            buildCarTurnSheetStrip(riderRunSideGreenBmp, 8, 1, 0f, hasBakedShadow = false),
+            buildCarTurnSheetStrip(riderRunSideOrangeBmp, 8, 1, 0f, hasBakedShadow = false),
+            buildCarTurnSheetStrip(riderRunSidePurpleBmp, 8, 1, 0f, hasBakedShadow = false)
+        )
+        val riderTumbleEndoPlayer = buildCarTurnSheetStrip(riderTumbleEndoPlayerBmp, 8, 1, 0f, hasBakedShadow = false)
+        val riderTumbleHighsidePlayer = buildCarTurnSheetStrip(riderTumbleHighsidePlayerBmp, 8, 1, 0f, hasBakedShadow = false)
+        val riderTumbleHeadonPlayer = buildCarTurnSheetStrip(riderTumbleHeadonPlayerBmp, 8, 1, 0f, hasBakedShadow = false)
+        val riderTumbleLowsidePlayer = buildCarTurnSheetStrip(riderTumbleLowsidePlayerBmp, 8, 1, 0f, hasBakedShadow = false)
+        val policeLeanSheet = buildCarTurnSheetStrip(policeLeanBmp, 6, 4, 48f, hasBakedShadow = false)
+        val policePunchSheet = buildCarTurnSheetStrip(policePunchBmp, 4, 1, 0f, hasBakedShadow = false)
+        val policeKickSheet = buildCarTurnSheetStrip(policeKickBmp, 4, 1, 0f, hasBakedShadow = false)
+        val policeHitSheet = buildCarTurnSheetStrip(policeHitBmp, 3, 1, 0f, hasBakedShadow = false)
+        val policeRunSheet = buildCarTurnSheetStrip(policeRunBmp, 6, 1, 0f, hasBakedShadow = false)
+        val pedestrianCrossSheet = buildCarTurnSheetStrip(pedestrianCrossBmp, 8, 1, 0f, hasBakedShadow = false)
+        val deerCrossSheet = buildCarTurnSheetStrip(deerCrossBmp, 8, 1, 0f, hasBakedShadow = false)
         val riderTurnSlowPlayer = buildCarTurnSheetStrip(
             bitmap = riderTurnSlowPlayerBmp,
             frameCount = 3,
@@ -1444,6 +1491,19 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
             riderRunRivals = riderRunRivals,
             riderRunBackPlayer = riderRunBackPlayer,
             riderRunBackRivals = riderRunBackRivals,
+            riderRunSidePlayer = riderRunSidePlayer,
+            riderRunSideRivals = riderRunSideRivals,
+            riderTumbleEndoPlayer = riderTumbleEndoPlayer,
+            riderTumbleHighsidePlayer = riderTumbleHighsidePlayer,
+            riderTumbleHeadonPlayer = riderTumbleHeadonPlayer,
+            riderTumbleLowsidePlayer = riderTumbleLowsidePlayer,
+            policeLeanSheet = policeLeanSheet,
+            policePunchSheet = policePunchSheet,
+            policeKickSheet = policeKickSheet,
+            policeHitSheet = policeHitSheet,
+            policeRunSheet = policeRunSheet,
+            pedestrianCrossSheet = pedestrianCrossSheet,
+            deerCrossSheet = deerCrossSheet,
             riderTurnSlowPlayer = riderTurnSlowPlayer,
             riderTurnSlowRivals = riderTurnSlowRivals,
             riderVictorySheet = riderVictorySheet,
