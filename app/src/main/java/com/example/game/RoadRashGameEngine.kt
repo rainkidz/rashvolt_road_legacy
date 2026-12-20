@@ -93,6 +93,7 @@ class RoadRashGameEngine(
     var dnfReason: String? = null
         private set
     var policeFines: Int = 0
+    private var policeFineCharged = false
     var countdownRemainingSec: Float = 3.05f
         private set
     var raceStarted: Boolean = false
@@ -1778,6 +1779,7 @@ class RoadRashGameEngine(
     }
 
     internal fun startAiAttack(attacker: Biker, target: Biker, index: Int) {
+        if (target.combatAction == CombatAction.WIPEOUT || target.combatAction == CombatAction.REMOUNTING) return
         val dx = target.x - attacker.x
         val hitDir = if (dx >= 0f) 1f else -1f
         val isKick = Random.nextBoolean()
@@ -1895,7 +1897,7 @@ class RoadRashGameEngine(
         }
     }
 
-    private fun triggerWipeout(
+    internal fun triggerWipeout(
         biker: Biker,
         isPlayer: Boolean,
         reason: String,
@@ -1905,6 +1907,12 @@ class RoadRashGameEngine(
         preImpactSpeed: Float = biker.speed,
         crashType: CrashType = CrashType.HIGHSIDE
     ) {
+        if (isPlayer && !policeFineCharged) {
+            val policeNear = opponentBikers.any { it.isPolice && !it.finished && abs(it.z - biker.z) < 600f }
+            if (policeNear) policeFines += 250
+            policeFineCharged = true
+        }
+
         val healthDepleted = biker.health <= 0f || biker.bikeHealth <= 0f
         val isFatal = isPlayer && ((isHeavyCollision && preImpactSpeed >= 125f) || healthDepleted)
 
@@ -2554,6 +2562,7 @@ class RoadRashGameEngine(
         if (b.wipeoutTimer <= 0f) {
             b.x = b.x.coerceIn(-1.55f, 1.55f)
             b.combatAction = CombatAction.REMOUNTING
+            if (isPlayer) policeFineCharged = false
             b.combatDuration = 0.95f
             b.combatTimer = 0.95f
             b.health = max(b.health, b.maxHealth * (if (isPlayer) 0.58f else 0.65f))
