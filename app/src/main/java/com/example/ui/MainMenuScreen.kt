@@ -29,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VolumeMute
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
@@ -75,6 +77,7 @@ import com.example.ui.theme.RetroYellow
 fun MainMenuScreen(
     garageRepo: GarageRepository,
     onStartSinglePlayer: (TrackTheme) -> Unit,
+    onStartTimeAttack: (TrackTheme) -> Unit,
     onOpenGarage: () -> Unit,
     onToggleMute: () -> Unit,
     isMuted: Boolean,
@@ -274,13 +277,23 @@ fun MainMenuScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 MenuBigButton(
-                    title = "MULAI BALAPAN (SINGLE PLAYER)",
-                    sub = "${selectedTrack.title} â€¢ ${RoadRashGameEngine.TOTAL_RIDERS} Pembalap + Polisi",
+                    title = "MULAI BALAPAN (KARIER)",
+                    sub = "${selectedTrack.title} - ${RoadRashGameEngine.TOTAL_RIDERS} Pembalap + Polisi",
                     icon = Icons.Default.PlayArrow,
                     bgColor = NeonOrange,
                     textColor = Color.Black,
                     onClick = { onStartSinglePlayer(selectedTrack) },
                     testTag = "start_single_player_button"
+                )
+
+                MenuBigButton(
+                    title = "TIME ATTACK",
+                    sub = "${selectedTrack.title} - Kejar waktu, checkpoint +35 dtk",
+                    icon = Icons.Default.Timer,
+                    bgColor = CyberCyan,
+                    textColor = Color.Black,
+                    onClick = { onStartTimeAttack(selectedTrack) },
+                    testTag = "start_time_attack_button"
                 )
 
                 MenuBigButton(

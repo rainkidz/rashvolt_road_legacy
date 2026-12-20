@@ -17,9 +17,10 @@ abstract class RoboEngineTest {
         theme: TrackTheme = TrackTheme.ALPINE_VALLEY,
         profile: PlayerProfile = testProfile(),
         soundEngine: RetroSoundEngine? = null,
+        raceMode: com.example.model.RaceMode = com.example.model.RaceMode.CAREER,
     ): RoadRashGameEngine {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        return RoadRashGameEngine(theme, profile, soundEngine ?: RetroSoundEngine(context))
+        return RoadRashGameEngine(theme, profile, soundEngine ?: RetroSoundEngine(context), raceMode)
     }
 
     protected fun testProfile(

@@ -1,4 +1,4 @@
-package com.example.ui
+﻿package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -25,12 +25,14 @@ import androidx.compose.ui.unit.dp
 import com.example.data.GarageRepository
 import com.example.engine.RetroSoundEngine
 import com.example.game.RoadRashGameEngine
+import com.example.model.RaceMode
 import com.example.model.TrackTheme
 import kotlinx.coroutines.isActive
 
 @Composable
 fun ActiveRaceScreen(
     theme: TrackTheme,
+    raceMode: RaceMode = RaceMode.CAREER,
     garageRepo: GarageRepository,
     soundEngine: RetroSoundEngine,
     onActiveRaceEngineChanged: (RoadRashGameEngine?) -> Unit = {},
@@ -44,11 +46,12 @@ fun ActiveRaceScreen(
     var isPaused by remember(raceRunKey) { mutableStateOf(false) }
     var isMutedState by remember { mutableStateOf(soundEngine.isMuted) }
 
-    val gameEngine = remember(theme, raceRunKey) {
+    val gameEngine = remember(theme, raceMode, raceRunKey) {
         RoadRashGameEngine(
             theme = theme,
             playerProfile = profile,
-            soundEngine = soundEngine
+            soundEngine = soundEngine,
+            raceMode = raceMode
         )
     }
 
@@ -107,6 +110,10 @@ fun ActiveRaceScreen(
 
     LaunchedEffect(isFinished) {
         if (isFinished && !resultsRecorded) {
+            if (raceMode == RaceMode.TIME_ATTACK) {
+                resultsRecorded = true
+                return@LaunchedEffect
+            }
             val payout = gameEngine.calculatePayout()
             garageRepo.recordRaceResult(
                 rank = gameEngine.playerBiker.rank,

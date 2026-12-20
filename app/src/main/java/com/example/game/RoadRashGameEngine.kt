@@ -11,6 +11,7 @@ import com.example.model.CombatAction
 import com.example.model.CombatHitEvent
 import com.example.model.CrashType
 import com.example.model.HitReactionType
+import com.example.model.RaceMode
 import com.example.model.RacePayout
 import com.example.model.RoadSegment
 import com.example.model.WRECK_REPAIR_COST
@@ -23,6 +24,7 @@ import com.example.model.TrafficVehicle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -31,11 +33,13 @@ import kotlin.random.Random
 class RoadRashGameEngine(
     val theme: TrackTheme,
     private val playerProfile: PlayerProfile,
-    private val soundEngine: RetroSoundEngine
+    private val soundEngine: RetroSoundEngine,
+    val raceMode: RaceMode = RaceMode.CAREER
 ) {
     val segments: List<RoadSegment> = TrackGenerator.generateSegments(theme)
     val finishSegIdx: Int = (segments.size - TrackGenerator.FINISH_RUNOFF_SEGMENTS).coerceAtLeast(10)
     val trackLengthZ: Float = finishSegIdx * TrackGenerator.SEGMENT_LENGTH
+    private val checkpointZs: List<Float> = listOf(trackLengthZ / 3f, trackLengthZ * 2f / 3f)
     val traffic: List<TrafficVehicle> = TrackGenerator.generateTraffic(theme, segments.size)
 
     private val equippedBikeColor: Long = when (playerProfile.selectedBikeId) {
@@ -80,6 +84,9 @@ class RoadRashGameEngine(
     val raceFinished = _raceFinished.asStateFlow()
 
     var raceTimeSec: Float = 0f
+    var timeAttackRemaining: Float = 45f
+        private set
+    private var nextCheckpoint: Int = 0
     var dnfReason: String? = null
         private set
     var policeFines: Int = 0
@@ -139,7 +146,7 @@ class RoadRashGameEngine(
         get() = nitroInput || keyNitroInput
 
     init {
-        setupOpponents()
+        if (raceMode != RaceMode.TIME_ATTACK) setupOpponents()
         aiBurstTimer = FloatArray(opponentBikers.size)
         aiBurstCooldown = FloatArray(opponentBikers.size)
         updateRankings()
@@ -335,6 +342,19 @@ class RoadRashGameEngine(
         soundEngine.isNitroOn = playerBiker.isNitroActive
 
         updatePlayerBiker(dt)
+
+        if (raceMode == RaceMode.TIME_ATTACK) {
+            timeAttackRemaining -= dt
+            while (nextCheckpoint < checkpointZs.size && playerBiker.z >= checkpointZs[nextCheckpoint]) {
+                timeAttackRemaining += 35f
+                nextCheckpoint++
+            }
+            if (timeAttackRemaining <= 0f && dnfReason == null) {
+                dnfReason = "TIME UP"
+                _raceFinished.value = true
+                return
+            }
+        }
 
         updateOpponents(dt)
         resolveBikeToBikeCollisions()
@@ -2639,8 +2659,18 @@ class RoadRashGameEngine(
         }
     }
 
+    fun hudTimeSeconds(): Int = ceil(if (raceMode == RaceMode.TIME_ATTACK) timeAttackRemaining else raceTimeSec).toInt()
+
     fun calculatePayout(): RacePayout {
         val dnf = dnfReason != null
+        if (raceMode == RaceMode.TIME_ATTACK) {
+            return RacePayout(
+                prize = 0,
+                koBonus = 0,
+                fines = 0,
+                repair = if (dnfReason == "BIKE WRECKED") WRECK_REPAIR_COST else 0
+            )
+        }
         return computePayout(
             rank = playerBiker.rank,
             dnf = dnf,

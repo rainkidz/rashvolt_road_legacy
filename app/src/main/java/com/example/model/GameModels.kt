@@ -14,6 +14,11 @@ enum class WeaponType(
     CROWBAR("Titanium Crowbar", 45f, 1.6f, 2.2f, "crowbar", 1400)
 }
 
+enum class RaceMode {
+    CAREER,
+    TIME_ATTACK
+}
+
 enum class CombatAction {
     NONE,
     PUNCH_LEFT,

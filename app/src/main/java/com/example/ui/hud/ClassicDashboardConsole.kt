@@ -1,4 +1,4 @@
-package com.example.ui.hud
+﻿package com.example.ui.hud
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -113,7 +113,7 @@ fun ClassicDashboardConsole(
             playerHealth = player.health,
             playerBikeHealth = player.bikeHealth,
             rival = rival,
-            raceTimeSec = gameEngine.raceTimeSec,
+            raceTimeSec = gameEngine.hudTimeSeconds().toFloat(),
             raceProgress = (player.z / gameEngine.trackLengthZ).coerceIn(0f, 1f),
             refreshTick = refresh,
             isLandscape = isLandscape,

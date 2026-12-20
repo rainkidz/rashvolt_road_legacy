@@ -1,4 +1,4 @@
-package com.example
+﻿package com.example
 
 import android.os.Bundle
 import android.view.KeyEvent
@@ -25,6 +25,7 @@ import com.example.data.GarageRepository
 import com.example.engine.RetroSoundEngine
 import com.example.game.RoadRashGameEngine
 import com.example.model.CombatAction
+import com.example.model.RaceMode
 import com.example.model.TrackTheme
 import com.example.ui.ActiveRaceScreen
 import com.example.ui.GarageScreen
@@ -225,6 +226,7 @@ fun RoadRashApp(
 ) {
     var currentScreen by remember { mutableStateOf(ScreenState.MAIN_MENU) }
     var selectedTrack by remember { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
+    var selectedMode by remember { mutableStateOf(RaceMode.CAREER) }
 
     AnimatedContent(
         targetState = currentScreen,
@@ -238,6 +240,12 @@ fun RoadRashApp(
                     garageRepo = garageRepo,
                     onStartSinglePlayer = { track ->
                         selectedTrack = track
+                        selectedMode = RaceMode.CAREER
+                        currentScreen = ScreenState.RACING
+                    },
+                    onStartTimeAttack = { track ->
+                        selectedTrack = track
+                        selectedMode = RaceMode.TIME_ATTACK
                         currentScreen = ScreenState.RACING
                     },
                     onOpenGarage = {
@@ -258,6 +266,7 @@ fun RoadRashApp(
             ScreenState.RACING -> {
                 ActiveRaceScreen(
                     theme = selectedTrack,
+                    raceMode = selectedMode,
                     garageRepo = garageRepo,
                     soundEngine = soundEngine,
                     onActiveRaceEngineChanged = onActiveRaceEngineChanged,
