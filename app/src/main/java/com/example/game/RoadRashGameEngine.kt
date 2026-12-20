@@ -467,7 +467,9 @@ class RoadRashGameEngine(
         val activeSteer = if (isRemounting) 0f else effectiveSteerInput
 
         val nitroDrainRate = (32f - playerProfile.nitroLevel * 2.5f).coerceAtLeast(18f)
-        if (activeNitro && b.nitroFuel > 0f) {
+        val nitroEngageRatio = if (b.isNitroActive) 0.75f else 0.85f
+        val canNitro = b.speed >= b.maxSpeed * nitroEngageRatio
+        if (activeNitro && b.nitroFuel > 0f && canNitro) {
             b.isNitroActive = true
             b.nitroFuel = max(0f, b.nitroFuel - nitroDrainRate * dt)
             if (Random.nextFloat() < 0.2f) soundEngine.playNitro()
@@ -504,6 +506,9 @@ class RoadRashGameEngine(
         // Detect off-road shoulder & small grass/wildflower clumps (non-fatal slip only, never wipeout)
         val centerSegIdx = ((b.z / TrackGenerator.SEGMENT_LENGTH).toInt()).coerceIn(0, segments.size - 1)
         val seg = segments[centerSegIdx]
+        val inPuddle = seg.puddles.any { puddle ->
+            abs(b.x - puddle.offsetX) < puddle.widthRatio * 0.8f
+        }
         var touchingSmallPlant = false
         for (sIdx in (centerSegIdx - 1).coerceAtLeast(0)..(centerSegIdx + 1).coerceAtMost(segments.size - 1)) {
             val checkSeg = segments[sIdx]
@@ -536,7 +541,8 @@ class RoadRashGameEngine(
 
         val handlingFactor = 1.66f + (playerProfile.handlingLevel * 0.14f)
         val steerSpeedScale = if (b.speed < 1.5f) 0f else (0.28f + 0.72f * (b.speed / b.maxSpeed))
-        b.x += activeSteer * steerSpeedScale * handlingFactor * dt
+        val puddleGrip = if (inPuddle) 0.55f else 1f
+        b.x += activeSteer * steerSpeedScale * handlingFactor * puddleGrip * dt
         if (b.combatAction == CombatAction.HIT_STAGGER || b.bumpWobbleTimer > 0f || abs(b.staggerDir) > 0.12f) {
             b.x += b.staggerDir * 0.28f * dt
         }
@@ -604,9 +610,6 @@ class RoadRashGameEngine(
         b.suspensionBounce = sin(raceTimeSec * (7.5f + speedRatio * 8.5f)) * (0.28f + speedRatio * 0.92f)
 
         // Check puddle splash
-        val inPuddle = seg.puddles.any { puddle ->
-            abs(b.x - puddle.offsetX) < puddle.widthRatio * 0.8f
-        }
         if (inPuddle && b.speed > 55f) {
             b.inPuddleSpray = min(1f, b.inPuddleSpray + dt * 6f)
         } else {
