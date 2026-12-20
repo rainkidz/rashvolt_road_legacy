@@ -98,6 +98,7 @@ class RoadRashGameEngine(
     private var finishedOrderCount: Int = 0
     private var finishCelebrationTimer: Float = -1f
     private var aiTickFrameCounter: Int = 0
+    private var playerAttackCooldown = 0f
     private val activeRacersBuffer = ArrayList<Biker>(24)
     private val rankSortBuffer = ArrayList<Biker>(24)
 
@@ -313,6 +314,7 @@ class RoadRashGameEngine(
         }
 
         raceTimeSec += dt
+        playerAttackCooldown = max(0f, playerAttackCooldown - dt)
 
         soundEngine.currentSpeedRatio = (playerBiker.speed / playerBiker.maxSpeed).coerceIn(0f, 1.3f)
         soundEngine.isThrottlePressed = effectiveThrottleInput
@@ -1553,11 +1555,13 @@ class RoadRashGameEngine(
 
     fun triggerPlayerAttack(action: CombatAction) {
         if (!raceStarted) return
+        if (playerAttackCooldown > 0f) return
         if (playerBiker.combatAction == CombatAction.WIPEOUT || playerBiker.combatAction == CombatAction.REMOUNTING) return
 
         playerBiker.combatAction = action
         playerBiker.combatDuration = 0.44f
         playerBiker.combatTimer = 0.44f
+        playerAttackCooldown = 0.44f
 
         when (action) {
             CombatAction.PUNCH_LEFT, CombatAction.PUNCH_RIGHT -> soundEngine.playPunch()
