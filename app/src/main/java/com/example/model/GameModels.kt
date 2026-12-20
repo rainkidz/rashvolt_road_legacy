@@ -314,6 +314,7 @@ data class Biker(
     var topSpeedReached: Float = 0f,
     var speechTaunt: String? = null,
     var tauntTimer: Float = 0f,
+    var staggerTimer: Float = 0f,
     var aiAttackCooldown: Float = 0f,
     var prevX: Float = x,
     var bumpWobbleTimer: Float = 0f,

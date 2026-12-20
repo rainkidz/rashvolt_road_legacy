@@ -680,6 +680,9 @@ class RoadRashGameEngine(
             }
             op.prevX = op.x
 
+            if (op.staggerTimer > 0f) {
+                op.staggerTimer = max(0f, op.staggerTimer - dt)
+            }
             if (op.aiAttackCooldown > 0f) {
                 op.aiAttackCooldown = max(0f, op.aiAttackCooldown - dt)
             }
@@ -709,6 +712,9 @@ class RoadRashGameEngine(
                 targetSpeed *= 1.05f
             } else if (op.isPolice && abs(op.z - playerZ) < 520f) {
                 targetSpeed *= 1.05f
+            }
+            if (op.staggerTimer > 0f) {
+                targetSpeed *= 0.92f
             }
             if (!op.isPolice) {
                 if (aiBurstTimer[i] > 0f) aiBurstTimer[i] = max(0f, aiBurstTimer[i] - dt)
@@ -817,7 +823,7 @@ class RoadRashGameEngine(
                         op.x += passDir * 0.84f * dt
                     } else if (dz in -22f..40f && absDx in 0.155f..0.34f && abs(op.speed - nearestRival.speed) < 55f) {
                         // Visible side-by-side melee range: hold shoulder-to-shoulder & wind up telegraphed punch/kick
-                        if (op.aiAttackCooldown <= 0f && Random.nextFloat() < 0.055f) {
+                        if (op.staggerTimer <= 0f && op.aiAttackCooldown <= 0f && Random.nextFloat() < 0.055f) {
                             startAiAttack(op, nearestRival)
                             op.aiAttackCooldown = 1.35f + Random.nextFloat() * 0.95f
                         } else if (absDx > 0.25f) {
@@ -1682,10 +1688,20 @@ class RoadRashGameEngine(
     private fun applyHitToOpponent(target: Biker, damage: Float, knockback: Float, action: CombatAction) {
         val isKick = action == CombatAction.KICK_LEFT || action == CombatAction.KICK_RIGHT
         val isWeapon = action == CombatAction.WEAPON_ATTACK
+        val isPunch = action == CombatAction.PUNCH_LEFT || action == CombatAction.PUNCH_RIGHT
+        val isBackhand = isPunch && target.z < playerBiker.z
+        val effectiveDamage = if (isBackhand) damage * 0.7f else damage
         val hitDir = if (knockback >= 0f) 1f else -1f
 
-        target.health -= damage
-        target.bikeHealth = max(0f, target.bikeHealth - damage * 0.45f)
+        target.staggerTimer = 0.25f
+        if (!isBackhand && target.pendingAttackStrikeDelay > 0f && target.weapon.damage > playerBiker.weapon.damage) {
+            playerBiker.weapon = target.weapon
+            target.weapon = WeaponType.FISTS
+            target.pendingAttackStrikeDelay = 0f
+        }
+
+        target.health -= effectiveDamage
+        target.bikeHealth = max(0f, target.bikeHealth - effectiveDamage * 0.45f)
         target.x = (target.x + knockback).coerceIn(-1.80f, 1.80f)
         target.staggerDir = when {
             isKick -> hitDir * 1.38f
@@ -1729,7 +1745,7 @@ class RoadRashGameEngine(
             attackerName = playerBiker.name,
             targetName = target.name,
             action = action,
-            damage = damage,
+            damage = effectiveDamage,
             wasKO = false
         )
         val currentEvents = _combatEvents.value.toMutableList()
