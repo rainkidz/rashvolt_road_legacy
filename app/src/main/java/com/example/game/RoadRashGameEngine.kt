@@ -467,6 +467,7 @@ class RoadRashGameEngine(
         }
         b.isBraking = activeBrake && !activeThrottle && b.speed > 2f
         b.isAccelerating = (activeThrottle || b.isNitroActive) && b.speed in 3f..(b.maxSpeed * 0.58f)
+        b.topSpeedReached = max(b.topSpeedReached, b.speed)
 
         // Smooth 0 KM/H left-foot ground plant & lift onto footpeg as bike starts rolling
         val targetFootPlant = if (b.speed < 2.0f) {
@@ -2650,6 +2651,8 @@ class RoadRashGameEngine(
     }
 
     companion object {
+        const val TOTAL_RIDERS = 17
+
         fun aiPaceFactor(index: Int, total: Int): Float =
             0.88f + (1f - index / (total - 1f).coerceAtLeast(1f)) * 0.11f + (index % 3) * 0.015f
 

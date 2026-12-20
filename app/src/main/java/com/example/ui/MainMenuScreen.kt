@@ -1,4 +1,7 @@
-package com.example.ui
+﻿package com.example.ui
+
+import com.example.engine.TrackGenerator
+import com.example.game.RoadRashGameEngine
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -255,7 +258,7 @@ fun MainMenuScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "${selectedTrack.title} — ${selectedTrack.subtitle}",
+                    text = "${selectedTrack.title} â€” ${selectedTrack.subtitle}",
                     color = RetroYellow,
                     fontSize = 12.sp,
                     fontFamily = ChakraPetchFontFamily,
@@ -272,7 +275,7 @@ fun MainMenuScreen(
             ) {
                 MenuBigButton(
                     title = "MULAI BALAPAN (SINGLE PLAYER)",
-                    sub = "${selectedTrack.title} • 8 Pembalap + Polisi",
+                    sub = "${selectedTrack.title} â€¢ ${RoadRashGameEngine.TOTAL_RIDERS} Pembalap + Polisi",
                     icon = Icons.Default.PlayArrow,
                     bgColor = NeonOrange,
                     textColor = Color.Black,
@@ -293,7 +296,7 @@ fun MainMenuScreen(
             }
 
             Text(
-                text = "HD Arcade Combat Engine • Portrait & Landscape Ready",
+                text = "HD Arcade Combat Engine â€¢ Portrait & Landscape Ready",
                 color = Color(0xFF6B7280),
                 fontSize = 11.sp,
                 fontFamily = ChakraPetchFontFamily,
@@ -362,7 +365,7 @@ private fun TrackSelectCard(
                 maxLines = 1
             )
             Text(
-                text = "${track.lengthSegments / 10}km",
+                text = "${TrackGenerator.raceDistanceMeters(track) / 1000} km",
                 color = RetroYellow,
                 fontSize = 10.sp,
                 fontFamily = ChakraPetchFontFamily,
@@ -429,7 +432,7 @@ private fun MenuBigButton(
             }
 
             Text(
-                text = "▶",
+                text = "â–¶",
                 color = textColor,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Black
@@ -467,7 +470,7 @@ private fun HelpModal(onDismiss: () -> Unit) {
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                HelpItem(title = "Kemudi & Gas", desc = "Tahan GAS untuk melaju, ◀ ▶ untuk belok, BRAKE untuk rem.")
+                HelpItem(title = "Kemudi & Gas", desc = "Tahan GAS untuk melaju, â—€ â–¶ untuk belok, BRAKE untuk rem.")
                 HelpItem(title = "Pukulan & Tendangan", desc = "Tekan PUNCH atau KICK saat sejajar dengan rival untuk menghantam ke sisi lawan secara otomatis.")
                 HelpItem(title = "Spion Belakang Live", desc = "Pantau kaca spion kanan-kiri di dashboard bawah untuk melihat rival atau polisi yang menyusul.")
                 HelpItem(title = "Ketahanan Motor (BIKE)", desc = "Hindari tabrakan lalu lintas agar bar BIKE tetap hijau; upgrade Armor di Garasi untuk daya tahan ekstra.")

@@ -1,4 +1,4 @@
-package com.example.engine
+﻿package com.example.engine
 
 import com.example.model.CarType
 import com.example.model.RoadPuddle
@@ -13,6 +13,9 @@ object TrackGenerator {
     const val SEGMENT_LENGTH = 150f
     const val ROAD_WIDTH = 2000f
     const val FINISH_RUNOFF_SEGMENTS = 20
+
+    fun raceDistanceMeters(theme: TrackTheme): Int =
+        ((theme.lengthSegments - FINISH_RUNOFF_SEGMENTS) * SEGMENT_LENGTH).toInt()
 
     fun generateSegments(theme: TrackTheme): List<RoadSegment> {
         val total = theme.lengthSegments

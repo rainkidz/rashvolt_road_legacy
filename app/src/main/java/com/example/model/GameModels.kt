@@ -1,4 +1,4 @@
-package com.example.model
+﻿package com.example.model
 
 enum class WeaponType(
     val displayName: String,
@@ -306,6 +306,7 @@ data class Biker(
     var finishAnimTimer: Float = 0f,
     var finishTimeSec: Float = 0f,
     var totalKOs: Int = 0,
+    var topSpeedReached: Float = 0f,
     var speechTaunt: String? = null,
     var tauntTimer: Float = 0f,
     var aiAttackCooldown: Float = 0f,

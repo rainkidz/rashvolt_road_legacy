@@ -1,4 +1,4 @@
-package com.example.ui
+﻿package com.example.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +37,7 @@ import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonOrange
 import com.example.ui.theme.RetroYellow
+import kotlin.math.roundToInt
 
 @Composable
 fun RaceResultsDialog(
@@ -103,7 +104,7 @@ fun RaceResultsDialog(
             ) {
                 StatCard(label = "TIME", value = String.format("%.1fs", player.finishTimeSec), color = Color.White)
                 StatCard(label = "TOTAL KOS", value = "${player.totalKOs}", color = CyberCyan)
-                StatCard(label = "TOP SPEED", value = "${player.maxSpeed.toInt()}", color = NeonAmber)
+                StatCard(label = "TOP SPEED", value = "${player.topSpeedReached.roundToInt()}", color = NeonAmber)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
