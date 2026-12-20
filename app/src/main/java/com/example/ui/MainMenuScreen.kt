@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Timer
@@ -252,6 +253,7 @@ fun MainMenuScreen(
                         TrackSelectCard(
                             track = track,
                             isSelected = selectedTrack == track,
+                            locked = track.ordinal > profile.unlockedThemeOrdinal,
                             onSelect = { selectedTrack = track },
                             modifier = Modifier.weight(1f)
                         )
@@ -327,6 +329,7 @@ fun MainMenuScreen(
 private fun TrackSelectCard(
     track: TrackTheme,
     isSelected: Boolean,
+    locked: Boolean,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -346,7 +349,7 @@ private fun TrackSelectCard(
                 color = if (isSelected) DashLedGreen else Color(0xFF3A3F4B),
                 shape = RoundedCornerShape(10.dp)
             )
-            .clickable { onSelect() }
+            .clickable(enabled = !locked) { onSelect() }
     ) {
         Image(
             painter = painterResource(id = thumbRes),
@@ -363,6 +366,16 @@ private fun TrackSelectCard(
                     )
                 )
         )
+        if (locked) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = "Terkunci",
+                    tint = NeonAmber,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -378,8 +391,8 @@ private fun TrackSelectCard(
                 maxLines = 1
             )
             Text(
-                text = "${TrackGenerator.raceDistanceMeters(track) / 1000} km",
-                color = RetroYellow,
+                text = if (locked) "TERKUNCI" else "${TrackGenerator.raceDistanceMeters(track) / 1000} km",
+                color = if (locked) NeonAmber else RetroYellow,
                 fontSize = 10.sp,
                 fontFamily = ChakraPetchFontFamily,
                 fontWeight = FontWeight.Bold

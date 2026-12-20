@@ -22,18 +22,19 @@ object TrackGenerator {
         val list = ArrayList<RoadSegment>(total)
         val flatZoneStart = (total - (FINISH_RUNOFF_SEGMENTS + 22)).coerceAtLeast(360)
         val hill4End = minOf(445, flatZoneStart - 4)
+        val phase = theme.ordinal * 0.37f
 
         for (i in 0 until total) {
             val worldZ = i * SEGMENT_LENGTH
 
             // Sweeping realistic mountain highway curves, smoothly tapering to a flat straight finish approach
             val rawCurve = when {
-                i in 25..75 -> sin((i - 25) / 50f * Math.PI.toFloat()) * 2.4f
-                i in 95..145 -> -sin((i - 95) / 50f * Math.PI.toFloat()) * 3.1f
-                i in 170..225 -> sin((i - 170) / 55f * Math.PI.toFloat()) * 3.8f
-                i in 250..315 -> -sin((i - 250) / 65f * Math.PI.toFloat()) * 2.8f
-                i in 340..405 -> sin((i - 340) / 65f * Math.PI.toFloat()) * 3.4f
-                i in 425..475 && total >= 500 -> -sin((i - 425) / 50f * Math.PI.toFloat()) * 2.2f
+                i in 25..75 -> sin((i - 25) / 50f * Math.PI.toFloat() + phase) * 2.4f
+                i in 95..145 -> -sin((i - 95) / 50f * Math.PI.toFloat() + phase) * 3.1f
+                i in 170..225 -> sin((i - 170) / 55f * Math.PI.toFloat() + phase) * 3.8f
+                i in 250..315 -> -sin((i - 250) / 65f * Math.PI.toFloat() + phase) * 2.8f
+                i in 340..405 -> sin((i - 340) / 65f * Math.PI.toFloat() + phase) * 3.4f
+                i in 425..475 && total >= 500 -> -sin((i - 425) / 50f * Math.PI.toFloat() + phase) * 2.2f
                 else -> 0f
             }
             val curveTaper = ((flatZoneStart - i) / 10f).coerceIn(0f, 1f)
@@ -41,13 +42,13 @@ object TrackGenerator {
 
             // Rolling alpine elevation hills & valleys, flattening cleanly before finish so the gantry stays continuously visible
             val rawElevation = when {
-                i in 20..95 -> sin((i - 20) / 75f * Math.PI.toFloat()) * 950f
-                i in 120..200 -> -sin((i - 120) / 80f * Math.PI.toFloat()) * 650f
-                i in 230..330 -> sin((i - 230) / 100f * Math.PI.toFloat()) * 1150f
+                i in 20..95 -> sin((i - 20) / 75f * Math.PI.toFloat() + phase) * 950f
+                i in 120..200 -> -sin((i - 120) / 80f * Math.PI.toFloat() + phase) * 650f
+                i in 230..330 -> sin((i - 230) / 100f * Math.PI.toFloat() + phase) * 1150f
                 i in 360..hill4End && hill4End > 365 ->
-                    sin((i - 360) / (hill4End - 360).toFloat() * Math.PI.toFloat()) * 850f
+                    sin((i - 360) / (hill4End - 360).toFloat() * Math.PI.toFloat() + phase) * 850f
                 i >= flatZoneStart -> 0f
-                else -> sin(i * 0.06f) * 140f
+                else -> sin(i * 0.06f + phase) * 140f
             }
             val elevTaper = ((flatZoneStart - i) / 12f).coerceIn(0f, 1f)
             val elevation = rawElevation * elevTaper
@@ -321,6 +322,12 @@ object TrackGenerator {
 
     fun generateTraffic(theme: TrackTheme, segmentsCount: Int): List<TrafficVehicle> {
         val list = mutableListOf<TrafficVehicle>()
+        val trafficDensity = when (theme) {
+            TrackTheme.ALPINE_VALLEY -> 1.0f
+            TrackTheme.PACIFIC_COAST -> 0.9f
+            TrackTheme.DESERT_CANYON -> 1.1f
+            TrackTheme.NEON_TOKYO -> 1.25f
+        }
         val carColors = listOf(
             0xFFC62828, // Metallic Crimson
             0xFF1565C0, // Deep Cobalt
@@ -348,7 +355,7 @@ object TrackGenerator {
         val maxZ = (segmentsCount - 30) * SEGMENT_LENGTH
 
         while (z < maxZ) {
-            z += 2100f + ((id * 31) % 1750)
+            z += (2100f + ((id * 31) % 1750)) / trafficDensity
             val isOncoming = (id % 2 == 1) && (z >= 4500f)
             val lane = if (isOncoming) 0.52f else -0.52f
             val type = if (id % 11 == 0) {

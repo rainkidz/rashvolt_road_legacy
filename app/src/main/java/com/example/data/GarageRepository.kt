@@ -2,6 +2,7 @@
 
 import android.content.Context
 import com.example.model.BikeModel
+import com.example.model.TrackTheme
 import com.example.model.WeaponType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +25,8 @@ data class PlayerProfile(
     val nitroLevel: Int, // 1 to 5
     val crtFilterEnabled: Boolean = true,
     val tireGripLevel: Int = 1, // 1 to 5
-    val gearboxLevel: Int = 1 // 1 to 5
+    val gearboxLevel: Int = 1, // 1 to 5
+    val unlockedThemeOrdinal: Int = 0
 )
 
 val bikeRoster = listOf(
@@ -107,7 +109,8 @@ class GarageRepository(context: Context) {
                             nitroLevel = entity.nitroLevel,
                             crtFilterEnabled = entity.crtFilterEnabled,
                             tireGripLevel = entity.tireGripLevel,
-                            gearboxLevel = entity.gearboxLevel
+                            gearboxLevel = entity.gearboxLevel,
+                            unlockedThemeOrdinal = entity.unlockedThemeOrdinal
                         )
                     } else {
                         dao.insertProfile(profileToEntity(getDefaultProfile()))
@@ -164,7 +167,8 @@ class GarageRepository(context: Context) {
             nitroLevel = p.nitroLevel,
             crtFilterEnabled = p.crtFilterEnabled,
             tireGripLevel = p.tireGripLevel,
-            gearboxLevel = p.gearboxLevel
+            gearboxLevel = p.gearboxLevel,
+            unlockedThemeOrdinal = p.unlockedThemeOrdinal
         )
     }
 
@@ -272,8 +276,8 @@ class GarageRepository(context: Context) {
         return false
     }
 
-    fun recordRaceResult(rank: Int, kos: Int, cashDelta: Int, dnf: Boolean = false) {
-        saveProfile(applyRaceResult(_profile.value, rank, kos, cashDelta, dnf))
+    fun recordRaceResult(rank: Int, kos: Int, cashDelta: Int, dnf: Boolean = false, theme: TrackTheme) {
+        saveProfile(applyRaceResult(_profile.value, rank, kos, cashDelta, dnf, theme))
     }
 
     fun toggleCrtFilter(): Boolean {
@@ -283,10 +287,22 @@ class GarageRepository(context: Context) {
     }
 }
 
-fun applyRaceResult(p: PlayerProfile, rank: Int, kos: Int, cashDelta: Int, dnf: Boolean): PlayerProfile {
+fun applyRaceResult(
+    p: PlayerProfile,
+    rank: Int,
+    kos: Int,
+    cashDelta: Int,
+    dnf: Boolean,
+    theme: TrackTheme = TrackTheme.ALPINE_VALLEY
+): PlayerProfile {
+    val unlocksNext = !dnf &&
+        rank in 1..4 &&
+        theme.ordinal == p.unlockedThemeOrdinal &&
+        theme.ordinal < TrackTheme.entries.lastIndex
     val updated = p.copy(
         careerWins = if (!dnf && rank == 1) p.careerWins + 1 else p.careerWins,
-        careerKOs = p.careerKOs + kos
+        careerKOs = p.careerKOs + kos,
+        unlockedThemeOrdinal = if (unlocksNext) p.unlockedThemeOrdinal + 1 else p.unlockedThemeOrdinal
     )
     val rawCash = p.cash + cashDelta
     return if (rawCash < 0) {

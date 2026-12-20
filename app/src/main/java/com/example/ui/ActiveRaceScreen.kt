@@ -125,7 +125,8 @@ fun ActiveRaceScreen(
                 rank = gameEngine.playerBiker.rank,
                 kos = gameEngine.playerBiker.totalKOs,
                 cashDelta = payout.net,
-                dnf = gameEngine.dnfReason != null
+                dnf = gameEngine.dnfReason != null,
+                theme = theme
             )
             resultsRecorded = true
         }
