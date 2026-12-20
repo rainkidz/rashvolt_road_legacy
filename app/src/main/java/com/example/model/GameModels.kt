@@ -19,6 +19,23 @@ enum class RaceMode {
     TIME_ATTACK
 }
 
+enum class RivalArchetype {
+    AGGRESSIVE,
+    DEFENSIVE,
+    BULLY
+}
+
+fun rivalArchetypeFor(id: String): RivalArchetype =
+    RivalArchetype.entries[kotlin.math.abs(id.hashCode()) % RivalArchetype.entries.size]
+
+val RIVAL_TAUNTS = listOf(
+    "KAU JADI UMPAN!",
+    "MINGGIR, AMATIR!",
+    "TURUN DARI MOTOR!",
+    "RASAKAN INI!",
+    "JALANAN INI MILIKKU!"
+)
+
 enum class CombatAction {
     NONE,
     PUNCH_LEFT,
@@ -315,6 +332,7 @@ data class Biker(
     var speechTaunt: String? = null,
     var tauntTimer: Float = 0f,
     var staggerTimer: Float = 0f,
+    var lastHitByPlayerAt: Float = -100f,
     var aiAttackCooldown: Float = 0f,
     var prevX: Float = x,
     var bumpWobbleTimer: Float = 0f,

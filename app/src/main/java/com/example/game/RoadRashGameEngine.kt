@@ -11,7 +11,10 @@ import com.example.model.CombatAction
 import com.example.model.CombatHitEvent
 import com.example.model.CrashType
 import com.example.model.HitReactionType
+import com.example.model.RIVAL_TAUNTS
 import com.example.model.RaceMode
+import com.example.model.RivalArchetype
+import com.example.model.rivalArchetypeFor
 import com.example.model.RacePayout
 import com.example.model.RoadSegment
 import com.example.model.WRECK_REPAIR_COST
@@ -117,6 +120,7 @@ class RoadRashGameEngine(
     private var aiTickFrameCounter: Int = 0
     private var playerAttackCooldown = 0f
     private var aiBurstTimer: FloatArray = FloatArray(0)
+    internal var aiTauntCooldowns: FloatArray = FloatArray(0)
     private var aiBurstCooldown: FloatArray = FloatArray(0)
     private val activeRacersBuffer = ArrayList<Biker>(24)
     private val rankSortBuffer = ArrayList<Biker>(24)
@@ -149,6 +153,7 @@ class RoadRashGameEngine(
         if (raceMode != RaceMode.TIME_ATTACK) setupOpponents()
         aiBurstTimer = FloatArray(opponentBikers.size)
         aiBurstCooldown = FloatArray(opponentBikers.size)
+        aiTauntCooldowns = FloatArray(opponentBikers.size)
         updateRankings()
     }
 
@@ -627,6 +632,12 @@ class RoadRashGameEngine(
         for (i in opponentBikers.indices) {
             val op = opponentBikers[i]
 
+            if (aiTauntCooldowns[i] > 0f) aiTauntCooldowns[i] = max(0f, aiTauntCooldowns[i] - dt)
+            if (op.tauntTimer > 0f) {
+                op.tauntTimer = max(0f, op.tauntTimer - dt)
+                if (op.tauntTimer <= 0f) op.speechTaunt = null
+            }
+
             if (op.finished) {
                 op.finishAnimTimer += dt
                 op.prevX = op.x
@@ -808,6 +819,8 @@ class RoadRashGameEngine(
                     val dodgeRate = if (threatCar.isOncoming) 1.35f else 1.05f
                     op.x += avoidDir * dodgeRate * dt
                 } else if (op.combatAction == CombatAction.NONE && nearestRival != null) {
+                    val archetype = rivalArchetypeFor(op.id)
+                    val rangeScale = if (archetype == RivalArchetype.AGGRESSIVE) 1.25f else 1f
                     val dz = nearestRival.z - op.z
                     val dx = nearestRival.x - op.x
                     val absDx = abs(dx)
@@ -821,11 +834,12 @@ class RoadRashGameEngine(
                             else -> 1f
                         }
                         op.x += passDir * 0.84f * dt
-                    } else if (dz in -22f..40f && absDx in 0.155f..0.34f && abs(op.speed - nearestRival.speed) < 55f) {
+                    } else if (dz in (-22f * rangeScale)..(40f * rangeScale) && absDx in 0.155f..(0.34f * rangeScale) && abs(op.speed - nearestRival.speed) < 55f) {
                         // Visible side-by-side melee range: hold shoulder-to-shoulder & wind up telegraphed punch/kick
-                        if (op.staggerTimer <= 0f && op.aiAttackCooldown <= 0f && Random.nextFloat() < 0.055f) {
-                            startAiAttack(op, nearestRival)
-                            op.aiAttackCooldown = 1.35f + Random.nextFloat() * 0.95f
+                        if (canAiInitiateAttack(op) && Random.nextFloat() < 0.055f) {
+                            startAiAttack(op, nearestRival, i)
+                            val cooldownScale = if (rivalArchetypeFor(op.id) == RivalArchetype.AGGRESSIVE) 0.8f else 1f
+                            op.aiAttackCooldown = (1.35f + Random.nextFloat() * 0.95f) * cooldownScale
                         } else if (absDx > 0.25f) {
                             op.x += (if (dx > 0f) 0.42f else -0.42f) * dt
                         }
@@ -1694,6 +1708,7 @@ class RoadRashGameEngine(
         val hitDir = if (knockback >= 0f) 1f else -1f
 
         target.staggerTimer = 0.25f
+        target.lastHitByPlayerAt = raceTimeSec
         if (!isBackhand && target.pendingAttackStrikeDelay > 0f && target.weapon.damage > playerBiker.weapon.damage) {
             playerBiker.weapon = target.weapon
             target.weapon = WeaponType.FISTS
@@ -1753,7 +1768,16 @@ class RoadRashGameEngine(
         _combatEvents.value = currentEvents.take(5)
     }
 
-    private fun startAiAttack(attacker: Biker, target: Biker) {
+    internal fun canAiInitiateAttack(op: Biker): Boolean {
+        if (op.staggerTimer > 0f || op.aiAttackCooldown > 0f) return false
+        return when (rivalArchetypeFor(op.id)) {
+            RivalArchetype.AGGRESSIVE -> true
+            RivalArchetype.DEFENSIVE -> raceTimeSec - op.lastHitByPlayerAt <= 3f
+            RivalArchetype.BULLY -> op.z >= playerBiker.z - 300f
+        }
+    }
+
+    internal fun startAiAttack(attacker: Biker, target: Biker, index: Int) {
         val dx = target.x - attacker.x
         val hitDir = if (dx >= 0f) 1f else -1f
         val isKick = Random.nextBoolean()
@@ -1769,6 +1793,12 @@ class RoadRashGameEngine(
         attacker.pendingAttackTargetId = target.id
         // Wait until strike reaches full arm/leg extension (~30% progress) before checking hit
         attacker.pendingAttackStrikeDelay = 0.14f
+        if (index in aiTauntCooldowns.indices && aiTauntCooldowns[index] <= 0f) {
+            attacker.speechTaunt = RIVAL_TAUNTS[abs(attacker.id.hashCode()) % RIVAL_TAUNTS.size]
+            attacker.tauntTimer = 2.0f
+            aiTauntCooldowns[index] = 8f
+            soundEngine.playTaunt()
+        }
     }
 
     private fun resolvePendingAiAttack(attacker: Biker) {

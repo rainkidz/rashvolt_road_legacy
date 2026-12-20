@@ -336,6 +336,10 @@ class RetroSoundEngine(private val context: Context) {
         vibrate(25)
     }
 
+    fun playTaunt() {
+        eventQueue.offer(SoundEvent.TAUNT)
+    }
+
     fun playCountdownBeep(isGo: Boolean) {
         if (isGo) {
             pendingCountdownFreq = 1080.0

@@ -256,7 +256,7 @@ private fun RetroStatusBarStrip(
             barRatio = if (rival != null) (rival.health / rival.maxHealth).coerceIn(0f, 1f) else 0f,
             barOverrideColor = null,
             line1 = rival?.name?.uppercase() ?: "RIVAL",
-            line2 = rivalStatusText,
+            line2 = rival?.speechTaunt ?: rivalStatusText,
             line1Color = if (rival?.isPolice == true) Color(0xFFFF8A80) else Color.White,
             line2Color = if (rival?.isPolice == true) DashLedRed else DashLedYellow,
             borderColor = if (rival?.isPolice == true) DashLedRed else HudBarBorder,
