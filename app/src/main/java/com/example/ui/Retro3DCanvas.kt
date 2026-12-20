@@ -244,7 +244,7 @@ fun Retro3DCanvas(
                 val curveOff = curveRoadOffset - playerCurveComp
                 val projW = scale * halfW * roadWidthFactor
                 val projX = halfW + (curveOff - player.x - gameEngine.cameraFocusOffsetX) * projW
-                val relElev = (seg.elevation - baseElev * 0.72f)
+                val relElev = (seg.elevation - baseElev)
                 val projY = horizonY + scale * (cameraHeight - relElev) * (roadSpanY / 735f)
 
                 val pt = projectedPoints[n]
@@ -494,7 +494,7 @@ fun Retro3DCanvas(
                                 val scaleK = (cameraDepth / dzK).coerceIn(0.008f, 6.0f)
                                 val roadWK = scaleK * halfW * roadWidthFactor
                                 val roadXK = halfW + (curveK - player.x - gameEngine.cameraFocusOffsetX) * roadWK
-                                val roadYK = horizonY + scaleK * (cameraHeight - (elevK - baseElev * 0.72f)) * elevScaleFactor
+                                val roadYK = horizonY + scaleK * (cameraHeight - (elevK - baseElev)) * elevScaleFactor
 
                                 puddleCenterX[k] = roadXK + puddle.offsetX * roadWK
                                 puddleSliceY[k] = roadYK
@@ -936,6 +936,44 @@ fun Retro3DCanvas(
                     density = density
                 )
                 actorCursor++
+            }
+
+            // 6b. Render animated 8-frame crossing pedestrians & deer on the road
+            if (sprites != null && gameEngine.crossingObstacles.isNotEmpty()) {
+                val crossing = gameEngine.crossingObstacles
+                for (ci in crossing.indices) {
+                    val obs = crossing[ci]
+                    val relZ = obs.z - player.z
+                    if (relZ < 20f || relZ > maxActorDistZ) continue
+                    val relSegFloat = relZ / segLength
+                    val segIdxLow = relSegFloat.toInt().coerceIn(0, drawDistance - 1)
+                    val ptLow = projectedPoints[segIdxLow]
+                    val ptHigh = projectedPoints[(segIdxLow + 1).coerceAtMost(drawDistance)]
+                    if (!ptLow.valid || !ptHigh.valid) continue
+                    val frac = (relSegFloat - segIdxLow).coerceIn(0f, 1f)
+                    val roadY = lerpFloat(ptLow.y, ptHigh.y, frac)
+                    val scale = lerpFloat(ptLow.scale, ptHigh.scale, frac)
+                    val curveOff = lerpFloat(ptLow.curveOffset, ptHigh.curveOffset, frac)
+                    val screenX = halfW + (obs.x + curveOff - player.x - cameraFocusOffsetX) * (halfW * roadWidthFactor) * scale
+                    val sheet = if (obs.type == com.example.model.CrossingObstacleType.DEER) sprites.deerCrossSheet else sprites.pedestrianCrossSheet
+                    if (sheet != null && sheet.frameWidth > 0 && sheet.frameHeight > 0) {
+                        val frame = ((obs.animPhase.toInt() % sheet.frameCount) + sheet.frameCount) % sheet.frameCount
+                        val dstH = (128f * scale).toInt().coerceAtLeast(1)
+                        val dstW = (dstH * (sheet.frameWidth.toFloat() / sheet.frameHeight.toFloat())).toInt().coerceAtLeast(1)
+                        withTransform({
+                            translate(left = screenX, top = roadY)
+                            if (obs.dirX < 0f) scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+                        }) {
+                            drawImage(
+                                image = sheet.bitmap,
+                                srcOffset = IntOffset(frame * sheet.frameWidth, 0),
+                                srcSize = IntSize(sheet.frameWidth, sheet.frameHeight),
+                                dstOffset = IntOffset(-dstW / 2, -dstH),
+                                dstSize = IntSize(dstW, dstH)
+                            )
+                        }
+                    }
+                }
             }
 
             // 7. Render Foreground HD Player Superbike & Leathered Rider
@@ -1575,7 +1613,7 @@ private fun DrawScope.drawRoadActor(
     val actorProjScale = (cameraDepth / actorDz).coerceIn(0.008f, 6.0f)
     val roadW = actorProjScale * halfW * roadWidthFactor
     val roadX = halfW + (actorCurveOff - player.x - cameraFocusOffsetX) * roadW
-    val roadY = horizonY + actorProjScale * (cameraHeight - (actorElev - baseElev * 0.72f)) * actorElevScaleFactor
+    val roadY = horizonY + actorProjScale * (cameraHeight - (actorElev - baseElev)) * actorElevScaleFactor
     val clipLimit = segClipY[segIdxLow]
     val clipTol = if (relSegFloat < 2.2f) 140f else if (relSegFloat < 3.5f) 24f else 5f
 
