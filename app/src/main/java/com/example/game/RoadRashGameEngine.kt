@@ -1069,17 +1069,20 @@ class RoadRashGameEngine(
             }
         }
 
-        // Recycle passed oncoming traffic (only once well behind player so crashes remain real obstacles ahead)
+        // Recycle passed traffic of both directions (only once well behind player so crashes remain real obstacles ahead)
         for (i in traffic.indices) {
             val car = traffic[i]
             val behindCutoff = if (car.isCrashed) playerZ - 700f else playerZ - 550f
-            if (car.isOncoming && car.brakeStopTimer <= 0f && car.z < behindCutoff && playerZ < recycleCutoffZ) {
-                var spawnZ = (playerZ + 8200f + (car.id % 9) * 550f).coerceAtMost(maxSafeZ)
+            if (car.brakeStopTimer <= 0f && car.z < behindCutoff && playerZ < recycleCutoffZ) {
+                val baseOffset = if (car.isOncoming) 8200f else 5200f
+                val spread = if (car.isOncoming) 550f else 400f
+                val minGap = if (car.isOncoming) 6500f else 3200f
+                var spawnZ = (playerZ + baseOffset + (car.id % 9) * spread).coerceAtMost(maxSafeZ)
                 for (j in traffic.indices) {
                     if (j == i) continue
                     val other = traffic[j]
-                    if (other.isOncoming && abs(other.z - spawnZ) < 180f) {
-                        spawnZ = (spawnZ - 220f).coerceAtLeast(playerZ + 6500f)
+                    if (other.isOncoming == car.isOncoming && abs(other.z - spawnZ) < 180f) {
+                        spawnZ = (spawnZ - 220f).coerceAtLeast(playerZ + minGap)
                     }
                 }
                 car.z = spawnZ
