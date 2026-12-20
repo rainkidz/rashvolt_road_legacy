@@ -26,7 +26,6 @@ import com.example.data.GarageRepository
 import com.example.engine.RetroSoundEngine
 import com.example.game.RoadRashGameEngine
 import com.example.model.TrackTheme
-import com.example.multiplayer.OnlineMultiplayerManager
 import kotlinx.coroutines.isActive
 
 @Composable
@@ -34,7 +33,6 @@ fun ActiveRaceScreen(
     theme: TrackTheme,
     garageRepo: GarageRepository,
     soundEngine: RetroSoundEngine,
-    multiplayerManager: OnlineMultiplayerManager? = null,
     onActiveRaceEngineChanged: (RoadRashGameEngine?) -> Unit = {},
     onExitRace: () -> Unit,
     modifier: Modifier = Modifier
@@ -50,8 +48,7 @@ fun ActiveRaceScreen(
         RoadRashGameEngine(
             theme = theme,
             playerProfile = profile,
-            soundEngine = soundEngine,
-            multiplayerManager = multiplayerManager
+            soundEngine = soundEngine
         )
     }
 

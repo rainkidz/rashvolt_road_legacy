@@ -225,7 +225,6 @@ data class Biker(
     val id: String,
     val name: String,
     val isPlayer: Boolean = false,
-    val isOnlinePlayer: Boolean = false,
     var z: Float = 0f,
     var x: Float = 0f, // -1.0 to 1.0 (0 = center)
     var speed: Float = 0f,

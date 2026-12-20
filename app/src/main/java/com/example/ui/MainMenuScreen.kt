@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.VolumeMute
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
@@ -73,7 +72,6 @@ import com.example.ui.theme.RetroYellow
 fun MainMenuScreen(
     garageRepo: GarageRepository,
     onStartSinglePlayer: (TrackTheme) -> Unit,
-    onOpenMultiplayer: () -> Unit,
     onOpenGarage: () -> Unit,
     onToggleMute: () -> Unit,
     isMuted: Boolean,
@@ -280,16 +278,6 @@ fun MainMenuScreen(
                     textColor = Color.Black,
                     onClick = { onStartSinglePlayer(selectedTrack) },
                     testTag = "start_single_player_button"
-                )
-
-                MenuBigButton(
-                    title = "MULTIPLAYER ONLINE",
-                    sub = "Cari Lawan / Bikin Room Kode (Real-time PvP)",
-                    icon = Icons.Default.Public,
-                    bgColor = CyberCyan,
-                    textColor = Color.Black,
-                    onClick = onOpenMultiplayer,
-                    testTag = "open_multiplayer_button"
                 )
 
                 MenuBigButton(

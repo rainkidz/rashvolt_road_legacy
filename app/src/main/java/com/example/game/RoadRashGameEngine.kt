@@ -15,7 +15,6 @@ import com.example.model.SceneryType
 import com.example.model.TrackTheme
 import com.example.model.TrafficVehicle
 import com.example.model.WeaponType
-import com.example.multiplayer.OnlineMultiplayerManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.abs
@@ -27,15 +26,12 @@ import kotlin.random.Random
 class RoadRashGameEngine(
     val theme: TrackTheme,
     private val playerProfile: PlayerProfile,
-    private val soundEngine: RetroSoundEngine,
-    val multiplayerManager: OnlineMultiplayerManager? = null
+    private val soundEngine: RetroSoundEngine
 ) {
     val segments: List<RoadSegment> = TrackGenerator.generateSegments(theme)
     val finishSegIdx: Int = (segments.size - TrackGenerator.FINISH_RUNOFF_SEGMENTS).coerceAtLeast(10)
     val trackLengthZ: Float = finishSegIdx * TrackGenerator.SEGMENT_LENGTH
     val traffic: List<TrafficVehicle> = TrackGenerator.generateTraffic(theme, segments.size)
-
-    val isMultiplayer: Boolean = multiplayerManager != null
 
     private val equippedBikeColor: Long = when (playerProfile.selectedBikeId) {
         "bike_kamikaze_500" -> 0xFF00ACC1
@@ -46,7 +42,7 @@ class RoadRashGameEngine(
 
     // Player Biker (Slot #16 at the rear-most left zig-zag column inside the left lane)
     val playerBiker = Biker(
-        id = multiplayerManager?.localPlayerId ?: "player",
+        id = "player",
         name = playerProfile.playerName,
         isPlayer = true,
         z = 0f,
@@ -324,46 +320,6 @@ class RoadRashGameEngine(
 
         updatePlayerBiker(dt)
 
-        if (isMultiplayer && multiplayerManager != null) {
-            val remotes = multiplayerManager.remotePlayers.value
-            remotes.forEach { (id, netState) ->
-                val existing = opponentBikers.find { it.id == id }
-                if (existing != null) {
-                    existing.z = netState.z
-                    existing.x = netState.x
-                    existing.speed = netState.speed
-                    existing.health = netState.health
-                    existing.combatAction = netState.combatAction
-                } else {
-                    opponentBikers.add(
-                        Biker(
-                            id = id,
-                            name = netState.name,
-                            isPlayer = false,
-                            isOnlinePlayer = true,
-                            z = netState.z,
-                            x = netState.x,
-                            speed = netState.speed,
-                            health = netState.health,
-                            bikeColor = netState.bikeColor,
-                            combatAction = netState.combatAction
-                        )
-                    )
-                }
-            }
-
-            multiplayerManager.sendLocalState(
-                z = playerBiker.z,
-                x = playerBiker.x,
-                speed = playerBiker.speed,
-                health = playerBiker.health,
-                combatAction = playerBiker.combatAction,
-                isWipedOut = playerBiker.combatAction == CombatAction.WIPEOUT,
-                isFinished = playerBiker.finished,
-                finishTime = playerBiker.finishTimeSec
-            )
-        }
-
         updateOpponents(dt)
         resolveBikeToBikeCollisions()
         updateTraffic(dt)
@@ -623,7 +579,6 @@ class RoadRashGameEngine(
 
         for (i in opponentBikers.indices) {
             val op = opponentBikers[i]
-            if (op.isOnlinePlayer) continue
 
             if (op.finished) {
                 op.finishAnimTimer += dt
@@ -1648,10 +1603,6 @@ class RoadRashGameEngine(
                 }
 
                 applyHitToOpponent(target, dmg, knockback, action)
-
-                if (isMultiplayer && target.isOnlinePlayer) {
-                    multiplayerManager?.sendAttackHit(target.id, action, dmg, knockback)
-                }
             }
         }
     }
