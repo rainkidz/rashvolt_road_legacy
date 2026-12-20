@@ -1,4 +1,4 @@
-package com.example.game
+﻿package com.example.game
 
 import com.example.data.PlayerProfile
 import com.example.data.bikeRoster
@@ -109,6 +109,8 @@ class RoadRashGameEngine(
     private var finishCelebrationTimer: Float = -1f
     private var aiTickFrameCounter: Int = 0
     private var playerAttackCooldown = 0f
+    private var aiBurstTimer: FloatArray = FloatArray(0)
+    private var aiBurstCooldown: FloatArray = FloatArray(0)
     private val activeRacersBuffer = ArrayList<Biker>(24)
     private val rankSortBuffer = ArrayList<Biker>(24)
 
@@ -138,6 +140,8 @@ class RoadRashGameEngine(
 
     init {
         setupOpponents()
+        aiBurstTimer = FloatArray(opponentBikers.size)
+        aiBurstCooldown = FloatArray(opponentBikers.size)
         updateRankings()
     }
 
@@ -214,7 +218,7 @@ class RoadRashGameEngine(
                 z = 1650f,
                 x = -0.52f,
                 speed = 152f,
-                maxSpeed = 248f,
+                maxSpeed = playerBiker.maxSpeed * 1.05f,
                 accel = 65f,
                 health = 130f,
                 maxHealth = 130f,
@@ -668,11 +672,31 @@ class RoadRashGameEngine(
             }
 
             val prevX = op.x
-            var targetSpeed = op.maxSpeed * (0.86f + ((abs(op.id.hashCode()) % 13) / 100f))
-            if (!op.isPolice && op.z < playerZ - 260f) {
-                targetSpeed *= 1.08f
+            val difficulty = themeDifficulty(theme)
+            var targetSpeed = if (op.isPolice) {
+                op.maxSpeed * 0.94f
+            } else {
+                playerBiker.maxSpeed * aiPaceFactor(i, opponentBikers.size) * difficulty
+            }
+            if (op.z > playerZ + 900f) {
+                targetSpeed *= 0.93f
+            }
+            if (!op.isPolice && op.z < playerZ - 700f) {
+                targetSpeed *= 1.05f
             } else if (op.isPolice && abs(op.z - playerZ) < 520f) {
                 targetSpeed *= 1.05f
+            }
+            if (!op.isPolice) {
+                if (aiBurstTimer[i] > 0f) aiBurstTimer[i] = max(0f, aiBurstTimer[i] - dt)
+                if (aiBurstCooldown[i] > 0f) aiBurstCooldown[i] = max(0f, aiBurstCooldown[i] - dt)
+                if (op.z < playerZ - 650f && aiBurstCooldown[i] <= 0f) {
+                    aiBurstTimer[i] = 1.6f
+                    aiBurstCooldown[i] = 7f
+                }
+                if (aiBurstTimer[i] > 0f) {
+                    targetSpeed *= 1.12f
+                    op.isNitroActive = true
+                }
             }
             if (op.isPolice && op.z >= trackLengthZ + 360f) {
                 targetSpeed = 0f
@@ -2623,5 +2647,17 @@ class RoadRashGameEngine(
             fines = policeFines,
             repair = if (dnfReason == "BIKE WRECKED") WRECK_REPAIR_COST else 0
         )
+    }
+
+    companion object {
+        fun aiPaceFactor(index: Int, total: Int): Float =
+            0.88f + (1f - index / (total - 1f).coerceAtLeast(1f)) * 0.11f + (index % 3) * 0.015f
+
+        fun themeDifficulty(theme: TrackTheme): Float = when (theme) {
+            TrackTheme.ALPINE_VALLEY -> 0.96f
+            TrackTheme.PACIFIC_COAST -> 0.99f
+            TrackTheme.DESERT_CANYON -> 1.02f
+            TrackTheme.NEON_TOKYO -> 1.05f
+        }
     }
 }
