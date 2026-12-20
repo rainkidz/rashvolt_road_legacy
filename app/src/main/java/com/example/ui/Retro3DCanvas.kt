@@ -1690,8 +1690,14 @@ private fun DrawScope.drawRoadActor(
             }
             // Screen-space depression factor: 1 = beside the player (~17.5° camera depression),
             // 0 = at the horizon (~0-4° eye-level). Drives Near<->Far car sheet perspective blend.
+            val nextCarSeg = segments.getOrNull((carSegIdx + 1).coerceAtMost(segments.size - 1))
+            val hillSlopeBias = if (nextCarSeg != null) {
+                -((nextCarSeg.elevation - segments[carSegIdx].elevation) / 95f).coerceIn(-0.35f, 0.35f)
+            } else {
+                0f
+            }
             val perspectiveElevationT = if (perspectiveSpanY > 1f) {
-                ((roadY - horizonY) / perspectiveSpanY).coerceIn(0f, 1f)
+                (((roadY - horizonY) / perspectiveSpanY) + hillSlopeBias).coerceIn(0f, 1f)
             } else {
                 1f
             }
