@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.example.data.GarageRepository
 import com.example.engine.RetroSoundEngine
+import com.example.engine.music
 import com.example.game.RoadRashGameEngine
 import com.example.model.RaceMode
 import com.example.model.TrackTheme
@@ -69,6 +70,11 @@ fun ActiveRaceScreen(
             onActiveRaceEngineChanged(null)
             soundEngine.stopEngineSound()
         }
+    }
+
+    DisposableEffect(theme) {
+        soundEngine.startMusic(theme.music)
+        onDispose { soundEngine.stopMusic() }
     }
 
     LaunchedEffect(isPaused, isFinished) {

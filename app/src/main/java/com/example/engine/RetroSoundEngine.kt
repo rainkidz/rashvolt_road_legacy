@@ -9,6 +9,7 @@ import android.os.CombinedVibration
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import com.example.model.TrackTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -17,6 +18,50 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.PI
 import kotlin.math.sin
+
+enum class ThemeMusic(val bpm: Int) {
+    ALPINE(128),
+    PACIFIC(136),
+    DESERT(144),
+    TOKYO(152)
+}
+
+const val MUSIC_STEPS = 32
+
+private val THEME_MUSIC_PATTERNS: Map<ThemeMusic, List<Double>> = mapOf(
+    ThemeMusic.ALPINE to listOf(
+        110.0, 110.0, 164.81, 110.0, 220.0, 164.81, 130.81, 164.81,
+        110.0, 110.0, 164.81, 110.0, 196.0, 164.81, 130.81, 146.83,
+        220.0, 261.63, 329.63, 440.0, 329.63, 261.63, 220.0, 196.0,
+        164.81, 220.0, 261.63, 329.63, 261.63, 220.0, 196.0, 164.81
+    ),
+    ThemeMusic.PACIFIC to listOf(
+        98.0, 146.83, 196.0, 146.83, 246.94, 196.0, 146.83, 196.0,
+        110.0, 164.81, 220.0, 164.81, 261.63, 220.0, 164.81, 220.0,
+        196.0, 246.94, 293.66, 392.0, 293.66, 246.94, 196.0, 164.81,
+        146.83, 196.0, 246.94, 293.66, 246.94, 196.0, 164.81, 146.83
+    ),
+    ThemeMusic.DESERT to listOf(
+        123.47, 123.47, 185.0, 123.47, 246.94, 185.0, 146.83, 185.0,
+        123.47, 123.47, 185.0, 123.47, 220.0, 185.0, 146.83, 164.81,
+        246.94, 293.66, 369.99, 493.88, 369.99, 293.66, 246.94, 220.0,
+        185.0, 246.94, 293.66, 369.99, 293.66, 246.94, 220.0, 185.0
+    ),
+    ThemeMusic.TOKYO to listOf(
+        130.81, 130.81, 196.0, 130.81, 261.63, 196.0, 155.56, 196.0,
+        130.81, 130.81, 196.0, 130.81, 233.08, 196.0, 155.56, 174.61,
+        261.63, 311.13, 392.0, 523.25, 392.0, 311.13, 261.63, 233.08,
+        196.0, 261.63, 311.13, 392.0, 311.13, 261.63, 233.08, 196.0
+    )
+)
+
+fun musicStepFreq(music: ThemeMusic, step: Int): Double {
+    val pattern = THEME_MUSIC_PATTERNS.getValue(music)
+    return pattern[((step % MUSIC_STEPS) + MUSIC_STEPS) % MUSIC_STEPS]
+}
+
+val TrackTheme.music: ThemeMusic
+    get() = ThemeMusic.entries[ordinal.coerceIn(0, ThemeMusic.entries.lastIndex)]
 
 class RetroSoundEngine(private val context: Context) {
     private val sampleRate = 22050
@@ -52,6 +97,8 @@ class RetroSoundEngine(private val context: Context) {
     private var pendingCountdownSamples: Int = 0
     @Volatile
     private var pendingCountdownFreq: Double = 540.0
+    @Volatile
+    private var currentMusic: ThemeMusic? = null
 
     enum class SoundEvent {
         PUNCH,
@@ -118,6 +165,8 @@ class RetroSoundEngine(private val context: Context) {
             var countdownTotalSamples = 1
             var countdownFreq = 540.0
             var countdownPhase = 0.0
+            var musicPhase = 0.0
+            var musicSampleCounter = 0L
 
             while (isActive && audioTrack != null) {
                 if (isMuted || isPaused) {
@@ -288,6 +337,20 @@ class RetroSoundEngine(private val context: Context) {
                         countdownSamplesRemaining--
                     }
 
+                    // 7. Looping per-theme racing music (low gain)
+                    val music = currentMusic
+                    if (music != null) {
+                        val samplesPerStep = (sampleRate * 60.0 / music.bpm / 4.0).toInt().coerceAtLeast(1)
+                        val step = ((musicSampleCounter / samplesPerStep) % MUSIC_STEPS).toInt()
+                        val freq = musicStepFreq(music, step)
+                        musicPhase += (freq / sampleRate) * 2.0 * PI
+                        if (musicPhase > 2.0 * PI) musicPhase -= 2.0 * PI
+                        val noteT = (musicSampleCounter % samplesPerStep).toDouble() / samplesPerStep
+                        val musicEnv = (1.0 - noteT).coerceIn(0.0, 1.0)
+                        sample += sin(musicPhase) * musicEnv * 0.12
+                        musicSampleCounter++
+                    }
+
                     // Clamp to 16-bit PCM
                     val clamped = sample.coerceIn(-1.0, 1.0)
                     buffer[i] = (clamped * 32767.0).toInt().toShort()
@@ -372,6 +435,14 @@ class RetroSoundEngine(private val context: Context) {
         } catch (e: Exception) {
             // Ignore vibration errors
         }
+    }
+
+    fun startMusic(music: ThemeMusic) {
+        currentMusic = music
+    }
+
+    fun stopMusic() {
+        currentMusic = null
     }
 
     fun startEngineSound() {
