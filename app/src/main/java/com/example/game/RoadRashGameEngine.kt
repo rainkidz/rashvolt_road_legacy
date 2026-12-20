@@ -424,10 +424,11 @@ class RoadRashGameEngine(
         }
         b.prevX = b.x
 
-        val activeThrottle = effectiveThrottleInput
-        val activeBrake = effectiveBrakeInput
-        val activeNitro = effectiveNitroInput
-        val activeSteer = effectiveSteerInput
+        val isRemounting = b.combatAction == CombatAction.REMOUNTING
+        val activeThrottle = !isRemounting && effectiveThrottleInput
+        val activeBrake = !isRemounting && effectiveBrakeInput
+        val activeNitro = !isRemounting && effectiveNitroInput
+        val activeSteer = if (isRemounting) 0f else effectiveSteerInput
 
         val nitroDrainRate = (32f - playerProfile.nitroLevel * 2.5f).coerceAtLeast(18f)
         if (activeNitro && b.nitroFuel > 0f) {
