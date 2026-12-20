@@ -77,6 +77,7 @@ fun GarageScreen(
     val profile by garageRepo.profile.collectAsState()
     var selectedTab by remember { mutableStateOf("BIKES") } // BIKES, WEAPONS, TUNING
     var editingName by remember { mutableStateOf(profile.playerName) }
+    var showNameDialog by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -140,7 +141,11 @@ fun GarageScreen(
                             text = "RIDER: ${profile.playerName}",
                             color = Color.White,
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable {
+                                editingName = profile.playerName
+                                showNameDialog = true
+                            }
                         )
                         Text(
                             text = "Menang: ${profile.careerWins} â€¢ KOs: ${profile.careerKOs}",
@@ -196,6 +201,69 @@ fun GarageScreen(
                 "BIKES" -> BikesTabContent(garageRepo = garageRepo, selectedBikeId = profile.selectedBikeId, cash = profile.cash)
                 "WEAPONS" -> WeaponsTabContent(garageRepo = garageRepo, selectedWeapon = profile.selectedWeapon, cash = profile.cash)
                 "TUNING" -> TuningTabContent(garageRepo = garageRepo, profile = profile)
+            }
+        }
+
+        if (showNameDialog) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xDD000000))
+                    .clickable { showNameDialog = false },
+                contentAlignment = Alignment.Center
+            ) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = RetroPanel),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp)
+                        .clickable(enabled = false) {}
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "UBAH NAMA RIDER",
+                            color = NeonOrange,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = editingName,
+                            onValueChange = { editingName = it.take(16) },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = NeonOrange,
+                                unfocusedBorderColor = Color.DarkGray
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { showNameDialog = false },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.DarkGray),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(text = "BATAL", color = Color.White, fontWeight = FontWeight.Black)
+                            }
+                            Button(
+                                onClick = {
+                                    garageRepo.savePlayerName(editingName)
+                                    showNameDialog = false
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = NeonOrange),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f).testTag("save_name_button")
+                            ) {
+                                Text(text = "SIMPAN", color = Color.Black, fontWeight = FontWeight.Black)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

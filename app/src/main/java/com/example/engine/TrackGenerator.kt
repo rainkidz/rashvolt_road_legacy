@@ -101,10 +101,6 @@ object TrackGenerator {
         }
 
         if (i < 7) {
-            segment.props.firstOrNull()?.let { first ->
-                segment.scenery = first.type
-                segment.sceneryX = first.offsetX
-            }
             return
         }
         val reserveInnerShoulder = (i in 0..8) || (i in (finishSegIdx - 7)..(finishSegIdx + 6))
@@ -279,12 +275,6 @@ object TrackGenerator {
                     segment.props.add(SceneryProp(SceneryType.POLICE_CAR, 1.54f, 1.0f, i))
                 }
             }
-        }
-
-        // Preserve legacy single scenery reference for compatibility
-        segment.props.firstOrNull()?.let { first ->
-            segment.scenery = first.type
-            segment.sceneryX = first.offsetX
         }
     }
 

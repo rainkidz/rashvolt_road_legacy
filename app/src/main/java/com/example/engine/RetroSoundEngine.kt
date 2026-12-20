@@ -107,7 +107,6 @@ class RetroSoundEngine(private val context: Context) {
         CHAIN_CLANG,
         CRASH,
         NITRO_IGNITE,
-        CHEER,
         TAUNT
     }
 
@@ -185,7 +184,6 @@ class RetroSoundEngine(private val context: Context) {
                         SoundEvent.CHAIN_CLANG -> (sampleRate * 0.35f).toInt()
                         SoundEvent.CRASH -> (sampleRate * 0.65f).toInt()
                         SoundEvent.NITRO_IGNITE -> (sampleRate * 0.40f).toInt()
-                        SoundEvent.CHEER -> (sampleRate * 0.50f).toInt()
                         SoundEvent.TAUNT -> (sampleRate * 0.25f).toInt()
                         null -> 0
                     }

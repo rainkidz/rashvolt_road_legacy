@@ -180,7 +180,7 @@ class GarageRepository(context: Context) {
     }
 
     fun savePlayerName(name: String) {
-        val clean = name.trim().take(12)
+        val clean = name.trim().take(16)
         if (clean.isNotEmpty()) {
             saveProfile(_profile.value.copy(playerName = clean))
         }

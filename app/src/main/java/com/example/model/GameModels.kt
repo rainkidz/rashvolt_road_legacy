@@ -351,8 +351,6 @@ data class RoadSegment(
     val worldZ: Float,
     val curve: Float,
     val elevation: Float,
-    var scenery: SceneryType? = null,
-    var sceneryX: Float = 0f,
     val props: MutableList<SceneryProp> = mutableListOf(),
     val puddles: MutableList<RoadPuddle> = mutableListOf()
 )
