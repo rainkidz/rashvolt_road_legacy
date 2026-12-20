@@ -1,8 +1,10 @@
 package com.example.game
 
 import com.example.data.PlayerProfile
+import com.example.data.bikeRoster
 import com.example.engine.RetroSoundEngine
 import com.example.engine.TrackGenerator
+import com.example.model.BikeModel
 import com.example.model.Biker
 import com.example.model.CarType
 import com.example.model.CombatAction
@@ -40,6 +42,8 @@ class RoadRashGameEngine(
         else -> 0xFFD62828 // Classic crimson superbike matching reference art
     }
 
+    private val selectedBike: BikeModel = bikeRoster.firstOrNull { it.id == playerProfile.selectedBikeId } ?: bikeRoster.first()
+
     // Player Biker (Slot #16 at the rear-most left zig-zag column inside the left lane)
     val playerBiker = Biker(
         id = "player",
@@ -48,12 +52,12 @@ class RoadRashGameEngine(
         z = 0f,
         x = -0.76f,
         speed = 0f,
-        maxSpeed = 225f + (playerProfile.engineLevel * 15f),
-        accel = 54f + (playerProfile.engineLevel * 6f) + (playerProfile.gearboxLevel * 9f),
+        maxSpeed = selectedBike.baseTopSpeed + playerProfile.engineLevel * 15f,
+        accel = selectedBike.baseAccel + playerProfile.engineLevel * 6f + playerProfile.gearboxLevel * 9f,
         health = 100f + (playerProfile.armorLevel * 10f),
         maxHealth = 100f + (playerProfile.armorLevel * 10f),
-        bikeHealth = 100f + (playerProfile.armorLevel * 15f),
-        maxBikeHealth = 100f + (playerProfile.armorLevel * 15f),
+        bikeHealth = 100f + (playerProfile.armorLevel * 15f) + (selectedBike.baseArmor - 70f),
+        maxBikeHealth = 100f + (playerProfile.armorLevel * 15f) + (selectedBike.baseArmor - 70f),
         weapon = playerProfile.selectedWeapon,
         bikeColor = equippedBikeColor,
         suitColor = 0xFF6B3E26, // Classic distressed brown racing leather

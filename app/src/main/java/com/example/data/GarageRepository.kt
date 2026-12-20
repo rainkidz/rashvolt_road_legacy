@@ -1,4 +1,4 @@
-package com.example.data
+﻿package com.example.data
 
 import android.content.Context
 import com.example.model.BikeModel
@@ -27,61 +27,61 @@ data class PlayerProfile(
     val gearboxLevel: Int = 1 // 1 to 5
 )
 
+val bikeRoster = listOf(
+    BikeModel(
+        id = "bike_rat_250",
+        name = "Rat Scrambler 250",
+        desc = "Lightweight vintage street thumper. Nimble cornering.",
+        engineCc = 250,
+        baseTopSpeed = 190f,
+        baseAccel = 45f,
+        baseArmor = 70f,
+        price = 0,
+        color = 0xFFFF5722,
+        unlocked = true
+    ),
+    BikeModel(
+        id = "bike_kamikaze_500",
+        name = "Kamikaze 500",
+        desc = "Aggressive 2-stroke cafe racer. High acceleration and punch.",
+        engineCc = 500,
+        baseTopSpeed = 230f,
+        baseAccel = 65f,
+        baseArmor = 90f,
+        price = 1200,
+        color = 0xFF00E5FF,
+        unlocked = false
+    ),
+    BikeModel(
+        id = "bike_diablo_750",
+        name = "Diablo Muscle 750",
+        desc = "Heavyweight beast. Unstoppable armor resistance against kicks.",
+        engineCc = 750,
+        baseTopSpeed = 260f,
+        baseAccel = 75f,
+        baseArmor = 130f,
+        price = 2800,
+        color = 0xFFFFD600,
+        unlocked = false
+    ),
+    BikeModel(
+        id = "bike_corsair_1000",
+        name = "Corsair Superbike 1000",
+        desc = "Extreme circuit monster. Blistering top speed and long nitro burn.",
+        engineCc = 1000,
+        baseTopSpeed = 295f,
+        baseAccel = 95f,
+        baseArmor = 110f,
+        price = 5500,
+        color = 0xFFFF1744,
+        unlocked = false
+    )
+)
+
 class GarageRepository(context: Context) {
     private val db = AppDatabase.getDatabase(context)
     private val dao = db.garageDao()
     private val scope = CoroutineScope(Dispatchers.IO)
-
-    val bikeRoster = listOf(
-        BikeModel(
-            id = "bike_rat_250",
-            name = "Rat Scrambler 250",
-            desc = "Lightweight vintage street thumper. Nimble cornering.",
-            engineCc = 250,
-            baseTopSpeed = 190f,
-            baseAccel = 45f,
-            baseArmor = 70f,
-            price = 0,
-            color = 0xFFFF5722,
-            unlocked = true
-        ),
-        BikeModel(
-            id = "bike_kamikaze_500",
-            name = "Kamikaze 500",
-            desc = "Aggressive 2-stroke cafe racer. High acceleration and punch.",
-            engineCc = 500,
-            baseTopSpeed = 230f,
-            baseAccel = 65f,
-            baseArmor = 90f,
-            price = 1200,
-            color = 0xFF00E5FF,
-            unlocked = false
-        ),
-        BikeModel(
-            id = "bike_diablo_750",
-            name = "Diablo Muscle 750",
-            desc = "Heavyweight beast. Unstoppable armor resistance against kicks.",
-            engineCc = 750,
-            baseTopSpeed = 260f,
-            baseAccel = 75f,
-            baseArmor = 130f,
-            price = 2800,
-            color = 0xFFFFD600,
-            unlocked = false
-        ),
-        BikeModel(
-            id = "bike_corsair_1000",
-            name = "Corsair Superbike 1000",
-            desc = "Extreme circuit monster. Blistering top speed and long nitro burn.",
-            engineCc = 1000,
-            baseTopSpeed = 295f,
-            baseAccel = 95f,
-            baseArmor = 110f,
-            price = 5500,
-            color = 0xFFFF1744,
-            unlocked = false
-        )
-    )
 
     private val _profile = MutableStateFlow(getDefaultProfile())
     val profile = _profile.asStateFlow()

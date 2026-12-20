@@ -1,4 +1,4 @@
-package com.example.ui
+﻿package com.example.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.GarageRepository
+import com.example.data.bikeRoster
 import com.example.model.BikeModel
 import com.example.model.WeaponType
 import com.example.ui.theme.CyberCyan
@@ -142,7 +143,7 @@ fun GarageScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Menang: ${profile.careerWins} • KOs: ${profile.careerKOs}",
+                            text = "Menang: ${profile.careerWins} â€¢ KOs: ${profile.careerKOs}",
                             color = CyberCyan,
                             fontSize = 12.sp
                         )
@@ -231,7 +232,7 @@ private fun BikesTabContent(garageRepo: GarageRepository, selectedBikeId: String
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        items(garageRepo.bikeRoster) { bike ->
+        items(bikeRoster) { bike ->
             val isUnlocked = garageRepo.isBikeUnlocked(bike.id)
             val isSelected = bike.id == selectedBikeId
 
