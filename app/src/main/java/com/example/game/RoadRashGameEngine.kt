@@ -11,12 +11,15 @@ import com.example.model.CombatAction
 import com.example.model.CombatHitEvent
 import com.example.model.CrashType
 import com.example.model.HitReactionType
+import com.example.model.RacePayout
 import com.example.model.RoadSegment
+import com.example.model.WRECK_REPAIR_COST
+import com.example.model.WeaponType
+import com.example.model.computePayout
 import com.example.model.SceneryProp
 import com.example.model.SceneryType
 import com.example.model.TrackTheme
 import com.example.model.TrafficVehicle
-import com.example.model.WeaponType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.abs
@@ -77,6 +80,9 @@ class RoadRashGameEngine(
     val raceFinished = _raceFinished.asStateFlow()
 
     var raceTimeSec: Float = 0f
+    var dnfReason: String? = null
+        private set
+    var policeFines: Int = 0
     var countdownRemainingSec: Float = 3.05f
         private set
     var raceStarted: Boolean = false
@@ -330,6 +336,12 @@ class RoadRashGameEngine(
         resolveBikeToBikeCollisions()
         updateTraffic(dt)
         updateCombatTimers(dt)
+
+        if (dnfReason == null && playerBiker.bikeHealth <= 0f && !playerBiker.finished && playerBiker.finishRank == 0) {
+            dnfReason = "BIKE WRECKED"
+            _raceFinished.value = true
+            return
+        }
 
         val police = opponentBikers.find { it.isPolice }
         soundEngine.isPoliceNear = police != null && abs(police.z - playerBiker.z) < 600f
@@ -2602,15 +2614,14 @@ class RoadRashGameEngine(
         }
     }
 
-    fun calculateRewards(): Int {
-        val basePurse = when (playerBiker.rank) {
-            1 -> 1500
-            2 -> 900
-            3 -> 600
-            4 -> 350
-            else -> 150
-        }
-        val koBonus = playerBiker.totalKOs * 120
-        return basePurse + koBonus
+    fun calculatePayout(): RacePayout {
+        val dnf = dnfReason != null
+        return computePayout(
+            rank = playerBiker.rank,
+            dnf = dnf,
+            koCount = playerBiker.totalKOs,
+            fines = policeFines,
+            repair = if (dnfReason == "BIKE WRECKED") WRECK_REPAIR_COST else 0
+        )
     }
 }

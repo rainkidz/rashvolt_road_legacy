@@ -107,11 +107,12 @@ fun ActiveRaceScreen(
 
     LaunchedEffect(isFinished) {
         if (isFinished && !resultsRecorded) {
-            val rewards = gameEngine.calculateRewards()
+            val payout = gameEngine.calculatePayout()
             garageRepo.recordRaceResult(
                 rank = gameEngine.playerBiker.rank,
                 kos = gameEngine.playerBiker.totalKOs,
-                rewardCash = rewards
+                cashDelta = payout.net,
+                dnf = gameEngine.dnfReason != null
             )
             resultsRecorded = true
         }

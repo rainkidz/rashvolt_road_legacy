@@ -353,3 +353,25 @@ data class CombatHitEvent(
     val wasKO: Boolean,
     val timestamp: Long = System.currentTimeMillis()
 )
+
+const val WRECK_REPAIR_COST = 300
+
+data class RacePayout(
+    val prize: Int,
+    val koBonus: Int,
+    val fines: Int,
+    val repair: Int
+) {
+    val net: Int get() = prize + koBonus - fines - repair
+}
+
+fun computePayout(rank: Int, dnf: Boolean, koCount: Int, fines: Int = 0, repair: Int = 0): RacePayout {
+    val prize = if (dnf) 0 else when (rank) {
+        1 -> 1500
+        2 -> 900
+        3 -> 600
+        4 -> 350
+        else -> 0
+    }
+    return RacePayout(prize = prize, koBonus = koCount * 120, fines = fines, repair = if (dnf) repair else 0)
+}

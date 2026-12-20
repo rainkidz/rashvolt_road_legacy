@@ -272,22 +272,34 @@ class GarageRepository(context: Context) {
         return false
     }
 
-    fun recordRaceResult(rank: Int, kos: Int, rewardCash: Int) {
-        val p = _profile.value
-        val newCash = p.cash + rewardCash
-        val newWins = if (rank == 1) p.careerWins + 1 else p.careerWins
-        val newKOs = p.careerKOs + kos
-        
-        saveProfile(p.copy(
-            cash = newCash,
-            careerWins = newWins,
-            careerKOs = newKOs
-        ))
+    fun recordRaceResult(rank: Int, kos: Int, cashDelta: Int, dnf: Boolean = false) {
+        saveProfile(applyRaceResult(_profile.value, rank, kos, cashDelta, dnf))
     }
 
     fun toggleCrtFilter(): Boolean {
         val current = _profile.value.crtFilterEnabled
         saveProfile(_profile.value.copy(crtFilterEnabled = !current))
         return !current
+    }
+}
+
+fun applyRaceResult(p: PlayerProfile, rank: Int, kos: Int, cashDelta: Int, dnf: Boolean): PlayerProfile {
+    val updated = p.copy(
+        careerWins = if (!dnf && rank == 1) p.careerWins + 1 else p.careerWins,
+        careerKOs = p.careerKOs + kos
+    )
+    val rawCash = p.cash + cashDelta
+    return if (rawCash < 0) {
+        updated.copy(
+            cash = 0,
+            engineLevel = 1,
+            handlingLevel = 1,
+            armorLevel = 1,
+            nitroLevel = 1,
+            tireGripLevel = 1,
+            gearboxLevel = 1
+        )
+    } else {
+        updated.copy(cash = rawCash)
     }
 }
