@@ -1,7 +1,8 @@
-package com.example.data
+﻿package com.example.data
 
 import android.content.Context
 import com.example.model.BikeModel
+import com.example.model.TrackTheme
 import com.example.model.WeaponType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,8 +27,11 @@ data class PlayerProfile(
     val nitroLevel: Int, // 1 to 5
     val crtFilterEnabled: Boolean = true,
     val tireGripLevel: Int = 1, // 1 to 5
-    val gearboxLevel: Int = 1 // 1 to 5
+    val gearboxLevel: Int = 1, // 1 to 5
+    val unlockedThemeOrdinal: Int = 0
 )
+
+val bikeRoster: List<BikeModel> = GarageRepository.BIKE_ROSTER
 
 class GarageRepository(context: Context) {
     companion object {
@@ -164,8 +168,6 @@ class GarageRepository(context: Context) {
     private val dao = db.garageDao()
     private val scope = CoroutineScope(Dispatchers.IO)
 
-    val bikeRoster: List<BikeModel> = BIKE_ROSTER
-
     private val _profile = MutableStateFlow(getDefaultProfile())
     val profile = _profile.asStateFlow()
 
@@ -194,7 +196,8 @@ class GarageRepository(context: Context) {
                             nitroLevel = entity.nitroLevel,
                             crtFilterEnabled = entity.crtFilterEnabled,
                             tireGripLevel = entity.tireGripLevel,
-                            gearboxLevel = entity.gearboxLevel
+                            gearboxLevel = entity.gearboxLevel,
+                            unlockedThemeOrdinal = entity.unlockedThemeOrdinal
                         )
                     } else {
                         dao.insertProfile(profileToEntity(getDefaultProfile()))
@@ -253,7 +256,8 @@ class GarageRepository(context: Context) {
             nitroLevel = p.nitroLevel,
             crtFilterEnabled = p.crtFilterEnabled,
             tireGripLevel = p.tireGripLevel,
-            gearboxLevel = p.gearboxLevel
+            gearboxLevel = p.gearboxLevel,
+            unlockedThemeOrdinal = p.unlockedThemeOrdinal
         )
     }
 
@@ -265,7 +269,7 @@ class GarageRepository(context: Context) {
     }
 
     fun savePlayerName(name: String) {
-        val clean = name.trim().take(12)
+        val clean = name.trim().take(16)
         if (clean.isNotEmpty()) {
             saveProfile(_profile.value.copy(playerName = clean))
         }
@@ -350,22 +354,46 @@ class GarageRepository(context: Context) {
         return true
     }
 
-    fun recordRaceResult(rank: Int, kos: Int, rewardCash: Int) {
-        val p = _profile.value
-        val newCash = p.cash + rewardCash
-        val newWins = if (rank == 1) p.careerWins + 1 else p.careerWins
-        val newKOs = p.careerKOs + kos
-        
-        saveProfile(p.copy(
-            cash = newCash,
-            careerWins = newWins,
-            careerKOs = newKOs
-        ))
+    fun recordRaceResult(rank: Int, kos: Int, cashDelta: Int, dnf: Boolean = false, theme: TrackTheme) {
+        saveProfile(applyRaceResult(_profile.value, rank, kos, cashDelta, dnf, theme))
     }
 
     fun toggleCrtFilter(): Boolean {
         val current = _profile.value.crtFilterEnabled
         saveProfile(_profile.value.copy(crtFilterEnabled = !current))
         return !current
+    }
+}
+
+fun applyRaceResult(
+    p: PlayerProfile,
+    rank: Int,
+    kos: Int,
+    cashDelta: Int,
+    dnf: Boolean,
+    theme: TrackTheme = TrackTheme.ALPINE_VALLEY
+): PlayerProfile {
+    val unlocksNext = !dnf &&
+        rank in 1..4 &&
+        theme.ordinal == p.unlockedThemeOrdinal &&
+        theme.ordinal < TrackTheme.entries.lastIndex
+    val updated = p.copy(
+        careerWins = if (!dnf && rank == 1) p.careerWins + 1 else p.careerWins,
+        careerKOs = p.careerKOs + kos,
+        unlockedThemeOrdinal = if (unlocksNext) p.unlockedThemeOrdinal + 1 else p.unlockedThemeOrdinal
+    )
+    val rawCash = p.cash + cashDelta
+    return if (rawCash < 0) {
+        updated.copy(
+            cash = 0,
+            engineLevel = 1,
+            handlingLevel = 1,
+            armorLevel = 1,
+            nitroLevel = 1,
+            tireGripLevel = 1,
+            gearboxLevel = 1
+        )
+    } else {
+        updated.copy(cash = rawCash)
     }
 }

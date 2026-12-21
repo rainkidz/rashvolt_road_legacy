@@ -1,4 +1,4 @@
-package com.example
+﻿package com.example
 
 import android.os.Bundle
 import android.view.KeyEvent
@@ -26,19 +26,17 @@ import com.example.data.GarageRepository
 import com.example.engine.RetroSoundEngine
 import com.example.game.RoadRashGameEngine
 import com.example.model.CombatAction
+import com.example.model.RaceMode
 import com.example.model.TrackTheme
-import com.example.multiplayer.OnlineMultiplayerManager
 import com.example.ui.ActiveRaceScreen
 import com.example.ui.GarageScreen
 import com.example.ui.MainMenuScreen
-import com.example.ui.MultiplayerLobbyScreen
 import com.example.ui.theme.DarkAsphalt
 import com.example.ui.theme.RoadRashTheme
 
 enum class ScreenState {
     MAIN_MENU,
     GARAGE,
-    MULTIPLAYER_LOBBY,
     RACING
 }
 
@@ -46,7 +44,6 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var soundEngine: RetroSoundEngine
     private lateinit var garageRepo: GarageRepository
-    private lateinit var multiplayerManager: OnlineMultiplayerManager
 
     private var activeRaceEngine: RoadRashGameEngine? = null
     private var keyLeftAHeld = false
@@ -67,9 +64,6 @@ class MainActivity : ComponentActivity() {
 
         soundEngine = RetroSoundEngine(applicationContext)
         garageRepo = GarageRepository(applicationContext)
-        multiplayerManager = OnlineMultiplayerManager(
-            localPlayerName = garageRepo.profile.value.playerName
-        )
 
         setContent {
             RoadRashTheme {
@@ -80,7 +74,6 @@ class MainActivity : ComponentActivity() {
                     RoadRashApp(
                         garageRepo = garageRepo,
                         soundEngine = soundEngine,
-                        multiplayerManager = multiplayerManager,
                         onActiveRaceEngineChanged = { engine ->
                             clearHeldRaceKeys()
                             activeRaceEngine = engine
@@ -115,9 +108,6 @@ class MainActivity : ComponentActivity() {
         clearHeldRaceKeys()
         if (::soundEngine.isInitialized) {
             soundEngine.release()
-        }
-        if (::multiplayerManager.isInitialized) {
-            multiplayerManager.leaveRoom()
         }
     }
 
@@ -238,19 +228,13 @@ class MainActivity : ComponentActivity() {
 fun RoadRashApp(
     garageRepo: GarageRepository,
     soundEngine: RetroSoundEngine,
-    multiplayerManager: OnlineMultiplayerManager,
     onActiveRaceEngineChanged: (RoadRashGameEngine?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var currentScreen by remember { mutableStateOf(ScreenState.MAIN_MENU) }
     var selectedTrack by remember { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
-    var isMultiplayerRace by remember { mutableStateOf(false) }
-
-    val profile by garageRepo.profile.collectAsState()
+    var selectedMode by remember { mutableStateOf(RaceMode.CAREER) }
     val isSoundMuted by soundEngine.isMutedFlow.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(profile.playerName) {
-        multiplayerManager.localPlayerName = profile.playerName
-    }
 
     AnimatedContent(
         targetState = currentScreen,
@@ -264,11 +248,13 @@ fun RoadRashApp(
                     garageRepo = garageRepo,
                     onStartSinglePlayer = { track ->
                         selectedTrack = track
-                        isMultiplayerRace = false
+                        selectedMode = RaceMode.CAREER
                         currentScreen = ScreenState.RACING
                     },
-                    onOpenMultiplayer = {
-                        currentScreen = ScreenState.MULTIPLAYER_LOBBY
+                    onStartTimeAttack = { track ->
+                        selectedTrack = track
+                        selectedMode = RaceMode.TIME_ATTACK
+                        currentScreen = ScreenState.RACING
                     },
                     onOpenGarage = {
                         currentScreen = ScreenState.GARAGE
@@ -285,31 +271,14 @@ fun RoadRashApp(
                 )
             }
 
-            ScreenState.MULTIPLAYER_LOBBY -> {
-                MultiplayerLobbyScreen(
-                    multiplayerManager = multiplayerManager,
-                    garageRepo = garageRepo,
-                    onStartOnlineRace = { track ->
-                        selectedTrack = track
-                        isMultiplayerRace = true
-                        currentScreen = ScreenState.RACING
-                    },
-                    onBackToMenu = { currentScreen = ScreenState.MAIN_MENU }
-                )
-            }
-
             ScreenState.RACING -> {
                 ActiveRaceScreen(
                     theme = selectedTrack,
+                    raceMode = selectedMode,
                     garageRepo = garageRepo,
                     soundEngine = soundEngine,
-                    multiplayerManager = if (isMultiplayerRace) multiplayerManager else null,
                     onActiveRaceEngineChanged = onActiveRaceEngineChanged,
                     onExitRace = {
-                        if (isMultiplayerRace) {
-                            // Reset status out of IN_RACE and stop sync jobs / websocket
-                            multiplayerManager.leaveRoom()
-                        }
                         currentScreen = ScreenState.MAIN_MENU
                     }
                 )

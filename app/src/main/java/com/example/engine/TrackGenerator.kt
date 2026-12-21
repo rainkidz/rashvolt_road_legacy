@@ -1,4 +1,4 @@
-package com.example.engine
+﻿package com.example.engine
 
 import com.example.model.CarType
 import com.example.model.RoadPuddle
@@ -23,6 +23,9 @@ object TrackGenerator {
         return 0.5f * (1f - cos(2f * Math.PI.toFloat() * c))
     }
 
+    fun raceDistanceMeters(theme: TrackTheme): Int =
+        ((theme.lengthSegments - FINISH_RUNOFF_SEGMENTS) * SEGMENT_LENGTH).toInt()
+
     fun generateSegments(theme: TrackTheme): List<RoadSegment> {
         val total = theme.lengthSegments
         val list = ArrayList<RoadSegment>(total)
@@ -32,12 +35,13 @@ object TrackGenerator {
             val worldZ = i * SEGMENT_LENGTH
 
             // Sweeping realistic highway curves across multi-zone cycles, tapering cleanly to flat finish
-            val rawCurve = rawCurveAt(i, total)
+            val themeScale = 1f + theme.ordinal * 0.09f
+            val rawCurve = rawCurveAt(i, total) * themeScale
             val curveTaper = ((flatZoneStart - i) / 14f).coerceIn(0f, 1f)
             val curve = rawCurve * curveTaper
 
             // C1-smooth rolling hills & valleys (zero abrupt kinks), flattening cleanly before finish
-            val rawElevation = rawElevationAt(i, flatZoneStart)
+            val rawElevation = rawElevationAt(i, flatZoneStart) * themeScale
             val elevTaper = ((flatZoneStart - i) / 16f).coerceIn(0f, 1f)
             val elevation = rawElevation * elevTaper
 
@@ -214,10 +218,6 @@ object TrackGenerator {
         }
 
         if (i <= startCrowdEndIdx) {
-            segment.props.firstOrNull()?.let { first ->
-                segment.scenery = first.type
-                segment.sceneryX = first.offsetX
-            }
             return
         }
         val reserveInnerShoulder = (i in 0..(START_LINE_SEG_IDX + 3)) || (i in (finishSegIdx - 7)..(finishSegIdx + 6))
@@ -393,12 +393,6 @@ object TrackGenerator {
                 }
             }
         }
-
-        // Preserve legacy single scenery reference for compatibility
-        segment.props.firstOrNull()?.let { first ->
-            segment.scenery = first.type
-            segment.sceneryX = first.offsetX
-        }
     }
 
     private fun populateRoadPuddles(segment: RoadSegment, theme: TrackTheme, i: Int) {
@@ -436,6 +430,12 @@ object TrackGenerator {
 
     fun generateTraffic(theme: TrackTheme, segmentsCount: Int): List<TrafficVehicle> {
         val list = mutableListOf<TrafficVehicle>()
+        val trafficDensity = when (theme) {
+            TrackTheme.ALPINE_VALLEY -> 1.0f
+            TrackTheme.PACIFIC_COAST -> 0.9f
+            TrackTheme.DESERT_CANYON -> 1.1f
+            TrackTheme.NEON_TOKYO -> 1.25f
+        }
         val carColors = listOf(
             0xFFC62828, // Metallic Crimson
             0xFF1565C0, // Deep Cobalt
@@ -463,7 +463,7 @@ object TrackGenerator {
         val maxZ = (segmentsCount - 30) * SEGMENT_LENGTH
 
         while (z < maxZ) {
-            z += 2100f + ((id * 31) % 1750)
+            z += (2100f + ((id * 31) % 1750)) / trafficDensity
             val isOncoming = (id % 2 == 1) && (z >= 4500f)
             val lane = if (isOncoming) 0.52f else -0.52f
             val type = if (id % 11 == 0) {

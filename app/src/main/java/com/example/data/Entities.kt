@@ -19,7 +19,8 @@ data class PlayerProfileEntity(
     val nitroLevel: Int,
     val crtFilterEnabled: Boolean,
     val tireGripLevel: Int = 1,
-    val gearboxLevel: Int = 1
+    val gearboxLevel: Int = 1,
+    val unlockedThemeOrdinal: Int = 0
 )
 
 @Entity(tableName = "bike_unlocks")

@@ -1,4 +1,4 @@
-package com.example.ui.hud
+﻿package com.example.ui.hud
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -113,7 +113,7 @@ fun ClassicDashboardConsole(
             playerHealth = player.health,
             playerBikeHealth = player.bikeHealth,
             rival = rival,
-            raceTimeSec = gameEngine.raceTimeSec,
+            raceTimeSec = gameEngine.hudTimeSeconds().toFloat(),
             raceProgress = (player.z / gameEngine.trackLengthZ).coerceIn(0f, 1f),
             refreshTick = refresh,
             isLandscape = isLandscape,
@@ -258,7 +258,7 @@ private fun RetroStatusBarStrip(
             barRatio = if (rival != null) (rival.health / rival.maxHealth).coerceIn(0f, 1f) else 0f,
             barOverrideColor = null,
             line1 = rival?.name?.uppercase() ?: "RIVAL",
-            line2 = rivalStatusText,
+            line2 = rival?.speechTaunt ?: rivalStatusText,
             line1Color = if (rival?.isPolice == true) Color(0xFFFF8A80) else Color.White,
             line2Color = if (rival?.isPolice == true) DashLedRed else DashLedYellow,
             borderColor = if (rival != null && (rival.isPolice || rival.hitReactionTimer > 0f)) DashLedRed else HudBarBorder,

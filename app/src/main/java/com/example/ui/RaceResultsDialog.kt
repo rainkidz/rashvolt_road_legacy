@@ -1,4 +1,4 @@
-package com.example.ui
+﻿package com.example.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +37,7 @@ import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonOrange
 import com.example.ui.theme.RetroYellow
+import kotlin.math.roundToInt
 
 @Composable
 fun RaceResultsDialog(
@@ -46,23 +47,24 @@ fun RaceResultsDialog(
     modifier: Modifier = Modifier
 ) {
     val player = gameEngine.playerBiker
-    val rewardCash = gameEngine.calculateRewards()
+    val payout = gameEngine.calculatePayout()
+    val dnfReason = gameEngine.dnfReason
 
-    val rankTitle = if (gameEngine.isBusted) {
-        "BUSTED BY POLICE!"
-    } else when (player.rank) {
-        1 -> "1ST PLACE - WINNER!"
-        2 -> "2ND PLACE - PODIUM!"
-        3 -> "3RD PLACE - PODIUM!"
+    val rankTitle = when {
+        gameEngine.isBusted -> "BUSTED BY POLICE!"
+        dnfReason != null -> "DNF - $dnfReason"
+        player.rank == 1 -> "1ST PLACE - WINNER!"
+        player.rank == 2 -> "2ND PLACE - PODIUM!"
+        player.rank == 3 -> "3RD PLACE - PODIUM!"
         else -> "${player.rank}TH PLACE - FINISHED"
     }
 
-    val rankColor = if (gameEngine.isBusted) {
-        Color(0xFFFF3D57)
-    } else when (player.rank) {
-        1 -> RetroYellow
-        2 -> Color(0xFFCFD8DC)
-        3 -> Color(0xFFCD7F32)
+    val rankColor = when {
+        gameEngine.isBusted -> Color(0xFFFF3D57)
+        dnfReason != null -> NeonOrange
+        player.rank == 1 -> RetroYellow
+        player.rank == 2 -> Color(0xFFCFD8DC)
+        player.rank == 3 -> Color(0xFFCD7F32)
         else -> NeonOrange
     }
 
@@ -104,7 +106,8 @@ fun RaceResultsDialog(
             ) {
                 StatCard(label = "TIME", value = String.format("%.1fs", player.finishTimeSec), color = Color.White)
                 StatCard(label = "TOTAL KOS", value = "${player.totalKOs}", color = CyberCyan)
-                StatCard(label = "TOP SPEED", value = "${(if (player.peakSpeedReached > 0f) player.peakSpeedReached else player.maxSpeed).toInt()}", color = NeonAmber)
+                val topSpeed = maxOf(player.topSpeedReached, player.peakSpeedReached)
+                StatCard(label = "TOP SPEED", value = "${(if (topSpeed > 0f) topSpeed else player.maxSpeed).roundToInt()}", color = NeonAmber)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -131,14 +134,14 @@ fun RaceResultsDialog(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Bounty + Rank Bonus",
+                            text = "Hadiah $${payout.prize} + KO $${payout.koBonus} - Denda $${payout.fines} - Servis $${payout.repair}",
                             color = Color.LightGray,
-                            fontSize = 12.sp
+                            fontSize = 11.sp
                         )
                     }
                     Text(
-                        text = "+$$rewardCash",
-                        color = RetroYellow,
+                        text = "${if (payout.net >= 0) "+" else "-"}$${kotlin.math.abs(payout.net)}",
+                        color = if (payout.net >= 0) RetroYellow else NeonOrange,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace

@@ -1,4 +1,4 @@
-package com.example.ui
+﻿package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -26,17 +26,18 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.example.data.GarageRepository
 import com.example.engine.RetroSoundEngine
+import com.example.engine.music
 import com.example.game.RoadRashGameEngine
+import com.example.model.RaceMode
 import com.example.model.TrackTheme
-import com.example.multiplayer.OnlineMultiplayerManager
 import kotlinx.coroutines.isActive
 
 @Composable
 fun ActiveRaceScreen(
     theme: TrackTheme,
+    raceMode: RaceMode = RaceMode.CAREER,
     garageRepo: GarageRepository,
     soundEngine: RetroSoundEngine,
-    multiplayerManager: OnlineMultiplayerManager? = null,
     onActiveRaceEngineChanged: (RoadRashGameEngine?) -> Unit = {},
     onExitRace: () -> Unit,
     modifier: Modifier = Modifier
@@ -48,12 +49,12 @@ fun ActiveRaceScreen(
     var raceRunKey by remember { mutableIntStateOf(0) }
     var isMutedState by remember { mutableStateOf(soundEngine.isMuted) }
 
-    val gameEngine = remember(theme, raceRunKey) {
+    val gameEngine = remember(theme, raceMode, raceRunKey) {
         RoadRashGameEngine(
             theme = theme,
             playerProfile = profile,
             soundEngine = soundEngine,
-            multiplayerManager = multiplayerManager
+            raceMode = raceMode
         )
     }
 
@@ -86,6 +87,11 @@ fun ActiveRaceScreen(
             onActiveRaceEngineChanged(null)
             soundEngine.stopEngineSound()
         }
+    }
+
+    DisposableEffect(theme) {
+        soundEngine.startMusic(theme.music)
+        onDispose { soundEngine.stopMusic() }
     }
 
     LaunchedEffect(gameEngine, isPaused, isFinished) {
@@ -127,11 +133,17 @@ fun ActiveRaceScreen(
 
     LaunchedEffect(gameEngine, isFinished) {
         if (isFinished && !resultsRecorded) {
-            val rewards = gameEngine.calculateRewards()
+            if (raceMode == RaceMode.TIME_ATTACK) {
+                resultsRecorded = true
+                return@LaunchedEffect
+            }
+            val payout = gameEngine.calculatePayout()
             garageRepo.recordRaceResult(
                 rank = gameEngine.playerBiker.rank,
                 kos = gameEngine.playerBiker.totalKOs,
-                rewardCash = rewards
+                cashDelta = payout.net,
+                dnf = gameEngine.dnfReason != null,
+                theme = theme
             )
             resultsRecorded = true
         }

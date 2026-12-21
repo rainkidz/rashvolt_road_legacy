@@ -1,4 +1,7 @@
-package com.example.ui
+﻿package com.example.ui
+
+import com.example.engine.TrackGenerator
+import com.example.game.RoadRashGameEngine
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,8 +28,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VolumeMute
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
@@ -73,7 +77,7 @@ import com.example.ui.theme.RetroYellow
 fun MainMenuScreen(
     garageRepo: GarageRepository,
     onStartSinglePlayer: (TrackTheme) -> Unit,
-    onOpenMultiplayer: () -> Unit,
+    onStartTimeAttack: (TrackTheme) -> Unit,
     onOpenGarage: () -> Unit,
     onToggleMute: () -> Unit,
     isMuted: Boolean,
@@ -248,6 +252,7 @@ fun MainMenuScreen(
                         TrackSelectCard(
                             track = track,
                             isSelected = selectedTrack == track,
+                            locked = track.ordinal > profile.unlockedThemeOrdinal,
                             onSelect = { selectedTrack = track },
                             modifier = Modifier.weight(1f)
                         )
@@ -257,7 +262,7 @@ fun MainMenuScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "${selectedTrack.title} — ${selectedTrack.subtitle}",
+                    text = "${selectedTrack.title} â€” ${selectedTrack.subtitle}",
                     color = RetroYellow,
                     fontSize = 12.sp,
                     fontFamily = ChakraPetchFontFamily,
@@ -273,8 +278,8 @@ fun MainMenuScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 MenuBigButton(
-                    title = "MULAI BALAPAN (SINGLE PLAYER)",
-                    sub = "${selectedTrack.title} • 16 Pembalap + Polisi",
+                    title = "MULAI BALAPAN (KARIER)",
+                    sub = "${selectedTrack.title} - ${RoadRashGameEngine.TOTAL_RIDERS} Pembalap + Polisi",
                     icon = Icons.Default.PlayArrow,
                     bgColor = NeonOrange,
                     textColor = Color.Black,
@@ -283,13 +288,13 @@ fun MainMenuScreen(
                 )
 
                 MenuBigButton(
-                    title = "MULTIPLAYER ONLINE",
-                    sub = "Cari Lawan / Bikin Room Kode (Real-time PvP)",
-                    icon = Icons.Default.Public,
+                    title = "TIME ATTACK",
+                    sub = "${selectedTrack.title} - Kejar waktu, checkpoint +35 dtk",
+                    icon = Icons.Default.Timer,
                     bgColor = CyberCyan,
                     textColor = Color.Black,
-                    onClick = onOpenMultiplayer,
-                    testTag = "open_multiplayer_button"
+                    onClick = { onStartTimeAttack(selectedTrack) },
+                    testTag = "start_time_attack_button"
                 )
 
                 MenuBigButton(
@@ -305,7 +310,7 @@ fun MainMenuScreen(
             }
 
             Text(
-                text = "HD Arcade Combat Engine • Portrait & Landscape Ready",
+                text = "HD Arcade Combat Engine â€¢ Portrait & Landscape Ready",
                 color = Color(0xFF6B7280),
                 fontSize = 11.sp,
                 fontFamily = ChakraPetchFontFamily,
@@ -323,6 +328,7 @@ fun MainMenuScreen(
 private fun TrackSelectCard(
     track: TrackTheme,
     isSelected: Boolean,
+    locked: Boolean,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -342,7 +348,7 @@ private fun TrackSelectCard(
                 color = if (isSelected) DashLedGreen else Color(0xFF3A3F4B),
                 shape = RoundedCornerShape(10.dp)
             )
-            .clickable { onSelect() }
+            .clickable(enabled = !locked) { onSelect() }
     ) {
         Image(
             painter = painterResource(id = thumbRes),
@@ -359,6 +365,16 @@ private fun TrackSelectCard(
                     )
                 )
         )
+        if (locked) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = "Terkunci",
+                    tint = NeonAmber,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -374,8 +390,8 @@ private fun TrackSelectCard(
                 maxLines = 1
             )
             Text(
-                text = "${track.lengthSegments / 50}km",
-                color = RetroYellow,
+                text = if (locked) "TERKUNCI" else "${TrackGenerator.raceDistanceMeters(track) / 1000} km",
+                color = if (locked) NeonAmber else RetroYellow,
                 fontSize = 10.sp,
                 fontFamily = ChakraPetchFontFamily,
                 fontWeight = FontWeight.Bold
@@ -441,7 +457,7 @@ private fun MenuBigButton(
             }
 
             Text(
-                text = "▶",
+                text = "â–¶",
                 color = textColor,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Black
@@ -479,7 +495,7 @@ private fun HelpModal(onDismiss: () -> Unit) {
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                HelpItem(title = "Kemudi & Gas", desc = "Tahan GAS untuk melaju, ◀ ▶ untuk belok, BRAKE untuk rem.")
+                HelpItem(title = "Kemudi & Gas", desc = "Tahan GAS untuk melaju, â—€ â–¶ untuk belok, BRAKE untuk rem.")
                 HelpItem(title = "Pukulan & Tendangan", desc = "Tekan PUNCH atau KICK saat sejajar dengan rival untuk menghantam ke sisi lawan secara otomatis.")
                 HelpItem(title = "Spion Belakang Live", desc = "Pantau kaca spion kanan-kiri di dashboard bawah untuk melihat rival atau polisi yang menyusul.")
                 HelpItem(title = "Ketahanan Motor (BIKE)", desc = "Hindari tabrakan lalu lintas agar bar BIKE tetap hijau; upgrade Armor di Garasi untuk daya tahan ekstra.")

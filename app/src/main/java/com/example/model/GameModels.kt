@@ -1,4 +1,4 @@
-package com.example.model
+﻿package com.example.model
 
 enum class WeaponType(
     val displayName: String,
@@ -13,6 +13,28 @@ enum class WeaponType(
     CHAIN("Heavy Iron Chain", 31f, 1.8f, 1.30f, "chain", 850),
     CROWBAR("Titanium Crowbar", 36f, 1.6f, 1.45f, "crowbar", 1400)
 }
+
+enum class RaceMode {
+    CAREER,
+    TIME_ATTACK
+}
+
+enum class RivalArchetype {
+    AGGRESSIVE,
+    DEFENSIVE,
+    BULLY
+}
+
+fun rivalArchetypeFor(id: String): RivalArchetype =
+    RivalArchetype.entries[kotlin.math.abs(id.hashCode()) % RivalArchetype.entries.size]
+
+val RIVAL_TAUNTS = listOf(
+    "KAU JADI UMPAN!",
+    "MINGGIR, AMATIR!",
+    "TURUN DARI MOTOR!",
+    "RASAKAN INI!",
+    "JALANAN INI MILIKKU!"
+)
 
 enum class CombatAction {
     NONE,
@@ -240,7 +262,6 @@ data class Biker(
     val id: String,
     val name: String,
     val isPlayer: Boolean = false,
-    val isOnlinePlayer: Boolean = false,
     var z: Float = 0f,
     var x: Float = 0f, // -1.0 to 1.0 (0 = center)
     var speed: Float = 0f,
@@ -333,8 +354,11 @@ data class Biker(
     var finishAnimTimer: Float = 0f,
     var finishTimeSec: Float = 0f,
     var totalKOs: Int = 0,
+    var topSpeedReached: Float = 0f,
     var speechTaunt: String? = null,
     var tauntTimer: Float = 0f,
+    var staggerTimer: Float = 0f,
+    var lastHitByPlayerAt: Float = -100f,
     var aiAttackCooldown: Float = 0f,
     var prevX: Float = x,
     var bumpWobbleTimer: Float = 0f,
@@ -353,8 +377,6 @@ data class RoadSegment(
     val worldZ: Float,
     val curve: Float,
     val elevation: Float,
-    var scenery: SceneryType? = null,
-    var sceneryX: Float = 0f,
     val props: MutableList<SceneryProp> = mutableListOf(),
     val puddles: MutableList<RoadPuddle> = mutableListOf(),
     var hasBarrier: Boolean = false
@@ -399,3 +421,25 @@ data class CrossingObstacle(
     var animPhase: Float = 0f,
     var hit: Boolean = false
 )
+
+const val WRECK_REPAIR_COST = 300
+
+data class RacePayout(
+    val prize: Int,
+    val koBonus: Int,
+    val fines: Int,
+    val repair: Int
+) {
+    val net: Int get() = prize + koBonus - fines - repair
+}
+
+fun computePayout(rank: Int, dnf: Boolean, koCount: Int, fines: Int = 0, repair: Int = 0): RacePayout {
+    val prize = if (dnf) 0 else when (rank) {
+        1 -> 1500
+        2 -> 900
+        3 -> 600
+        4 -> 350
+        else -> 0
+    }
+    return RacePayout(prize = prize, koBonus = koCount * 120, fines = fines, repair = if (dnf) repair else 0)
+}

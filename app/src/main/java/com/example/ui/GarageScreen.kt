@@ -1,4 +1,4 @@
-package com.example.ui
+﻿package com.example.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.GarageRepository
+import com.example.data.bikeRoster
 import com.example.model.BikeModel
 import com.example.model.WeaponType
 import com.example.ui.theme.CyberCyan
@@ -200,10 +201,14 @@ fun GarageScreen(
                             text = "RIDER: ${profile.playerName}  ✎",
                             color = Color.White,
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable {
+                                editingName = profile.playerName
+                                showNameDialog = true
+                            }
                         )
                         Text(
-                            text = "Menang: ${profile.careerWins} • KOs: ${profile.careerKOs}",
+                            text = "Menang: ${profile.careerWins} â€¢ KOs: ${profile.careerKOs}",
                             color = CyberCyan,
                             fontSize = 12.sp
                         )
@@ -258,6 +263,7 @@ fun GarageScreen(
                 "TUNING" -> TuningTabContent(garageRepo = garageRepo, profile = profile)
             }
         }
+
     }
 }
 
@@ -298,7 +304,7 @@ private fun BikesTabContent(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        items(garageRepo.bikeRoster) { bike ->
+        items(bikeRoster) { bike ->
             val isUnlocked = unlockedBikes.contains(bike.id)
             val isSelected = bike.id == selectedBikeId
             val tunedSpeed = GarageRepository.effectiveTopSpeed(bike, profile).toInt()
