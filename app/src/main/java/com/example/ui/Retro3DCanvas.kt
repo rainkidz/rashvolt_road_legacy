@@ -646,7 +646,7 @@ fun Retro3DCanvas(
             val vpIdx = minOf(drawDistance - 8, 50)
             val horizonVpX = if (projectedPoints[vpIdx].valid) projectedPoints[vpIdx].x else halfW
             val actorElevScaleFactor = roadSpanY / 735f
-            val playerRoadY = horizonY + baseProjScale * (cameraHeight - baseElev * 0.28f) * actorElevScaleFactor
+            val playerRoadY = baseRoadScreenY(horizonY, baseProjScale, cameraHeight, actorElevScaleFactor)
             val perspectiveSpanY = playerRoadY - horizonY
 
             // 4. Collect & Sort Active Traffic Vehicles & Opponent/Police Bikers Far-to-Near (zero per-frame heap allocations)
@@ -944,8 +944,8 @@ fun Retro3DCanvas(
                 for (ci in crossing.indices) {
                     val obs = crossing[ci]
                     val relZ = obs.z - player.z
-                    if (relZ < 20f || relZ > maxActorDistZ) continue
-                    val relSegFloat = relZ / segLength
+                    if (!isCrossingRenderable(relZ, maxActorDistZ)) continue
+                    val relSegFloat = crossingRenderSegment(obs.z, baseSegmentIndex, segLength)
                     val segIdxLow = relSegFloat.toInt().coerceIn(0, drawDistance - 1)
                     val ptLow = projectedPoints[segIdxLow]
                     val ptHigh = projectedPoints[(segIdxLow + 1).coerceAtMost(drawDistance)]
@@ -1728,7 +1728,6 @@ private fun DrawScope.drawRoadActor(
         if (isSlightlyBehindFlank || (roadY <= clipLimit + clipTol && roadY >= horizonY - 2f)) {
             val dz = (op.z - cameraZ).coerceAtLeast(80f)
             val nearFactor = (1f - (abs(relZ) / 230f)).coerceIn(0f, 1f)
-            val anchorShift = playerAnchorY - playerRoadY
             val nearAlign = (1f - (abs(relZ) / 145f)).coerceIn(0f, 1f)
 
             val opScreenX: Float
@@ -1745,7 +1744,7 @@ private fun DrawScope.drawRoadActor(
                 flankAlpha = 1f
             } else {
                 opScreenX = roadX + (op.x * roadW)
-                opScreenY = (roadY + anchorShift * nearAlign).coerceAtMost(viewHeight + 8f * density)
+                opScreenY = nearRivalScreenY(roadY, playerAnchorY, playerRoadY, nearAlign).coerceAtMost(viewHeight + 8f * density)
                 // Match scale to the near-player ground plane so nearby rivals & cars share 1:1 proportions
                 val roadPerspScale = bikerSpriteScale * ((cameraDepth / dz) / anchorProjScale)
                 val flatNearScale = bikerSpriteScale * (cameraOffsetZ / (cameraOffsetZ + relZ * 0.36f).coerceAtLeast(160f))

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -15,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -22,6 +24,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.example.data.GarageRepository
@@ -30,6 +33,12 @@ import com.example.engine.music
 import com.example.game.RoadRashGameEngine
 import com.example.model.RaceMode
 import com.example.model.TrackTheme
+import com.example.ui.controls.ControlLayoutEditor
+import com.example.ui.controls.ControlPos
+import com.example.ui.controls.ControlTutorialOverlay
+import com.example.ui.controls.InvisibleRaceControls
+import com.example.ui.controls.RaceControl
+import com.example.ui.controls.RaceControlLayoutStore
 import kotlinx.coroutines.isActive
 
 @Composable
@@ -44,10 +53,19 @@ fun ActiveRaceScreen(
 ) {
     // Back pauses the race (opens pause menu) instead of discarding progress
     var isPaused by remember { mutableStateOf(false) }
+    var showControlEditor by remember { mutableStateOf(false) }
 
     val profile by garageRepo.profile.collectAsState()
     var raceRunKey by remember { mutableIntStateOf(0) }
     var isMutedState by remember { mutableStateOf(soundEngine.isMuted) }
+    val context = LocalContext.current
+    var showControlTutorial by remember(raceRunKey) {
+        mutableStateOf(!RaceControlLayoutStore.tutorialSeen(context))
+    }
+    val dismissControlTutorial = {
+        RaceControlLayoutStore.markTutorialSeen(context)
+        showControlTutorial = false
+    }
 
     val gameEngine = remember(theme, raceMode, raceRunKey) {
         RoadRashGameEngine(
@@ -62,7 +80,11 @@ fun ActiveRaceScreen(
     val trackBackdrop = rememberTrackBackdrop(theme)
 
     BackHandler {
-        if (isFinished) {
+        if (showControlEditor) {
+            showControlEditor = false
+        } else if (showControlTutorial) {
+            dismissControlTutorial()
+        } else if (isFinished) {
             onExitRace()
         } else if (isPaused) {
             isPaused = false
@@ -94,13 +116,13 @@ fun ActiveRaceScreen(
         onDispose { soundEngine.stopMusic() }
     }
 
-    LaunchedEffect(gameEngine, isPaused, isFinished) {
-        soundEngine.isPaused = isPaused || isFinished
+    LaunchedEffect(gameEngine, isPaused, isFinished, showControlTutorial) {
+        soundEngine.isPaused = isPaused || isFinished || showControlTutorial
     }
 
     // 60 FPS Game Loop (Canvas reads frameTickState in draw phase; text HUD updates at ~10 Hz + instant countdown steps)
-    LaunchedEffect(gameEngine, isPaused) {
-        if (isPaused) return@LaunchedEffect
+    LaunchedEffect(gameEngine, isPaused, showControlTutorial) {
+        if (isPaused || showControlTutorial) return@LaunchedEffect
         var lastTimeNano = 0L
         var smoothedDt = 1f / 60f
         var hudAccumulator = 0f
@@ -163,6 +185,15 @@ fun ActiveRaceScreen(
         val dashboardBottomPx = with(density) {
             (if (isLandscape) 146.dp else 130.dp).toPx()
         } + navBarBottomPx
+        // Controls, tutorial and layout editor share the playfield above the dashboard
+        val controlLayerModifier = Modifier
+            .fillMaxSize()
+            .padding(bottom = with(density) { dashboardBottomPx.toDp() })
+        val controlPositions = remember(isLandscape) {
+            mutableStateMapOf<RaceControl, ControlPos>().apply {
+                putAll(RaceControlLayoutStore.load(context, isLandscape))
+            }
+        }
 
         key(raceRunKey) {
             // Photorealistic 3D Highway World, Wet Puddles, Dense Pine Scenery & Foreground Player Superbike
@@ -175,7 +206,7 @@ fun ActiveRaceScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Symmetrical Classic Dashboard Console, Twin Live Mirrors & Translucent Floating Edge Controls
+            // Classic Dashboard Console & top telemetry; touch controls are invisible targets above it
             GameHud(
                 gameEngine = gameEngine,
                 frameTickState = frameTickState,
@@ -190,15 +221,36 @@ fun ActiveRaceScreen(
                 },
                 modifier = Modifier.fillMaxSize()
             )
+
+            if (!isPaused && !isFinished && !showControlTutorial && !showControlEditor) {
+                InvisibleRaceControls(
+                    gameEngine = gameEngine,
+                    positions = controlPositions,
+                    modifier = controlLayerModifier
+                )
+            }
+        }
+
+        if (showControlTutorial) {
+            ControlTutorialOverlay(
+                positions = controlPositions,
+                buttonLabel = "MULAI BALAPAN",
+                onDismiss = dismissControlTutorial,
+                modifier = controlLayerModifier
+            )
         }
 
         // Pause Menu Overlay (Resume, Sound, Restart, Exit Game)
-        if (isPaused && !isFinished) {
+        if (isPaused && !isFinished && !showControlEditor) {
             PauseMenuDialog(
                 trackName = theme.shortName,
                 isMuted = isMutedState,
                 onResume = { isPaused = false },
                 onToggleMute = { isMutedState = soundEngine.toggleMute() },
+                onOpenControls = {
+                    gameEngine.resetAllInputs()
+                    showControlEditor = true
+                },
                 onRestart = {
                     soundEngine.isPaused = false
                     isPaused = false
@@ -211,6 +263,20 @@ fun ActiveRaceScreen(
                     onExitRace()
                 },
                 modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
+        if (showControlEditor) {
+            ControlLayoutEditor(
+                positions = controlPositions,
+                isLandscape = isLandscape,
+                onPersist = { RaceControlLayoutStore.save(context, isLandscape, controlPositions) },
+                onReset = {
+                    RaceControlLayoutStore.resetToDefaults(controlPositions, isLandscape)
+                    RaceControlLayoutStore.save(context, isLandscape, controlPositions)
+                },
+                onClose = { showControlEditor = false },
+                modifier = controlLayerModifier
             )
         }
 

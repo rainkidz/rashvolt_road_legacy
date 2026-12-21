@@ -40,8 +40,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.RoadRashGameEngine
 import com.example.ui.hud.ClassicDashboardConsole
-import com.example.ui.hud.LeftHandlebarControlCluster
-import com.example.ui.hud.SweptCombatAndThrottleArc
 import com.example.ui.hud.chamferedHudShape
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.CyberCyan
@@ -68,8 +66,7 @@ fun GameHud(
     val combatEvents by gameEngine.combatEvents.collectAsState()
     val raceProgress = (player.z / gameEngine.trackLengthZ).coerceIn(0f, 1f)
 
-    // Matches exact height of ClassicDashboardConsole so floating edge controls sit cleanly right above it
-    val dashboardHeightDp = if (isLandscape) 146.dp else 130.dp
+    // Matches exact height of ClassicDashboardConsole
     val topTelemetryShape = remember { chamferedHudShape(cutTopStart = 0.22f, cutTopEnd = 0.08f, cutBottomStart = 0.08f, cutBottomEnd = 0.22f) }
     val utilityBtnShape = remember { chamferedHudShape(cutTopStart = 0.24f, cutTopEnd = 0.24f, cutBottomStart = 0.24f, cutBottomEnd = 0.24f) }
 
@@ -248,31 +245,7 @@ fun GameHud(
             }
         }
 
-        // 3. BESPOKE ERGONOMIC GAMING CONTROLS (Curved Left Analog Yoke + Swept Right Combat & Throttle Arc)
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = 10.dp, end = 10.dp, bottom = dashboardHeightDp + 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            LeftHandlebarControlCluster(
-                gameEngine = gameEngine,
-                isLandscape = isLandscape,
-                steerValue = gameEngine.effectiveSteerInput
-            )
-            SweptCombatAndThrottleArc(
-                gameEngine = gameEngine,
-                isLandscape = isLandscape,
-                speedRatio = (player.speed / player.maxSpeed).coerceIn(0f, 1.2f),
-                nitroRatio = (player.nitroFuel / 100f).coerceIn(0f, 1f),
-                throttleActive = gameEngine.effectiveThrottleInput,
-                brakeActive = gameEngine.effectiveBrakeInput,
-                nitroActive = player.isNitroActive || gameEngine.effectiveNitroInput
-            )
-        }
+        // 3. Race controls are invisible touch targets rendered above the HUD (see ActiveRaceScreen)
 
         // 5. CLASSIC ROAD RASH BOTTOM DASHBOARD CONSOLE (Anchored directly to bottom safe edge)
         ClassicDashboardConsole(

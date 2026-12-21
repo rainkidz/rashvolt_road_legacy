@@ -406,6 +406,8 @@ data class CombatHitEvent(
     val timestamp: Long = System.currentTimeMillis()
 )
 
+const val CROSSING_COLLISION_HALF_Z = 24f
+
 enum class CrossingObstacleType {
     PEDESTRIAN,
     DEER

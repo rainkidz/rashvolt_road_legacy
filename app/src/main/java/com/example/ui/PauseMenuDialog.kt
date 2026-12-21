@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VolumeMute
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
@@ -56,6 +57,7 @@ fun PauseMenuDialog(
     isMuted: Boolean,
     onResume: () -> Unit,
     onToggleMute: () -> Unit,
+    onOpenControls: () -> Unit,
     onRestart: () -> Unit,
     onExitGame: () -> Unit,
     modifier: Modifier = Modifier
@@ -174,7 +176,39 @@ fun PauseMenuDialog(
                 }
             }
 
-            // 3. RESTART
+            // 3. CONTROL LAYOUT EDITOR
+            OutlinedButton(
+                onClick = onOpenControls,
+                shape = btnShape,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color(0xFF151B26),
+                    contentColor = CyberCyan
+                ),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.5.dp,
+                    SolidColor(CyberCyan.copy(alpha = 0.75f))
+                ),
+                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("pause_controls_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = "Atur Tombol",
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "ATUR TOMBOL",
+                    fontSize = 14.sp,
+                    fontFamily = ChakraPetchFontFamily,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            // 4. RESTART
             OutlinedButton(
                 onClick = onRestart,
                 shape = btnShape,

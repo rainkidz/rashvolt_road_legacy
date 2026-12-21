@@ -199,7 +199,7 @@ class MainActivity : ComponentActivity() {
                     }
                     KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_J, KeyEvent.KEYCODE_Z -> {
                         if (isDown && event.repeatCount == 0) {
-                            engine.triggerSmartAttack(isKick = false)
+                            engine.triggerPunch()
                         }
                         true
                     }

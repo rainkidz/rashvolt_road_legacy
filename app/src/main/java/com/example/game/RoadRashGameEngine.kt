@@ -11,6 +11,7 @@ import com.example.model.CombatAction
 import com.example.model.CombatHitEvent
 import com.example.model.CrashType
 import com.example.model.CrossingObstacle
+import com.example.model.CROSSING_COLLISION_HALF_Z
 import com.example.model.CrossingObstacleType
 import com.example.model.HitReactionType
 import com.example.model.RIVAL_TAUNTS
@@ -565,9 +566,12 @@ class RoadRashGameEngine(
         val nitroBoostMult = 1.18f + nitroSteps * 0.025f
         val nitroEngageRatio = if (b.isNitroActive) 0.75f else 0.85f
         val canNitro = b.speed >= b.maxSpeed * nitroEngageRatio
+        // Toggle-style nitro: drop the latch when the tank is empty so it does not re-fire on recharge
+        if (activeNitro && b.nitroFuel <= 0f) nitroInput = false
         if (activeNitro && !activeBrake && b.nitroFuel > 0f && canNitro) {
             b.isNitroActive = true
             b.nitroFuel = max(0f, b.nitroFuel - nitroDrainRate * dt)
+            if (b.nitroFuel <= 0f) nitroInput = false
             if (Random.nextFloat() < 0.2f) soundEngine.playNitro()
         } else {
             b.isNitroActive = false
@@ -1681,7 +1685,7 @@ class RoadRashGameEngine(
                 obs.x = (obs.x + obs.dirX * obs.speedX * dt).coerceIn(-1.6f, 1.6f)
                 obs.animPhase += dt * (if (obs.type == CrossingObstacleType.DEER) 11f else 9f)
                 if (!obs.hit && !p.finished && p.combatAction != CombatAction.WIPEOUT && p.combatAction != CombatAction.REMOUNTING) {
-                    if (abs(dz) < 24f && abs(obs.x - p.x) < 0.22f && p.airborneHeight < 0.45f) {
+                    if (abs(dz) < CROSSING_COLLISION_HALF_Z && abs(obs.x - p.x) < 0.22f && p.airborneHeight < 0.45f) {
                         obs.hit = true
                         p.health = max(0f, p.health - 18f * playerDamageTakenMult)
                         p.bikeHealth = max(0f, p.bikeHealth - 22f * playerDamageTakenMult)
@@ -2306,6 +2310,17 @@ class RoadRashGameEngine(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Punch button shortcut: swings the held weapon once one is picked up, otherwise a smart punch.
+     */
+    fun triggerPunch() {
+        if (playerBiker.weapon != WeaponType.FISTS) {
+            triggerPlayerAttack(CombatAction.WEAPON_ATTACK)
+        } else {
+            triggerSmartAttack(isKick = false)
         }
     }
 
