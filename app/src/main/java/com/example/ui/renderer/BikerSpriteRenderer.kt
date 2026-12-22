@@ -1787,10 +1787,11 @@ private fun DrawScope.drawDetailedWipeout(
 
     // 4. Airborne / tumbling rider (rider ONLY, NEVER a bike!) + altitude-scaled ground shadow + Beat 2 sprint back
     val riderDepthScale = (1f - (biker.wipeoutRiderOffsetZ * 0.0018f)).coerceIn(0.60f, 1.0f)
-    val riderGroundX = x + biker.wipeoutRiderOffsetX * 245f * s
+    val totalRiderHeight = biker.wipeoutRiderHeight + biker.wipeoutFlingHeight
+    val riderGroundX = x + (biker.wipeoutRiderOffsetX + biker.wipeoutFlingOffsetX) * 245f * s
     val riderGroundY = y - (biker.wipeoutRiderOffsetZ * 0.28f * s).coerceIn(0f, 68f * s)
-    val riderAirY = riderGroundY - (biker.wipeoutRiderHeight * 1.28f * s)
-    val heightRatio = (biker.wipeoutRiderHeight / 95f).coerceIn(0f, 1f)
+    val riderAirY = riderGroundY - (totalRiderHeight * 1.28f * s)
+    val heightRatio = (totalRiderHeight / 95f).coerceIn(0f, 1f)
 
     // Prolonged asphalt dust wake behind sliding rider on Lowside
     if (!isFarDistant && biker.wipeoutCrashType == CrashType.LOWSIDE && elapsed in 0.32f..1.75f && standEase < 0.2f) {
@@ -1850,7 +1851,7 @@ private fun DrawScope.drawDetailedWipeout(
     val isRunningBack = !hasActiveRemountSheet && (biker.isRunningToBike || progress >= 0.70f) && liftPhase < 0.72f
     val runSheet = if (isRunningBack && sprites != null) resolveRiderRunSheet(sprites, biker, isSelf) else null
     val riderTumbleSheet = if (!hasActiveRemountSheet && !isRunningBack && sprites != null) resolveRiderTumbleSheet(sprites, biker, isSelf) else null
-    val activeHasBakedGroundShadow = hasActiveRemountSheet || (runSheet != null && runSheet.hasBakedShadow && biker.wipeoutRiderHeight < 2f)
+    val activeHasBakedGroundShadow = hasActiveRemountSheet || (runSheet != null && runSheet.hasBakedShadow && totalRiderHeight < 2f)
 
     // Separate altitude-scaled dark ground shadow directly below the airborne/tumbling rider
     if (!activeHasBakedGroundShadow && !(isRunningBack && runSheet != null)) {
@@ -1863,7 +1864,7 @@ private fun DrawScope.drawDetailedWipeout(
         }
         val shadowRx = baseShadowRx * s * riderDepthScale
         val shadowRy = baseShadowRy * s * riderDepthScale
-        val riderShadowShiftX = -(6f + biker.wipeoutRiderHeight * 0.22f) * s * riderDepthScale
+        val riderShadowShiftX = -(6f + totalRiderHeight * 0.22f) * s * riderDepthScale
         val shadowCenterX = riderGroundX + riderShadowShiftX * 0.65f
         val shadowAlpha = ((0.70f - 0.42f * heightRatio) * (1f - liftEase * 0.45f) * distanceAlpha).coerceIn(0.08f, 0.72f)
         if (isFarDistant) {
@@ -1987,7 +1988,7 @@ private fun DrawScope.drawDetailedWipeout(
                 val squashY = if (clampedFrame in 2..3) biker.wipeoutRiderSquashY.coerceIn(0.80f, 1.12f) else 1f
                 val margins = riderTumbleSheet.frameBottomMarginNorm
                 val marginNorm = if (margins != null && clampedFrame in margins.indices) margins[clampedFrame] else 0.03f
-                val tumbleGroundPinY = if (biker.wipeoutRiderHeight < 2f) cellH * marginNorm else 0f
+                val tumbleGroundPinY = if (totalRiderHeight < 2f) cellH * marginNorm else 0f
                 val sunLocalSign = if (flipTumbleX) -1f else 1f
 
                 withTransform({

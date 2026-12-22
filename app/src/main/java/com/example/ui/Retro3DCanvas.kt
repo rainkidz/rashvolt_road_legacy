@@ -962,10 +962,22 @@ fun Retro3DCanvas(
                         val frame = ((obs.animPhase.toInt() % sheet.frameCount) + sheet.frameCount) % sheet.frameCount
                         val dstH = crossingSpriteHeight(playerSpriteScale, scale, baseProjScale).toInt().coerceAtLeast(1)
                         val dstW = (dstH * (sheet.frameWidth.toFloat() / sheet.frameHeight.toFloat())).toInt().coerceAtLeast(1)
-                        // fallProgress is the hook for the dedicated pedestrian fall sheet; topple the walk frame until then
-                        val fallDeg = if (obs.type == CrossingObstacleType.PEDESTRIAN && obs.hit) 80f * obs.fallProgress else 0f
+                        val flingLiftPx = obs.flingHeight * dstH
+                        val flingShiftPx = obs.flingOffsetX * (halfW * roadWidthFactor) * scale
+                        val shadowShrink = (1f - obs.flingHeight * 0.35f).coerceIn(0.45f, 1f)
+                        val shadowW = dstW * 0.52f * shadowShrink
+                        val shadowH = (dstH * 0.11f * shadowShrink).coerceAtLeast(1.5f)
+                        drawOval(
+                            color = Color(0xFF0A0D10).copy(
+                                alpha = 0.34f * (1f - obs.flingHeight * 0.45f).coerceIn(0.30f, 1f)
+                            ),
+                            topLeft = Offset(screenX - shadowW * 0.5f, roadY - shadowH * 0.5f),
+                            size = Size(shadowW, shadowH)
+                        )
+                        // Knocked deer/pedestrian topples flat; a flung pedestrian also tumbles in the air
+                        val fallDeg = if (obs.hit) 90f * obs.fallProgress else 0f
                         withTransform({
-                            translate(left = screenX, top = roadY)
+                            translate(left = screenX + flingShiftPx, top = roadY - flingLiftPx)
                             if (fallDeg > 0f) rotate(degrees = obs.dirX * fallDeg, pivot = Offset.Zero)
                             if (obs.dirX < 0f) scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
                         }) {

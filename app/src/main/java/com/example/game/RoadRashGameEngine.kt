@@ -160,6 +160,7 @@ class RoadRashGameEngine(
     var cameraZoomPunch: Float = 0f
     var cameraFocusOffsetX: Float = 0f
     private var lastBikeBumpTimeSec: Float = -10f
+    private var lastRunOverTimeSec: Float = -10f
     private var lastPuddleSkidSoundSec: Float = -10f
     private var finishedOrderCount: Int = 0
     private var finishCelebrationTimer: Float = -1f
@@ -440,6 +441,7 @@ class RoadRashGameEngine(
 
         updateOpponents(dt)
         resolveBikeToBikeCollisions()
+        resolveRunOverDowned()
         updateTraffic(dt)
         updateCombatTimers(dt)
         updateHitSceneryProps(dt)
@@ -476,6 +478,10 @@ class RoadRashGameEngine(
                 playerBiker.wipeoutRiderOffsetX = 0f
                 playerBiker.wipeoutRiderOffsetZ = 0f
                 playerBiker.wipeoutRiderHeight = 0f
+                playerBiker.wipeoutFlingOffsetX = 0f
+                playerBiker.wipeoutFlingVelX = 0f
+                playerBiker.wipeoutFlingHeight = 0f
+                playerBiker.wipeoutFlingVelY = 0f
                 playerBiker.wipeoutTumbleDeg = 0f
                 playerBiker.wipeoutRiderSquashY = 1f
                 playerBiker.wipeoutStandProgress = 0f
@@ -765,14 +771,7 @@ class RoadRashGameEngine(
             }
         }
         if (b.airborneHeight > 0f || b.airborneVelY > 0f) {
-            b.airborneHeight += b.airborneVelY * dt
-            b.airborneVelY -= b.airborneGravity * dt
-            if (b.airborneHeight <= 0f) {
-                b.airborneHeight = 0f
-                b.airborneVelY = 0f
-                b.airborneGravity = 6.8f
-                cameraShake = max(cameraShake, 0.16f)
-            }
+            updateBikerAirborne(b, dt, isPlayer = true)
         }
 
         // Check puddle splash
@@ -788,6 +787,17 @@ class RoadRashGameEngine(
 
         checkBikerTrafficCollision(b, isPlayer = true)
         checkSceneryCollision(b, isPlayer = true)
+    }
+
+    private fun updateBikerAirborne(b: Biker, dt: Float, isPlayer: Boolean) {
+        b.airborneHeight += b.airborneVelY * dt
+        b.airborneVelY -= b.airborneGravity * dt
+        if (b.airborneHeight <= 0f) {
+            b.airborneHeight = 0f
+            b.airborneVelY = 0f
+            b.airborneGravity = 6.8f
+            if (isPlayer) cameraShake = max(cameraShake, 0.16f)
+        }
     }
 
     private fun updateBikerPuddlePhysics(
@@ -1147,6 +1157,9 @@ class RoadRashGameEngine(
             val distance = (op.speed / 3.6f) * dt * 15f
             val maxRunoffZ = (segments.size - 1) * TrackGenerator.SEGMENT_LENGTH - 30f
             op.z = min(maxRunoffZ, op.z + distance)
+            if (op.airborneHeight > 0f || op.airborneVelY > 0f) {
+                updateBikerAirborne(op, dt, isPlayer = false)
+            }
             if (op.speed > 0.5f) {
                 op.wheelPhase = (op.wheelPhase + distance * 0.08f) % 100f
             }
@@ -1702,12 +1715,36 @@ class RoadRashGameEngine(
             if (dz in -120f..1500f) {
                 if (!obs.hit) {
                     obs.x = (obs.x + obs.dirX * obs.speedX * dt).coerceIn(-1.6f, 1.6f)
-                    if (!p.finished && p.combatAction != CombatAction.WIPEOUT && p.combatAction != CombatAction.REMOUNTING) {
+
+                    // Traffic brakes permanently and flashes hazards after hitting a crossing obstacle
+                    for (car in traffic) {
+                        if (abs(obs.z - car.z) > trafficHalfLengthZ(car.type) + 12f) continue
+                        if (abs(obs.x - car.x) > trafficCoreHalfWidth(car.type) + 0.05f) continue
+                        obs.hit = true
+                        if (obs.type == CrossingObstacleType.PEDESTRIAN) {
+                            launchPedestrian(obs, if (obs.x >= car.x) 1f else -1f)
+                        }
+                        car.brakeStopTimer = max(car.brakeStopTimer, 999f)
+                        car.hazardTimer = max(car.hazardTimer, 999f)
+                        car.brakeDive = 1f
+                        car.isTrafficBraking = true
+                        car.turnSignalDir = 0
+                        car.isAbortingOvertake = false
+                        car.targetLaneX = car.x
+                        if (abs(car.z - p.z) < 700f) {
+                            soundEngine.playTireScreech()
+                            soundEngine.playCarHorn()
+                            cameraShake = max(cameraShake, if (abs(car.z - p.z) < 280f) 0.35f else 0.12f)
+                        }
+                        break
+                    }
+
+                    if (!obs.hit && !p.finished && p.combatAction != CombatAction.WIPEOUT && p.combatAction != CombatAction.REMOUNTING) {
                         if (abs(dz) < CROSSING_COLLISION_HALF_Z && abs(obs.x - p.x) < 0.22f && p.airborneHeight < 0.45f) {
                             obs.hit = true
                             if (obs.type == CrossingObstacleType.PEDESTRIAN) {
                                 // Road Rash classic: clipping a pedestrian is only a light bump;
-                                // the bike hops over and the pedestrian goes down
+                                // the bike hops over and the pedestrian is thrown down
                                 p.health = max(0f, p.health - 4f * playerDamageTakenMult)
                                 p.bikeHealth = max(0f, p.bikeHealth - 5f * playerDamageTakenMult)
                                 // Road Rash ride-over: pop half a pedestrian height, kick scales with speed, snappy arc
@@ -1716,6 +1753,7 @@ class RoadRashGameEngine(
                                     p.airborneVelY = max(p.airborneVelY, 0.162f * min(p.speed, 250f))
                                     p.airborneGravity = 117.5f
                                 }
+                                launchPedestrian(obs, obs.dirX)
                                 cameraShake = max(cameraShake, 0.25f)
                             } else {
                                 p.health = max(0f, p.health - 10f * playerDamageTakenMult)
@@ -1732,13 +1770,64 @@ class RoadRashGameEngine(
                             }
                         }
                     }
+
+                    if (!obs.hit) {
+                        for (op in opponentBikers) {
+                            if (op.finished ||
+                                op.combatAction == CombatAction.WIPEOUT ||
+                                op.combatAction == CombatAction.REMOUNTING
+                            ) continue
+                            if (abs(obs.z - op.z) >= CROSSING_COLLISION_HALF_Z ||
+                                abs(obs.x - op.x) >= 0.22f ||
+                                op.airborneHeight >= 0.45f
+                            ) continue
+                            obs.hit = true
+                            if (obs.type == CrossingObstacleType.PEDESTRIAN) {
+                                op.health = max(0f, op.health - 4f)
+                                op.bikeHealth = max(0f, op.bikeHealth - 5f)
+                                if (op.speed >= 30f) {
+                                    op.airborneHeight = max(op.airborneHeight, 1.69f)
+                                    op.airborneVelY = max(op.airborneVelY, 0.162f * min(op.speed, 250f))
+                                    op.airborneGravity = 117.5f
+                                }
+                                launchPedestrian(obs, obs.dirX)
+                            } else {
+                                triggerWipeout(
+                                    biker = op,
+                                    isPlayer = false,
+                                    reason = "HIT DEER!",
+                                    impactX = obs.x,
+                                    attackerName = "",
+                                    crashType = CrashType.ENDO
+                                )
+                            }
+                            break
+                        }
+                    }
                 }
-                if (obs.hit && obs.type == CrossingObstacleType.PEDESTRIAN) {
+                if (obs.hit) {
                     obs.fallProgress = (obs.fallProgress + dt * 6f).coerceAtMost(1f)
+                    if (obs.flingHeight > 0f || obs.flingVelY > 0f) {
+                        obs.flingHeight += obs.flingVelY * dt
+                        obs.flingVelY -= 12f * dt
+                        obs.flingOffsetX += obs.flingVelX * dt
+                        if (obs.flingHeight <= 0f) {
+                            obs.flingHeight = 0f
+                            obs.flingVelY = 0f
+                            obs.flingVelX = 0f
+                        }
+                    }
+                } else {
+                    obs.animPhase += dt * (if (obs.type == CrossingObstacleType.DEER) 11f else 9f)
                 }
-                obs.animPhase += dt * (if (obs.type == CrossingObstacleType.DEER) 11f else 9f)
             }
         }
+    }
+
+    private fun launchPedestrian(obs: CrossingObstacle, knockDirX: Float) {
+        obs.flingHeight = max(obs.flingHeight, 0.02f)
+        obs.flingVelY = 2.1f
+        obs.flingVelX = knockDirX * 0.35f
     }
 
     private fun resolveSameDirectionRearEndWithPlayer(car: TrafficVehicle, carIndex: Int, prevCarZ: Float) {
@@ -2159,6 +2248,66 @@ class RoadRashGameEngine(
                         soundEngine.playBump()
                     }
                 }
+            }
+        }
+    }
+
+    private fun resolveRunOverDowned() {
+        val downedRiders = ArrayList<Biker>(2)
+        if (playerBiker.combatAction == CombatAction.WIPEOUT && !playerBiker.finished) {
+            downedRiders.add(playerBiker)
+        }
+        for (op in opponentBikers) {
+            if (op.combatAction == CombatAction.WIPEOUT && !op.finished) downedRiders.add(op)
+        }
+        if (downedRiders.isEmpty()) return
+        if (raceTimeSec - lastRunOverTimeSec < 0.3f) return
+
+        val runners = activeRacersBuffer
+        runners.clear()
+        if (!playerBiker.finished &&
+            playerBiker.combatAction != CombatAction.WIPEOUT &&
+            playerBiker.combatAction != CombatAction.REMOUNTING
+        ) {
+            runners.add(playerBiker)
+        }
+        for (op in opponentBikers) {
+            if (!op.finished &&
+                op.combatAction != CombatAction.WIPEOUT &&
+                op.combatAction != CombatAction.REMOUNTING
+            ) {
+                runners.add(op)
+            }
+        }
+
+        for (runner in runners) {
+            if (runner.airborneHeight > 0.45f || runner.speed < 45f) continue
+            for (downed in downedRiders) {
+                if (runner === downed) continue
+                if (abs(runner.z - downed.z) > 20f) continue
+                val riderX = downed.x + downed.wipeoutRiderOffsetX * 0.6f
+                if (abs(runner.x - riderX) > 0.22f) continue
+
+                lastRunOverTimeSec = raceTimeSec
+                runner.airborneHeight = max(runner.airborneHeight, 1.6f)
+                runner.airborneVelY = max(runner.airborneVelY, 0.17f * min(runner.speed, 250f))
+                runner.airborneGravity = 117.5f
+                runner.bumpWobbleTimer = max(runner.bumpWobbleTimer, 0.18f)
+
+                downed.wipeoutFlingHeight = max(downed.wipeoutFlingHeight, 2f)
+                downed.wipeoutFlingVelY = max(downed.wipeoutFlingVelY, 55f)
+                downed.wipeoutFlingVelX = if (downed.x >= runner.x) 0.55f else -0.55f
+                downed.wipeoutLastImpactTime =
+                    (downed.wipeoutTotalDuration - downed.wipeoutTimer).coerceAtLeast(0.1f)
+
+                if (runner.isPlayer || downed.isPlayer || abs(runner.z - playerBiker.z) < 420f) {
+                    soundEngine.playBump()
+                    cameraShake = max(
+                        cameraShake,
+                        if (runner.isPlayer || downed.isPlayer) 0.42f else 0.14f
+                    )
+                }
+                return
             }
         }
     }
@@ -2712,6 +2861,10 @@ class RoadRashGameEngine(
         biker.wipeoutRiderOffsetX = 0f
         biker.wipeoutRiderOffsetZ = 0f
         biker.wipeoutRiderHeight = 0f
+        biker.wipeoutFlingOffsetX = 0f
+        biker.wipeoutFlingVelX = 0f
+        biker.wipeoutFlingHeight = 0f
+        biker.wipeoutFlingVelY = 0f
         biker.wipeoutTumbleDeg = 0f
         biker.wipeoutRiderSquashY = 1f
         biker.wipeoutStandProgress = 0f
@@ -2838,6 +2991,17 @@ class RoadRashGameEngine(
 
     private fun updateWipeoutPhysics(b: Biker, dt: Float, isPlayer: Boolean) {
         b.isAccelerating = false
+        if (b.wipeoutFlingHeight > 0f || b.wipeoutFlingVelY > 0f || abs(b.wipeoutFlingOffsetX) > 0.001f) {
+            b.wipeoutFlingHeight += b.wipeoutFlingVelY * dt
+            b.wipeoutFlingVelY -= 130f * dt
+            b.wipeoutFlingOffsetX += b.wipeoutFlingVelX * dt
+            b.wipeoutFlingVelX *= (1f - dt * 2.2f).coerceIn(0f, 1f)
+            if (b.wipeoutFlingHeight <= 0f) {
+                b.wipeoutFlingHeight = 0f
+                b.wipeoutFlingVelY = 0f
+                b.wipeoutFlingVelX = 0f
+            }
+        }
         b.wipeoutTimer = max(0f, b.wipeoutTimer - dt)
         val decelRate = when (b.wipeoutCrashType) {
             CrashType.HEAD_ON -> 290f

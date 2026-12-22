@@ -298,6 +298,11 @@ data class Biker(
     var wipeoutRiderOffsetX: Float = 0f,
     var wipeoutRiderOffsetZ: Float = 0f,
     var wipeoutRiderHeight: Float = 0f,
+    /** Extra ballistic toss when another bike runs over the downed rider. */
+    var wipeoutFlingOffsetX: Float = 0f,
+    var wipeoutFlingVelX: Float = 0f,
+    var wipeoutFlingHeight: Float = 0f,
+    var wipeoutFlingVelY: Float = 0f,
     var wipeoutTumbleDeg: Float = 0f,
     var wipeoutRiderSquashY: Float = 1f,
     var wipeoutStandProgress: Float = 0f,
@@ -424,8 +429,13 @@ data class CrossingObstacle(
     val speedX: Float,
     var animPhase: Float = 0f,
     var hit: Boolean = false,
-    /** Pedestrian knocked down after the bike hops them: 0 upright -> 1 flat. */
-    var fallProgress: Float = 0f
+    /** Knocked-down body topples: 0 upright -> 1 flat (deer and pedestrian). */
+    var fallProgress: Float = 0f,
+    /** Pedestrian launched by a car or bike, in sprite-height units. */
+    var flingHeight: Float = 0f,
+    var flingVelY: Float = 0f,
+    var flingOffsetX: Float = 0f,
+    var flingVelX: Float = 0f
 )
 
 const val WRECK_REPAIR_COST = 300
