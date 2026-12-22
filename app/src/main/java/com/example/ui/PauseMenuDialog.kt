@@ -10,17 +10,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VolumeMute
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
@@ -56,6 +62,7 @@ fun PauseMenuDialog(
     isMuted: Boolean,
     onResume: () -> Unit,
     onToggleMute: () -> Unit,
+    onOpenControls: () -> Unit,
     onRestart: () -> Unit,
     onExitGame: () -> Unit,
     modifier: Modifier = Modifier
@@ -72,6 +79,7 @@ fun PauseMenuDialog(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xA607090E))
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .clickable(
                 interactionSource = blockerInteraction,
                 indication = null,
@@ -87,6 +95,7 @@ fun PauseMenuDialog(
                 .clip(cardShape)
                 .background(DashFaceplate.copy(alpha = 0.96f))
                 .border(2.dp, RetroYellow.copy(alpha = 0.85f), cardShape)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -174,7 +183,39 @@ fun PauseMenuDialog(
                 }
             }
 
-            // 3. RESTART
+            // 3. CONTROL LAYOUT EDITOR
+            OutlinedButton(
+                onClick = onOpenControls,
+                shape = btnShape,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color(0xFF151B26),
+                    contentColor = CyberCyan
+                ),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.5.dp,
+                    SolidColor(CyberCyan.copy(alpha = 0.75f))
+                ),
+                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("pause_controls_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = "Atur Tombol",
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "ATUR TOMBOL",
+                    fontSize = 14.sp,
+                    fontFamily = ChakraPetchFontFamily,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            // 4. RESTART
             OutlinedButton(
                 onClick = onRestart,
                 shape = btnShape,

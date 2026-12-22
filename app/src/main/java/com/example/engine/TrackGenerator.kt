@@ -1,4 +1,4 @@
-package com.example.engine
+﻿package com.example.engine
 
 import com.example.model.CarType
 import com.example.model.RoadPuddle
@@ -7,46 +7,42 @@ import com.example.model.SceneryProp
 import com.example.model.SceneryType
 import com.example.model.TrackTheme
 import com.example.model.TrafficVehicle
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.random.Random
 
 object TrackGenerator {
     const val SEGMENT_LENGTH = 150f
     const val ROAD_WIDTH = 2000f
+    const val START_LINE_SEG_IDX = 13
     const val FINISH_RUNOFF_SEGMENTS = 20
+
+    private fun smoothBell(u: Float): Float {
+        val c = u.coerceIn(0f, 1f)
+        return 0.5f * (1f - cos(2f * Math.PI.toFloat() * c))
+    }
+
+    fun raceDistanceMeters(theme: TrackTheme): Int =
+        ((theme.lengthSegments - FINISH_RUNOFF_SEGMENTS) * SEGMENT_LENGTH).toInt()
 
     fun generateSegments(theme: TrackTheme): List<RoadSegment> {
         val total = theme.lengthSegments
         val list = ArrayList<RoadSegment>(total)
-        val flatZoneStart = (total - (FINISH_RUNOFF_SEGMENTS + 22)).coerceAtLeast(360)
-        val hill4End = minOf(445, flatZoneStart - 4)
+        val flatZoneStart = (total - (FINISH_RUNOFF_SEGMENTS + 26)).coerceAtLeast(360)
 
         for (i in 0 until total) {
             val worldZ = i * SEGMENT_LENGTH
 
-            // Sweeping realistic mountain highway curves, smoothly tapering to a flat straight finish approach
-            val rawCurve = when {
-                i in 25..75 -> sin((i - 25) / 50f * Math.PI.toFloat()) * 2.4f
-                i in 95..145 -> -sin((i - 95) / 50f * Math.PI.toFloat()) * 3.1f
-                i in 170..225 -> sin((i - 170) / 55f * Math.PI.toFloat()) * 3.8f
-                i in 250..315 -> -sin((i - 250) / 65f * Math.PI.toFloat()) * 2.8f
-                i in 340..405 -> sin((i - 340) / 65f * Math.PI.toFloat()) * 3.4f
-                i in 425..475 && total >= 500 -> -sin((i - 425) / 50f * Math.PI.toFloat()) * 2.2f
-                else -> 0f
-            }
-            val curveTaper = ((flatZoneStart - i) / 10f).coerceIn(0f, 1f)
+            // Sweeping realistic highway curves across multi-zone cycles, tapering cleanly to flat finish
+            val themeScale = 1f + theme.ordinal * 0.09f
+            val rawCurve = rawCurveAt(i, total) * themeScale
+            val curveTaper = ((flatZoneStart - i) / 14f).coerceIn(0f, 1f)
             val curve = rawCurve * curveTaper
 
-            // Rolling alpine elevation hills & valleys, flattening cleanly before finish so the gantry stays continuously visible
-            val rawElevation = when {
-                i in 20..95 -> sin((i - 20) / 75f * Math.PI.toFloat()) * 950f
-                i in 120..200 -> -sin((i - 120) / 80f * Math.PI.toFloat()) * 650f
-                i in 230..330 -> sin((i - 230) / 100f * Math.PI.toFloat()) * 1150f
-                i in 360..hill4End && hill4End > 365 ->
-                    sin((i - 360) / (hill4End - 360).toFloat() * Math.PI.toFloat()) * 850f
-                i >= flatZoneStart -> 0f
-                else -> sin(i * 0.06f) * 140f
-            }
-            val elevTaper = ((flatZoneStart - i) / 12f).coerceIn(0f, 1f)
+            // C1-smooth rolling hills & valleys (zero abrupt kinks), flattening cleanly before finish
+            val rawElevation = rawElevationAt(i, flatZoneStart) * themeScale
+            val elevTaper = ((flatZoneStart - i) / 16f).coerceIn(0f, 1f)
             val elevation = rawElevation * elevTaper
 
             val segment = RoadSegment(
@@ -62,48 +58,169 @@ object TrackGenerator {
             list.add(segment)
         }
 
+        populateCurveChevrons(list, total)
+
         return list
     }
 
+    private fun rawElevationAt(i: Int, flatZoneStart: Int): Float {
+        if (i < 20 || i >= flatZoneStart) return 0f
+        val local = i - 20
+        val m = local % 480
+        val zone = local / 480
+        val zoneAmp = if (zone % 2 == 0) 1.0f else 1.15f
+        return when {
+            m in 0..75 -> smoothBell(m / 75f) * 2350f * zoneAmp
+            m in 95..175 -> -smoothBell((m - 95) / 80f) * 1850f * zoneAmp
+            m in 195..285 -> smoothBell((m - 195) / 90f) * 2750f * zoneAmp
+            m in 310..395 -> -smoothBell((m - 310) / 85f) * 1650f * zoneAmp
+            else -> 0f
+        }
+    }
+
+    private fun rawCurveAt(i: Int, total: Int): Float {
+        if (i < 25 || i >= total - (FINISH_RUNOFF_SEGMENTS + 26)) return 0f
+        val local = i - 25
+        val m = local % 480
+        val zone = local / 480
+        val flip = if (zone % 2 == 0) 1f else -1f
+        return flip * when {
+            m in 0..55 -> smoothBell(m / 55f) * 2.3f
+            m in 75..130 -> -smoothBell((m - 75) / 55f) * 3.0f
+            m in 155..215 -> smoothBell((m - 155) / 60f) * 3.7f
+            m in 240..305 -> -smoothBell((m - 240) / 65f) * 2.8f
+            m in 330..395 -> smoothBell((m - 330) / 65f) * 3.3f
+            m in 415..465 -> -smoothBell((m - 415) / 50f) * 2.2f
+            else -> 0f
+        }
+    }
+
+    private fun populateCurveChevrons(segments: List<RoadSegment>, total: Int) {
+        val finishSegIdx = (total - FINISH_RUNOFF_SEGMENTS).coerceAtLeast(10)
+        for (i in segments.indices) {
+            val reserveInnerShoulder =
+                (i in 0..(START_LINE_SEG_IDX + 3)) || (i in (finishSegIdx - 7)..(finishSegIdx + 6))
+            if (reserveInnerShoulder) continue
+
+            val seg = segments[i]
+            val curRaw = rawCurveAt(i, total)
+            val isAdvance4 = abs(curRaw) == 0f && abs(rawCurveAt(i + 4, total)) == 0f && abs(rawCurveAt(i + 5, total)) > 0f
+            val isCurveEntry = abs(curRaw) == 0f && abs(rawCurveAt(i + 1, total)) > 0f
+            val isRegularApexChevron = abs(seg.curve) >= 1.45f && i % 5 == 0
+
+            val bendSign = if (isRegularApexChevron) {
+                seg.curve
+            } else {
+                segments.getOrNull(i + 10)?.curve ?: 0f
+            }
+            val shouldPlace = isRegularApexChevron || ((isAdvance4 || isCurveEntry) && abs(bendSign) >= 1.45f)
+
+            if (shouldPlace) {
+                val type = if (bendSign > 0f) SceneryType.CURVE_CHEVRON_RIGHT else SceneryType.CURVE_CHEVRON_LEFT
+                // Place on outer bend shoulder facing oncoming riders (right bend pushes outer edge to -x)
+                val outerOffsetX = if (bendSign > 0f) -1.32f else 1.32f
+                seg.props.add(
+                    SceneryProp(
+                        type = type,
+                        offsetX = outerOffsetX,
+                        scaleVar = 1.0f,
+                        shadeSeed = i
+                    )
+                )
+            }
+        }
+    }
+
+    private fun addOrganicCrowdClusters(
+        segment: RoadSegment,
+        sideSign: Float,
+        minCount: Int,
+        maxCount: Int,
+        rng: Random,
+        minOffsetX: Float = 1.40f,
+        maxOffsetX: Float = 1.95f
+    ) {
+        val count = if (maxCount <= minCount) minCount else rng.nextInt(minCount, maxCount + 1)
+        if (count <= 0) return
+        val span = (maxOffsetX - minOffsetX).coerceAtLeast(0.05f)
+        val band = span / count
+        for (c in 0 until count) {
+            val bandStart = minOffsetX + c * band
+            val distX = (bandStart + rng.nextFloat() * band).coerceIn(minOffsetX, maxOffsetX)
+            segment.props.add(
+                SceneryProp(
+                    type = SceneryType.SPECTATOR_CROWD,
+                    offsetX = sideSign * distX,
+                    scaleVar = 0.86f + rng.nextFloat() * 0.28f,
+                    shadeSeed = rng.nextInt(1, 10_000),
+                    variant = rng.nextInt(0, 5),
+                    phaseOffset = rng.nextFloat() * 6.28f
+                )
+            )
+        }
+    }
+
     private fun populateDenseScenery(segment: RoadSegment, theme: TrackTheme, i: Int, total: Int) {
-        // Start-area cheering spectators & Flag Marshal right beside the shifted checkered start line (seg 5)
-        if (i in 0..6) {
-            when (i) {
-                0, 1, 2, 3, 4 -> {
-                    segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, -1.38f, 0.98f + (i % 2) * 0.04f, 11 + i * 13))
-                    segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.38f, 0.98f + ((i + 1) % 2) * 0.04f, 23 + i * 17))
-                }
-                5 -> {
+        val crowdRng = Random(theme.ordinal * 7919 + i * 3571 + 17)
+
+        // Start-area continuous barrier, Flag Marshal & organic randomized spectators (segs 0..START_LINE_SEG_IDX+1)
+        val startCrowdEndIdx = START_LINE_SEG_IDX + 1
+        if (i in 0..startCrowdEndIdx) {
+            segment.hasBarrier = true
+            when {
+                i == START_LINE_SEG_IDX -> {
                     // Start Flag Marshal stands on the left shoulder right beside the checkered start line
                     segment.props.add(SceneryProp(SceneryType.START_MARSHAL, -1.14f, 1.0f, 1))
-                    segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.38f, 1.02f, 53))
+                    addOrganicCrowdClusters(segment, -1f, 1, 2, crowdRng, minOffsetX = 1.46f, maxOffsetX = 1.95f)
+                    addOrganicCrowdClusters(segment, 1f, 2, 3, crowdRng)
                 }
-                6 -> {
-                    segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, -1.36f, 0.98f, 102))
-                    segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.36f, 0.98f, 174))
+                i >= START_LINE_SEG_IDX - 4 -> {
+                    // Dense cheering clusters near the start line & front grid
+                    addOrganicCrowdClusters(segment, -1f, 2, 3, crowdRng)
+                    addOrganicCrowdClusters(segment, 1f, 2, 3, crowdRng)
+                }
+                else -> {
+                    // Tapering organic street-race crowd further back along the starting grid
+                    val leftMax = if (i >= 3) 2 else 1
+                    val rightMax = if (i >= 3) 2 else 1
+                    addOrganicCrowdClusters(segment, -1f, 1, leftMax, crowdRng)
+                    addOrganicCrowdClusters(segment, 1f, 1, rightMax, crowdRng)
                 }
             }
         }
 
-        // Finish-area Checkered Flag Marshal & cheering spectators flanking the finish gantry & checkered strip
+        // Finish-area continuous barrier (covering finish crowd & runoff total-12..total-1), Checkered Flag Marshal & organic crowd
         val finishSegIdx = (total - FINISH_RUNOFF_SEGMENTS).coerceAtLeast(10)
+        val finishBarrierStart = minOf(finishSegIdx - 6, (total - 12).coerceAtLeast(0))
+        if (i in finishBarrierStart until total) {
+            segment.hasBarrier = true
+        }
         val isFinishCrowdZone = i in (finishSegIdx - 6)..(finishSegIdx + 4)
         if (i == finishSegIdx) {
             segment.props.add(SceneryProp(SceneryType.FINISH_MARSHAL, -1.16f, 1.0f, 1))
-            segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.38f, 1.04f, i * 31))
-        } else if (isFinishCrowdZone && (finishSegIdx - i) % 2 == 0) {
-            segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, -1.36f, 1.02f, i * 13))
-            segment.props.add(SceneryProp(SceneryType.SPECTATOR_CROWD, 1.36f, 1.02f, i * 31))
+            addOrganicCrowdClusters(segment, -1f, 1, 2, crowdRng, minOffsetX = 1.46f, maxOffsetX = 1.95f)
+            addOrganicCrowdClusters(segment, 1f, 2, 3, crowdRng)
+        } else if (isFinishCrowdZone) {
+            val distFromFinish = abs(i - finishSegIdx)
+            if (distFromFinish <= 2) {
+                // Dense crowd flanking the finish gantry & checkered strip
+                addOrganicCrowdClusters(segment, -1f, 2, 3, crowdRng)
+                addOrganicCrowdClusters(segment, 1f, 2, 3, crowdRng)
+            } else {
+                // Organically tapering crowd approaching and beyond the finish line
+                if (crowdRng.nextFloat() < 0.82f) {
+                    addOrganicCrowdClusters(segment, -1f, 1, 2, crowdRng)
+                }
+                if (crowdRng.nextFloat() < 0.82f) {
+                    addOrganicCrowdClusters(segment, 1f, 1, 2, crowdRng)
+                }
+            }
         }
 
-        if (i < 7) {
-            segment.props.firstOrNull()?.let { first ->
-                segment.scenery = first.type
-                segment.sceneryX = first.offsetX
-            }
+        if (i <= startCrowdEndIdx) {
             return
         }
-        val reserveInnerShoulder = (i in 0..8) || (i in (finishSegIdx - 7)..(finishSegIdx + 6))
+        val reserveInnerShoulder = (i in 0..(START_LINE_SEG_IDX + 3)) || (i in (finishSegIdx - 7)..(finishSegIdx + 6))
         val hashA = (i * 73 + 19) % 100
         val hashB = (i * 41 + 53) % 100
         val hashC = (i * 97 + 11) % 100
@@ -276,16 +393,11 @@ object TrackGenerator {
                 }
             }
         }
-
-        // Preserve legacy single scenery reference for compatibility
-        segment.props.firstOrNull()?.let { first ->
-            segment.scenery = first.type
-            segment.sceneryX = first.offsetX
-        }
     }
 
     private fun populateRoadPuddles(segment: RoadSegment, theme: TrackTheme, i: Int) {
         if (!theme.hasPuddles) return
+        if (i <= START_LINE_SEG_IDX + 2) return
         // Organic clusters of wet asphalt puddles (3 consecutive segments per curved pool)
         val cluster = i % 19
         if (cluster in 2..4) {
@@ -318,6 +430,12 @@ object TrackGenerator {
 
     fun generateTraffic(theme: TrackTheme, segmentsCount: Int): List<TrafficVehicle> {
         val list = mutableListOf<TrafficVehicle>()
+        val trafficDensity = when (theme) {
+            TrackTheme.ALPINE_VALLEY -> 1.0f
+            TrackTheme.PACIFIC_COAST -> 0.9f
+            TrackTheme.DESERT_CANYON -> 1.1f
+            TrackTheme.NEON_TOKYO -> 1.25f
+        }
         val carColors = listOf(
             0xFFC62828, // Metallic Crimson
             0xFF1565C0, // Deep Cobalt
@@ -345,7 +463,7 @@ object TrackGenerator {
         val maxZ = (segmentsCount - 30) * SEGMENT_LENGTH
 
         while (z < maxZ) {
-            z += 2100f + ((id * 31) % 1750)
+            z += (2100f + ((id * 31) % 1750)) / trafficDensity
             val isOncoming = (id % 2 == 1) && (z >= 4500f)
             val lane = if (isOncoming) 0.52f else -0.52f
             val type = if (id % 11 == 0) {

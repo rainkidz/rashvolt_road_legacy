@@ -1,26 +1,40 @@
-package com.example.game
+﻿package com.example.game
 
+import com.example.data.GarageRepository
 import com.example.data.PlayerProfile
 import com.example.engine.RetroSoundEngine
 import com.example.engine.TrackGenerator
+import com.example.model.BikeModel
 import com.example.model.Biker
 import com.example.model.CarType
 import com.example.model.CombatAction
 import com.example.model.CombatHitEvent
 import com.example.model.CrashType
+import com.example.model.CrossingObstacle
+import com.example.model.CROSSING_COLLISION_HALF_Z
+import com.example.model.CrossingObstacleType
 import com.example.model.HitReactionType
+import com.example.model.RIVAL_TAUNTS
+import com.example.model.RaceMode
+import com.example.model.RivalArchetype
+import com.example.model.rivalArchetypeFor
+import com.example.model.RacePayout
 import com.example.model.RoadSegment
+import com.example.model.WRECK_REPAIR_COST
+import com.example.model.WeaponType
+import com.example.model.computePayout
 import com.example.model.SceneryProp
 import com.example.model.SceneryType
 import com.example.model.TrackTheme
 import com.example.model.TrafficVehicle
-import com.example.model.WeaponType
-import com.example.multiplayer.OnlineMultiplayerManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -28,14 +42,13 @@ class RoadRashGameEngine(
     val theme: TrackTheme,
     private val playerProfile: PlayerProfile,
     private val soundEngine: RetroSoundEngine,
-    val multiplayerManager: OnlineMultiplayerManager? = null
+    val raceMode: RaceMode = RaceMode.CAREER
 ) {
     val segments: List<RoadSegment> = TrackGenerator.generateSegments(theme)
     val finishSegIdx: Int = (segments.size - TrackGenerator.FINISH_RUNOFF_SEGMENTS).coerceAtLeast(10)
     val trackLengthZ: Float = finishSegIdx * TrackGenerator.SEGMENT_LENGTH
+    private val checkpointZs: List<Float> = listOf(trackLengthZ / 3f, trackLengthZ * 2f / 3f)
     val traffic: List<TrafficVehicle> = TrackGenerator.generateTraffic(theme, segments.size)
-
-    val isMultiplayer: Boolean = multiplayerManager != null
 
     private val equippedBikeColor: Long = when (playerProfile.selectedBikeId) {
         "bike_kamikaze_500" -> 0xFF00ACC1
@@ -44,20 +57,42 @@ class RoadRashGameEngine(
         else -> 0xFFD62828 // Classic crimson superbike matching reference art
     }
 
-    // Player Biker (Slot #16 at the rear-most left zig-zag column inside the left lane)
+    // Selected bike chassis stats combined with Garage upgrade levels via single-source-of-truth helpers.
+    // Stock Rat Scrambler 250 at Lv.1 = 190 km/h top speed, accel 35.1, rider HP 109.5, bike armor 115.5.
+    private val equippedBike = GarageRepository.findBike(playerProfile.selectedBikeId)
+    private val handlingSteps = (playerProfile.handlingLevel - 1).coerceIn(0, 4)
+    private val armorSteps = (playerProfile.armorLevel - 1).coerceIn(0, 4)
+    private val nitroSteps = (playerProfile.nitroLevel - 1).coerceIn(0, 4)
+    private val gripSteps = (playerProfile.tireGripLevel - 1).coerceIn(0, 4)
+    private val gearboxSteps = (playerProfile.gearboxLevel - 1).coerceIn(0, 4)
+
+    private val playerTopSpeed: Float = GarageRepository.effectiveTopSpeed(equippedBike, playerProfile)
+    private val playerAccel: Float = GarageRepository.effectiveAccel(equippedBike, playerProfile)
+    private val playerRiderHealth: Float = GarageRepository.effectiveRiderHealth(equippedBike, playerProfile)
+    private val playerBikeDurability: Float = GarageRepository.effectiveBikeDurability(equippedBike, playerProfile)
+    private val playerBaseHandling: Float = GarageRepository.effectiveHandling(equippedBike, playerProfile)
+    private val playerCurveGripCoeff: Float = GarageRepository.effectiveCurveGripCoeff(equippedBike, playerProfile)
+    private val playerBrakeDecel: Float = GarageRepository.effectiveBrakeDecel(equippedBike, playerProfile)
+    private val playerNitroAccelMult: Float = GarageRepository.effectiveNitroAccelMult(playerProfile)
+    private val playerSuspDamp: Float = (1f - handlingSteps * 0.11f).coerceIn(0.55f, 1f)
+    private val playerDamageTakenMult: Float = (1f - armorSteps * 0.08f).coerceIn(0.65f, 1f)
+    private val playerKnockbackResist: Float =
+        (1f - armorSteps * 0.07f - (equippedBike.baseArmor - 70f).coerceAtLeast(0f) * 0.0025f).coerceIn(0.58f, 1f)
+
+    // Player Biker (Slot #16 at back-outer-left of the left-lane-only staggered illegal street-racing grid)
     val playerBiker = Biker(
-        id = multiplayerManager?.localPlayerId ?: "player",
+        id = "player",
         name = playerProfile.playerName,
         isPlayer = true,
         z = 0f,
-        x = -0.76f,
+        x = -0.68f,
         speed = 0f,
-        maxSpeed = 225f + (playerProfile.engineLevel * 15f),
-        accel = 54f + (playerProfile.engineLevel * 6f) + (playerProfile.gearboxLevel * 9f),
-        health = 100f + (playerProfile.armorLevel * 10f),
-        maxHealth = 100f + (playerProfile.armorLevel * 10f),
-        bikeHealth = 100f + (playerProfile.armorLevel * 15f),
-        maxBikeHealth = 100f + (playerProfile.armorLevel * 15f),
+        maxSpeed = playerTopSpeed,
+        accel = playerAccel,
+        health = playerRiderHealth,
+        maxHealth = playerRiderHealth,
+        bikeHealth = playerBikeDurability,
+        maxBikeHealth = playerBikeDurability,
         weapon = playerProfile.selectedWeapon,
         bikeColor = equippedBikeColor,
         suitColor = 0xFF6B3E26, // Classic distressed brown racing leather
@@ -67,6 +102,10 @@ class RoadRashGameEngine(
         leftFootPlant = 1f
     )
 
+    /** Highest speed (KM/H) the player reached this race, including NOS bursts. */
+    val peakSpeedReached: Float
+        get() = playerBiker.peakSpeedReached
+
     // Opponent Bikers
     val opponentBikers: MutableList<Biker> = mutableListOf()
 
@@ -75,8 +114,17 @@ class RoadRashGameEngine(
 
     private val _raceFinished = MutableStateFlow(false)
     val raceFinished = _raceFinished.asStateFlow()
+    var isBusted: Boolean = false
+    val crossingObstacles = mutableListOf<CrossingObstacle>()
 
     var raceTimeSec: Float = 0f
+    var timeAttackRemaining: Float = 45f
+        private set
+    private var nextCheckpoint: Int = 0
+    var dnfReason: String? = null
+        private set
+    var policeFines: Int = 0
+    private var policeFineCharged = false
     var countdownRemainingSec: Float = 3.05f
         private set
     var raceStarted: Boolean = false
@@ -90,6 +138,19 @@ class RoadRashGameEngine(
     private var lastBeepedStage: Int = 4
     private var revIdleClockSec: Float = 0f
 
+    /** True from countdown until all racers pass START_LINE_SEG_IDX (or raceTimeSec < 12f). */
+    val isStartMarshalWaving: Boolean
+        get() {
+            if (!raceStarted || raceTimeSec < 12f) return true
+            val startLineClearZ = TrackGenerator.START_LINE_SEG_IDX * TrackGenerator.SEGMENT_LENGTH + 150f
+            if (playerBiker.z < startLineClearZ) return true
+            for (i in opponentBikers.indices) {
+                val op = opponentBikers[i]
+                if (!op.isPolice && op.z < startLineClearZ) return true
+            }
+            return false
+        }
+
     var targetedOpponent: Biker? = null
     var cameraShake: Float = 0f
     var skyParallaxOffset: Float = 0f
@@ -99,11 +160,20 @@ class RoadRashGameEngine(
     var cameraZoomPunch: Float = 0f
     var cameraFocusOffsetX: Float = 0f
     private var lastBikeBumpTimeSec: Float = -10f
+    private var lastRunOverTimeSec: Float = -10f
+    private var lastPuddleSkidSoundSec: Float = -10f
     private var finishedOrderCount: Int = 0
     private var finishCelebrationTimer: Float = -1f
     private var aiTickFrameCounter: Int = 0
+    private var playerAttackCooldown = 0f
+    private var aiBurstTimer: FloatArray = FloatArray(0)
+    internal var aiTauntCooldowns: FloatArray = FloatArray(0)
+    private var aiBurstCooldown: FloatArray = FloatArray(0)
     private val activeRacersBuffer = ArrayList<Biker>(24)
     private val rankSortBuffer = ArrayList<Biker>(24)
+    private val carHornCooldowns = FloatArray(traffic.size)
+    private val carPlayerHitCooldowns = FloatArray(traffic.size)
+    private val hitSceneryProps = ArrayList<SceneryProp>(16)
 
     // Touch input states
     var steerInput: Float = 0f // -1.0 to 1.0
@@ -129,10 +199,29 @@ class RoadRashGameEngine(
     val effectiveNitroInput: Boolean
         get() = nitroInput || keyNitroInput
 
+    fun resetAllInputs() {
+        steerInput = 0f
+        throttleInput = false
+        brakeInput = false
+        nitroInput = false
+        keySteerInput = 0f
+        keyThrottleInput = false
+        keyBrakeInput = false
+        keyNitroInput = false
+    }
+
     init {
-        setupOpponents()
+        if (raceMode != RaceMode.TIME_ATTACK) setupOpponents()
+        aiBurstTimer = FloatArray(opponentBikers.size)
+        aiBurstCooldown = FloatArray(opponentBikers.size)
+        aiTauntCooldowns = FloatArray(opponentBikers.size)
         updateRankings()
     }
+
+    /** Releases engine resources. Safe to call multiple times. */
+    fun dispose() {
+    }
+
 
     private fun setupOpponents() {
         opponentBikers.clear()
@@ -167,12 +256,24 @@ class RoadRashGameEngine(
             RivalPreset("MAVERICK", 0xFFAD1457, 0xFF2A1220, 0xFFF48FB1, 0xFFEC407A, WeaponType.FISTS)
         )
 
-        // Spacious left-lane zig-zag grid (15 AI slots #1..#15 behind seg 5 start strip z = 765..798; Player is #16 at z=0, x=-0.76)
-        // Odd slots (#1,#3,..,#15) sit on inner-lane right (-0.22f); even slots (#2,#4,..,#14,#16) sit on outer left (-0.76f)
+        // Left-lane-only illegal street-racing starting grid behind START_LINE_SEG_IDX (seg 13, worldZ = 1950f):
+        // 8 rows x 2 staggered sub-columns inside LEFT lane: outer-left x = -0.68f, inner-left x = -0.24f (staggered 110f ahead).
+        // Row spacing = 220f world Z; Slot #1 (pole, inner-left) at z = 1650f down to Slot #15 (inner-left) at z = 110f,
+        // Player #16 cleanly at back-outer-left (x = -0.68f, z = 0f), leaving the right oncoming lane completely open.
+        val rivalTopSpeeds = floatArrayOf(
+            234f, 228f, 223f, 219f, 215f,
+            211f, 207f, 203f, 199f, 196f,
+            193f, 189f, 185f, 182f, 178f
+        )
+
+        val rowSpacingZ = 220f
+        val halfRowStaggerZ = rowSpacingZ * 0.5f
         aiRivals.forEachIndexed { i, preset ->
-            val slotZ = 690f - (i * 46f)
-            val slotX = if ((i % 2) == 0) -0.22f else -0.76f
+            val slotFromBack = 15 - i
+            val slotZ = slotFromBack * halfRowStaggerZ
+            val slotX = if ((slotFromBack % 2) == 1) -0.24f else -0.68f
             val tierFactor = 1f - (i / 14f)
+            val rivalMaxHp = 105f + tierFactor * 20f
             opponentBikers.add(
                 Biker(
                     id = "ai_$i",
@@ -181,12 +282,12 @@ class RoadRashGameEngine(
                     z = slotZ,
                     x = slotX,
                     speed = 0f,
-                    maxSpeed = 216f + tierFactor * 22f + (i % 3) * 3.5f,
-                    accel = 52f + tierFactor * 7f,
-                    health = 92f + (i % 4) * 4f,
-                    maxHealth = 92f + (i % 4) * 4f,
-                    bikeHealth = 100f,
-                    maxBikeHealth = 100f,
+                    maxSpeed = rivalTopSpeeds[i],
+                    accel = 36f + tierFactor * 18f,
+                    health = rivalMaxHp,
+                    maxHealth = rivalMaxHp,
+                    bikeHealth = 110f + tierFactor * 20f,
+                    maxBikeHealth = 110f + tierFactor * 20f,
                     weapon = preset.weapon,
                     bikeColor = preset.bikeColor,
                     suitColor = preset.suitColor,
@@ -198,16 +299,16 @@ class RoadRashGameEngine(
             )
         }
 
-        // Highway Patrol Police Motorcycle already cruising well ahead of the seg 5 start line
+        // Highway Patrol Police Motorcycle already cruising well ahead of the start line (START_LINE_SEG_IDX * 150f = 1950f)
         opponentBikers.add(
             Biker(
                 id = "police_oleary",
                 name = "O'LEARY",
                 isPlayer = false,
-                z = 1650f,
+                z = 2900f,
                 x = -0.52f,
                 speed = 152f,
-                maxSpeed = 248f,
+                maxSpeed = playerBiker.maxSpeed * 1.05f,
                 accel = 65f,
                 health = 130f,
                 maxHealth = 130f,
@@ -317,6 +418,7 @@ class RoadRashGameEngine(
         }
 
         raceTimeSec += dt
+        playerAttackCooldown = max(0f, playerAttackCooldown - dt)
 
         soundEngine.currentSpeedRatio = (playerBiker.speed / playerBiker.maxSpeed).coerceIn(0f, 1.3f)
         soundEngine.isThrottlePressed = effectiveThrottleInput
@@ -324,50 +426,40 @@ class RoadRashGameEngine(
 
         updatePlayerBiker(dt)
 
-        if (isMultiplayer && multiplayerManager != null) {
-            val remotes = multiplayerManager.remotePlayers.value
-            remotes.forEach { (id, netState) ->
-                val existing = opponentBikers.find { it.id == id }
-                if (existing != null) {
-                    existing.z = netState.z
-                    existing.x = netState.x
-                    existing.speed = netState.speed
-                    existing.health = netState.health
-                    existing.combatAction = netState.combatAction
-                } else {
-                    opponentBikers.add(
-                        Biker(
-                            id = id,
-                            name = netState.name,
-                            isPlayer = false,
-                            isOnlinePlayer = true,
-                            z = netState.z,
-                            x = netState.x,
-                            speed = netState.speed,
-                            health = netState.health,
-                            bikeColor = netState.bikeColor,
-                            combatAction = netState.combatAction
-                        )
-                    )
-                }
+        if (raceMode == RaceMode.TIME_ATTACK) {
+            timeAttackRemaining -= dt
+            while (nextCheckpoint < checkpointZs.size && playerBiker.z >= checkpointZs[nextCheckpoint]) {
+                timeAttackRemaining += 35f
+                nextCheckpoint++
             }
-
-            multiplayerManager.sendLocalState(
-                z = playerBiker.z,
-                x = playerBiker.x,
-                speed = playerBiker.speed,
-                health = playerBiker.health,
-                combatAction = playerBiker.combatAction,
-                isWipedOut = playerBiker.combatAction == CombatAction.WIPEOUT,
-                isFinished = playerBiker.finished,
-                finishTime = playerBiker.finishTimeSec
-            )
+            if (timeAttackRemaining <= 0f && dnfReason == null && !playerBiker.finished) {
+                dnfReason = "TIME UP"
+                _raceFinished.value = true
+                return
+            }
         }
 
         updateOpponents(dt)
         resolveBikeToBikeCollisions()
+        resolveRunOverDowned()
         updateTraffic(dt)
         updateCombatTimers(dt)
+        updateHitSceneryProps(dt)
+        updateCrossingObstacles(dt)
+
+        // Track peak speed after all speed modifiers this frame (throttle, NOS, bump boosts)
+        if (playerBiker.speed > playerBiker.peakSpeedReached) {
+            playerBiker.peakSpeedReached = playerBiker.speed
+        if (playerBiker.speed > playerBiker.topSpeedReached) {
+            playerBiker.topSpeedReached = playerBiker.speed
+        }
+        }
+
+        if (dnfReason == null && playerBiker.bikeHealth <= 0f && !playerBiker.finished && playerBiker.finishRank == 0) {
+            dnfReason = "BIKE WRECKED"
+            _raceFinished.value = true
+            return
+        }
 
         val police = opponentBikers.find { it.isPolice }
         soundEngine.isPoliceNear = police != null && abs(police.z - playerBiker.z) < 600f
@@ -386,6 +478,10 @@ class RoadRashGameEngine(
                 playerBiker.wipeoutRiderOffsetX = 0f
                 playerBiker.wipeoutRiderOffsetZ = 0f
                 playerBiker.wipeoutRiderHeight = 0f
+                playerBiker.wipeoutFlingOffsetX = 0f
+                playerBiker.wipeoutFlingVelX = 0f
+                playerBiker.wipeoutFlingHeight = 0f
+                playerBiker.wipeoutFlingVelY = 0f
                 playerBiker.wipeoutTumbleDeg = 0f
                 playerBiker.wipeoutRiderSquashY = 1f
                 playerBiker.wipeoutStandProgress = 0f
@@ -393,13 +489,13 @@ class RoadRashGameEngine(
             }
             playerBiker.combatAction = CombatAction.NONE
             playerBiker.combatTimer = 0f
+            playerBiker.isRemounting = false
+            playerBiker.remountProgress = 0f
             playerBiker.isNitroActive = false
             playerBiker.finished = true
             playerBiker.isBraking = playerBiker.speed > 1.5f
             playerBiker.finishTimeSec = raceTimeSec
-            finishedOrderCount++
-            playerBiker.finishRank = finishedOrderCount
-            playerBiker.rank = finishedOrderCount
+            assignFinishRank(playerBiker)
             playerBiker.finishAnimTimer = 0f
             finishCelebrationTimer = 2.85f
             updateRankings()
@@ -411,6 +507,7 @@ class RoadRashGameEngine(
             if (stoppedAndCelebrated || finishCelebrationTimer <= 0f) {
                 updateRankings()
                 _raceFinished.value = true
+                dispose()
             }
         }
     }
@@ -424,6 +521,7 @@ class RoadRashGameEngine(
             b.isAccelerating = false
             b.offRoadSlipRisk = max(0f, b.offRoadSlipRisk - 4f * dt)
             b.deepLean = max(0f, b.deepLean - 5f * dt)
+            b.driftAmount = max(0f, b.driftAmount - 6f * dt)
             b.staggerDir *= (1f - dt * 6f).coerceIn(0f, 1f)
             b.prevX = b.x
 
@@ -453,6 +551,8 @@ class RoadRashGameEngine(
             }
             b.suspensionBounce = sin(raceTimeSec * (7.5f + speedRatio * 8.5f)) * (0.20f + speedRatio * 0.65f)
             b.inPuddleSpray = max(0f, b.inPuddleSpray - dt * 5f)
+            b.inPuddleTimer = max(0f, b.inPuddleTimer - dt)
+            b.puddleTurnExposure = 0f
             return
         }
 
@@ -462,48 +562,37 @@ class RoadRashGameEngine(
         }
         b.prevX = b.x
 
-        val activeThrottle = effectiveThrottleInput
-        val activeBrake = effectiveBrakeInput
-        val activeNitro = effectiveNitroInput
-        val activeSteer = effectiveSteerInput
+        val isRemounting = b.combatAction == CombatAction.REMOUNTING
+        val activeThrottle = !isRemounting && effectiveThrottleInput
+        val activeBrake = !isRemounting && effectiveBrakeInput
+        val activeNitro = !isRemounting && effectiveNitroInput
+        val activeSteer = if (isRemounting) 0f else effectiveSteerInput
 
-        val nitroDrainRate = (32f - playerProfile.nitroLevel * 2.5f).coerceAtLeast(18f)
-        if (activeNitro && b.nitroFuel > 0f) {
+        val nitroDrainRate = (38f - nitroSteps * 4.5f).coerceAtLeast(18f)
+        val nitroRechargeRate = 3.2f + nitroSteps * 1.4f
+        val nitroBoostMult = 1.18f + nitroSteps * 0.025f
+        val nitroEngageRatio = if (b.isNitroActive) 0.75f else 0.85f
+        val canNitro = b.speed >= b.maxSpeed * nitroEngageRatio
+        // Toggle-style nitro: drop the latch when the tank is empty so it does not re-fire on recharge
+        if (activeNitro && b.nitroFuel <= 0f) nitroInput = false
+        if (activeNitro && !activeBrake && b.nitroFuel > 0f && canNitro) {
             b.isNitroActive = true
             b.nitroFuel = max(0f, b.nitroFuel - nitroDrainRate * dt)
+            if (b.nitroFuel <= 0f) nitroInput = false
             if (Random.nextFloat() < 0.2f) soundEngine.playNitro()
         } else {
             b.isNitroActive = false
-            b.nitroFuel = min(100f, b.nitroFuel + 4.0f * dt)
+            b.nitroFuel = min(100f, b.nitroFuel + nitroRechargeRate * dt)
         }
 
-        val effectiveMaxSpeed = if (b.isNitroActive) b.maxSpeed * 1.24f else b.maxSpeed
+        val effectiveMaxSpeed = if (b.isNitroActive) b.maxSpeed * nitroBoostMult else b.maxSpeed
 
-        if (activeThrottle) {
-            b.speed = min(effectiveMaxSpeed, b.speed + b.accel * dt)
-        } else if (activeBrake) {
-            b.speed = max(0f, b.speed - 165f * dt)
-        } else {
-            b.speed = max(0f, b.speed - 24f * dt)
-        }
-        b.isBraking = activeBrake && !activeThrottle && b.speed > 2f
-        b.isAccelerating = (activeThrottle || b.isNitroActive) && b.speed in 3f..(b.maxSpeed * 0.58f)
-
-        // Smooth 0 KM/H left-foot ground plant & lift onto footpeg as bike starts rolling
-        val targetFootPlant = if (b.speed < 2.0f) {
-            1f
-        } else {
-            (1f - ((b.speed - 2.0f) / 18f)).coerceIn(0f, 1f)
-        }
-        b.leftFootPlant = if (targetFootPlant < b.leftFootPlant) {
-            max(targetFootPlant, b.leftFootPlant - dt * 4.2f)
-        } else {
-            min(targetFootPlant, b.leftFootPlant + dt * 5.5f)
-        }
-
-        // Detect off-road shoulder & small grass/wildflower clumps (non-fatal slip only, never wipeout)
+        // Detect off-road shoulder & small grass/wildflower clumps (non-fatal slip + surface rolling drag, never permanent stall)
         val centerSegIdx = ((b.z / TrackGenerator.SEGMENT_LENGTH).toInt()).coerceIn(0, segments.size - 1)
         val seg = segments[centerSegIdx]
+        val inPuddle = seg.puddles.any { puddle ->
+            abs(b.x - puddle.offsetX) < puddle.widthRatio * 0.8f
+        }
         var touchingSmallPlant = false
         for (sIdx in (centerSegIdx - 1).coerceAtLeast(0)..(centerSegIdx + 1).coerceAtMost(segments.size - 1)) {
             val checkSeg = segments[sIdx]
@@ -522,23 +611,85 @@ class RoadRashGameEngine(
 
         val isOffRoad = abs(b.x) > 1.06f
         b.isOnGrassOrPlant = isOffRoad || touchingSmallPlant
-        if (isOffRoad) {
-            b.speed = max(0f, b.speed - 62f * dt)
-            if (b.speed > 30f) {
-                cameraShake = max(cameraShake, 0.14f)
-            }
-        } else if (touchingSmallPlant) {
-            b.speed = max(0f, b.speed - 26f * dt)
-            if (b.speed > 30f) {
-                cameraShake = max(cameraShake, 0.11f)
-            }
+
+        val offRoadCap = (effectiveMaxSpeed * (0.58f + gripSteps * 0.045f)).coerceAtLeast(95f)
+        val plantCap = (effectiveMaxSpeed * (0.82f + gripSteps * 0.03f)).coerceAtLeast(130f)
+        val surfaceMaxSpeed = when {
+            isOffRoad -> offRoadCap
+            touchingSmallPlant -> plantCap
+            else -> effectiveMaxSpeed
+        }
+        val surfaceAccelMult = when {
+            isOffRoad -> (0.72f + gripSteps * 0.05f).coerceAtMost(0.94f)
+            touchingSmallPlant -> 0.88f
+            else -> 1.0f
         }
 
-        val handlingFactor = 1.66f + (playerProfile.handlingLevel * 0.14f)
-        val steerSpeedScale = if (b.speed < 1.5f) 0f else (0.28f + 0.72f * (b.speed / b.maxSpeed))
-        b.x += activeSteer * steerSpeedScale * handlingFactor * dt
+        // Handbrake drift: brake + steer at speed keeps momentum while turning tighter
+        val isDrifting = activeBrake && !isOffRoad && b.speed > 55f && abs(activeSteer) > 0.25f &&
+            b.combatAction == CombatAction.NONE
+        b.driftAmount += ((if (isDrifting) 1f else 0f) - b.driftAmount) * min(1f, dt * 8f)
+
+        if (activeBrake) {
+            val brakeDecel = if (isDrifting) playerBrakeDecel * 0.35f else playerBrakeDecel
+            b.speed = max(0f, b.speed - brakeDecel * dt)
+        } else if (activeThrottle || b.isNitroActive) {
+            val torqueMult = if (b.speed < b.maxSpeed * 0.55f) {
+                1.12f + gearboxSteps * 0.055f
+            } else {
+                0.88f + gearboxSteps * 0.025f
+            }
+            val nitroAccelBoost = if (b.isNitroActive) playerNitroAccelMult else 1.0f
+            if (b.speed < surfaceMaxSpeed) {
+                b.speed = min(surfaceMaxSpeed, b.speed + b.accel * torqueMult * nitroAccelBoost * surfaceAccelMult * dt)
+            } else {
+                val excessDrag = if (isOffRoad) 46f + (b.speed - surfaceMaxSpeed) * 0.90f else 24f
+                b.speed = max(surfaceMaxSpeed, b.speed - excessDrag * dt)
+            }
+        } else {
+            val coastDrag = when {
+                isOffRoad -> 42f
+                touchingSmallPlant -> 32f
+                else -> 24f
+            }
+            b.speed = max(0f, b.speed - coastDrag * dt)
+        }
+        if (isOffRoad && b.speed > 30f) {
+            cameraShake = max(cameraShake, 0.14f)
+        } else if (touchingSmallPlant && b.speed > 30f) {
+            cameraShake = max(cameraShake, 0.11f)
+        }
+
+        b.isBraking = activeBrake && b.speed > 2f
+        b.isAccelerating = !activeBrake && (activeThrottle || b.isNitroActive) && b.speed in 3f..(b.maxSpeed * 0.58f)
+
+        // Smooth 0 KM/H left-foot ground plant & lift onto footpeg as bike starts rolling
+        val targetFootPlant = if (b.speed < 2.0f) {
+            1f
+        } else {
+            (1f - ((b.speed - 2.0f) / 18f)).coerceIn(0f, 1f)
+        }
+        b.leftFootPlant = if (targetFootPlant < b.leftFootPlant) {
+            max(targetFootPlant, b.leftFootPlant - dt * 4.2f)
+        } else {
+            min(targetFootPlant, b.leftFootPlant + dt * 5.5f)
+        }
+
+        val steerSpeedScale = when {
+            b.speed >= 1.5f -> (0.38f + 0.62f * (b.speed / b.maxSpeed).coerceIn(0f, 1.15f))
+            activeThrottle -> 0.28f
+            else -> 0f
+        }
+        val deepLeanTurnBonus = 1f + b.deepLean * 0.24f
+        val trailBrakeTurnBonus = when {
+            isDrifting -> 1.55f
+            b.isBraking && b.speed > 30f && abs(activeSteer) > 0.25f -> 1.18f
+            else -> 1.0f
+        }
+        val puddleGrip = if (inPuddle) 0.55f else 1f
+        b.x += activeSteer * steerSpeedScale * playerBaseHandling * puddleGrip * deepLeanTurnBonus * trailBrakeTurnBonus * dt
         if (b.combatAction == CombatAction.HIT_STAGGER || b.bumpWobbleTimer > 0f || abs(b.staggerDir) > 0.12f) {
-            b.x += b.staggerDir * 0.28f * dt
+            b.x += b.staggerDir * 0.20f * dt
         }
         b.x = b.x.coerceIn(-2.05f, 2.05f)
 
@@ -547,7 +698,7 @@ class RoadRashGameEngine(
             val turnSharpness = max(abs(activeSteer), abs(b.lean) * 0.85f)
             val speedRatioSlip = (b.speed / b.maxSpeed).coerceIn(0.25f, 1.25f)
             val baseGrassSlip = if (touchingSmallPlant) 0.62f else 0.38f
-            val gripSlipDamp = (1f - (playerProfile.tireGripLevel - 1) * 0.11f).coerceIn(0.55f, 1f)
+            val gripSlipDamp = (1f - gripSteps * 0.12f).coerceIn(0.50f, 1f)
             val targetSlip = ((baseGrassSlip + turnSharpness * 0.44f * speedRatioSlip) * gripSlipDamp).coerceIn(0.22f, 0.96f)
             b.offRoadSlipRisk += (targetSlip - b.offRoadSlipRisk) * min(1f, dt * 6.0f)
 
@@ -559,8 +710,8 @@ class RoadRashGameEngine(
             b.offRoadSlipRisk = max(0f, b.offRoadSlipRisk - 3.0f * dt)
         }
 
-        // Progressive sharp-turn deep-lean animation when holding Left/Right continuously (~0.35s+)
-        if (b.speed > 26f && abs(activeSteer) > 0.35f && b.combatAction == CombatAction.NONE) {
+        // Progressive sharp-turn deep-lean animation when holding Left/Right continuously (~0.22s+) above 36 km/h
+        if (b.speed > 36f && abs(activeSteer) > 0.35f && b.combatAction == CombatAction.NONE) {
             val steerSign = if (activeSteer > 0f) 1f else -1f
             if (steerSign == b.turnHoldDir) {
                 b.turnHoldTimer += dt
@@ -568,7 +719,7 @@ class RoadRashGameEngine(
                 b.turnHoldDir = steerSign
                 b.turnHoldTimer = dt
             }
-            val targetDeep = ((b.turnHoldTimer - 0.35f) / 0.28f).coerceIn(0f, 1f)
+            val targetDeep = ((b.turnHoldTimer - 0.22f) / 0.24f).coerceIn(0f, 1f)
             b.deepLean += (targetDeep - b.deepLean) * min(1f, dt * 7.2f)
         } else {
             b.turnHoldTimer = max(0f, b.turnHoldTimer - dt * 3.5f)
@@ -576,45 +727,157 @@ class RoadRashGameEngine(
             b.deepLean = max(0f, b.deepLean - dt * 5.2f)
         }
 
-        // Smooth banking lean + fishtail slip oscillation + stagger decay
+        // Smooth banking lean + fishtail slip oscillation + puddle hydroplane wobble + stagger decay
         val slipWobble = if (b.offRoadSlipRisk > 0.18f) {
             sin(raceTimeSec * 38f) * 0.34f * b.offRoadSlipRisk
         } else 0f
-        val targetLean = if (b.speed < 2f && b.leftFootPlant > 0.5f) {
+        val puddleWobble = if (b.inPuddleTimer > 0f && b.speed > 25f) {
+            sin(raceTimeSec * 34f) * 0.28f * (b.inPuddleTimer / 0.28f).coerceIn(0.35f, 1f)
+        } else 0f
+        val driftWobble = if (b.driftAmount > 0.05f) {
+            sin(raceTimeSec * 26f) * 0.08f * b.driftAmount
+        } else 0f
+        val targetLean = if (b.speed < 1.5f && b.leftFootPlant > 0.5f) {
             -b.leftFootPlant * 0.06f
         } else {
             val steerDamp = if (b.combatAction == CombatAction.HIT_STAGGER || b.bumpWobbleTimer > 0f) 0.55f else 1f
-            val leanDrive = activeSteer * steerDamp * (0.90f + b.deepLean * 0.30f)
-            (leanDrive + b.staggerDir * 0.68f + slipWobble).coerceIn(-1.25f, 1.25f)
+            val leanDrive = activeSteer * steerDamp * (0.90f + b.deepLean * 0.30f + b.driftAmount * 0.35f)
+            (leanDrive + b.staggerDir * 0.68f + slipWobble + puddleWobble + driftWobble).coerceIn(-1.25f, 1.25f)
         }
-        b.lean += (targetLean - b.lean) * 8.5f * dt
-        b.staggerDir *= (1f - dt * 5f).coerceIn(0f, 1f)
+        val leanResponse = 8.5f + handlingSteps * 1.25f
+        b.lean += (targetLean - b.lean) * min(1f, leanResponse * dt)
+        b.staggerDir *= (1f - dt * 5.8f).coerceIn(0f, 1f)
 
         val speedRatio = (b.speed / b.maxSpeed).coerceIn(0f, 1.3f)
-        val curveGripCoeff = (0.30f - (playerProfile.tireGripLevel - 1) * 0.038f - (playerProfile.handlingLevel - 1) * 0.015f)
-            .coerceAtLeast(0.085f)
-        b.x -= seg.curve * speedRatio * curveGripCoeff * dt
+        b.x -= seg.curve * speedRatio.pow(1.65f) * (playerCurveGripCoeff * 1.48f) * dt
         skyParallaxOffset += seg.curve * speedRatio * dt * 0.085f
 
         val distanceTraveled = (b.speed / 3.6f) * dt * 15f
         b.z += distanceTraveled
 
-        // Wheel phase & gentle organic suspension travel (smooth road feel without buzzing jitter)
+        // Wheel phase & gentle organic suspension travel damped by Handling/Suspension upgrades
         b.wheelPhase = (b.wheelPhase + distanceTraveled * 0.08f) % 100f
-        b.suspensionBounce = sin(raceTimeSec * (7.5f + speedRatio * 8.5f)) * (0.28f + speedRatio * 0.92f)
+        b.suspensionBounce = sin(raceTimeSec * (7.5f + speedRatio * 8.5f)) * (0.28f + speedRatio * 0.92f) * playerSuspDamp
+
+        // Hill-crest airborne wheelie/jump at high speed
+        val prevSeg = segments.getOrNull(centerSegIdx - 1)
+        val nextSeg = segments.getOrNull(centerSegIdx + 1)
+        if (b.airborneHeight <= 0.001f && prevSeg != null && nextSeg != null && b.speed > 110f) {
+            val prevSlope = seg.elevation - prevSeg.elevation
+            val nextSlope = nextSeg.elevation - seg.elevation
+            if (prevSlope > 12f && nextSlope < -6f) {
+                b.airborneVelY = ((b.speed - 110f) / 70f).coerceIn(0.75f, 1.65f) * 2.5f
+                b.airborneGravity = 6.8f
+            }
+        }
+        if (b.airborneHeight > 0f || b.airborneVelY > 0f) {
+            updateBikerAirborne(b, dt, isPlayer = true)
+        }
 
         // Check puddle splash
-        val inPuddle = seg.puddles.any { puddle ->
-            abs(b.x - puddle.offsetX) < puddle.widthRatio * 0.8f
-        }
         if (inPuddle && b.speed > 55f) {
             b.inPuddleSpray = min(1f, b.inPuddleSpray + dt * 6f)
         } else {
             b.inPuddleSpray = max(0f, b.inPuddleSpray - dt * 4f)
         }
 
+        // Realistic water puddle physics: straight = hydroplane wobble + mild drag; turning at speed = slip-out forward tumble
+        updateBikerPuddlePhysics(b, seg, dt, activeSteer, isPlayer = true)
+        if (b.combatAction == CombatAction.WIPEOUT) return
+
         checkBikerTrafficCollision(b, isPlayer = true)
         checkSceneryCollision(b, isPlayer = true)
+    }
+
+    private fun updateBikerAirborne(b: Biker, dt: Float, isPlayer: Boolean) {
+        b.airborneHeight += b.airborneVelY * dt
+        b.airborneVelY -= b.airborneGravity * dt
+        if (b.airborneHeight <= 0f) {
+            b.airborneHeight = 0f
+            b.airborneVelY = 0f
+            b.airborneGravity = 6.8f
+            if (isPlayer) cameraShake = max(cameraShake, 0.16f)
+        }
+    }
+
+    private fun updateBikerPuddlePhysics(
+        b: Biker,
+        seg: RoadSegment,
+        dt: Float,
+        steerMagInput: Float,
+        isPlayer: Boolean
+    ) {
+        if (b.puddleSlipCooldown > 0f) {
+            b.puddleSlipCooldown = max(0f, b.puddleSlipCooldown - dt)
+        }
+
+        val inPuddle = seg.puddles.any { puddle ->
+            abs(b.x - puddle.offsetX) < puddle.widthRatio * 0.8f
+        }
+
+        if (inPuddle && b.speed > 18f) {
+            val enteringPuddle = b.inPuddleTimer <= 0.02f
+            b.inPuddleTimer = 0.28f
+            b.inPuddleSpray = min(1f, b.inPuddleSpray + dt * 6f)
+
+            if (enteringPuddle && b.speed > 55f && (isPlayer || abs(b.z - playerBiker.z) < 360f)) {
+                if (raceTimeSec - lastPuddleSkidSoundSec > 0.45f) {
+                    lastPuddleSkidSoundSec = raceTimeSec
+                    soundEngine.playTireScreech()
+                }
+            }
+
+            if (b.combatAction == CombatAction.REMOUNTING) return
+
+            val isHardTurning = abs(steerMagInput) >= 0.45f || abs(b.lean) >= 0.48f
+            if (isHardTurning && b.speed > 75f) {
+                // Sustained hard turning/leaning in a puddle at speed: accumulate exposure, only slip out after threshold
+                b.puddleTurnExposure += dt
+                val slipDir = if (b.lean >= 0f) 1f else -1f
+                b.x = (b.x + slipDir * 0.28f * dt).coerceIn(-2.05f, 2.05f)
+                b.bumpWobbleTimer = max(b.bumpWobbleTimer, 0.24f)
+                // Gentle hydroplane speed drag (~6-8% over a crossing)
+                b.speed = max(0f, b.speed * (1f - 0.19f * dt))
+                if (isPlayer) {
+                    cameraShake = max(cameraShake, 0.22f)
+                }
+
+                val slipOutThreshold = if (isPlayer) 0.56f + gripSteps * 0.07f else 0.64f
+                if (b.puddleTurnExposure >= slipOutThreshold && b.puddleSlipCooldown <= 0f) {
+                    b.puddleSlipCooldown = if (isPlayer) 3.5f else 6.0f
+                    b.puddleTurnExposure = 0f
+                    if (isPlayer || abs(b.z - playerBiker.z) < 420f) {
+                        soundEngine.playTireScreech()
+                    }
+                    triggerWipeout(
+                        biker = b,
+                        isPlayer = isPlayer,
+                        reason = "TERGELINCIR DI GENANGAN AIR!",
+                        impactX = b.x - slipDir * 0.22f,
+                        attackerName = "Puddle",
+                        isHeavyCollision = false,
+                        preImpactSpeed = b.speed,
+                        crashType = CrashType.ENDO
+                    )
+                    return
+                }
+            } else {
+                // Going straight or mild correction in a puddle: NEVER wipe out — hydroplane wobble + splash + ~6-8% drag
+                b.puddleTurnExposure = max(0f, b.puddleTurnExposure - dt * 2.5f)
+                val wobbleWave = sin(raceTimeSec * 28f + b.id.hashCode())
+                b.x = (b.x + wobbleWave * 0.22f * dt).coerceIn(-2.05f, 2.05f)
+                b.bumpWobbleTimer = max(b.bumpWobbleTimer, 0.20f)
+                // Gentle ~7% speed drag over a typical ~0.35s puddle crossing
+                b.speed = max(0f, b.speed * (1f - 0.20f * dt))
+                if (isPlayer && b.speed > 35f) {
+                    cameraShake = max(cameraShake, 0.14f)
+                }
+            }
+        } else {
+            b.inPuddleTimer = max(0f, b.inPuddleTimer - dt)
+            b.inPuddleSpray = max(0f, b.inPuddleSpray - dt * 4f)
+            b.puddleTurnExposure = max(0f, b.puddleTurnExposure - dt * 2.5f)
+        }
     }
 
     private fun updateOpponents(dt: Float) {
@@ -623,7 +886,12 @@ class RoadRashGameEngine(
 
         for (i in opponentBikers.indices) {
             val op = opponentBikers[i]
-            if (op.isOnlinePlayer) continue
+
+            if (aiTauntCooldowns[i] > 0f) aiTauntCooldowns[i] = max(0f, aiTauntCooldowns[i] - dt)
+            if (op.tauntTimer > 0f) {
+                op.tauntTimer = max(0f, op.tauntTimer - dt)
+                if (op.tauntTimer <= 0f) op.speechTaunt = null
+            }
 
             if (op.finished) {
                 op.finishAnimTimer += dt
@@ -669,6 +937,8 @@ class RoadRashGameEngine(
                 val opSpeedRatio = (op.speed / op.maxSpeed).coerceIn(0f, 1.2f)
                 op.suspensionBounce = sin(raceTimeSec * 9f + op.id.hashCode()) * (0.18f + opSpeedRatio * 0.48f)
                 op.inPuddleSpray = max(0f, op.inPuddleSpray - dt * 5f)
+                op.inPuddleTimer = max(0f, op.inPuddleTimer - dt)
+                op.puddleTurnExposure = 0f
                 continue
             }
 
@@ -678,6 +948,9 @@ class RoadRashGameEngine(
             }
             op.prevX = op.x
 
+            if (op.staggerTimer > 0f) {
+                op.staggerTimer = max(0f, op.staggerTimer - dt)
+            }
             if (op.aiAttackCooldown > 0f) {
                 op.aiAttackCooldown = max(0f, op.aiAttackCooldown - dt)
             }
@@ -694,11 +967,66 @@ class RoadRashGameEngine(
             }
 
             val prevX = op.x
-            var targetSpeed = op.maxSpeed * (0.86f + ((abs(op.id.hashCode()) % 13) / 100f))
-            if (!op.isPolice && op.z < playerZ - 260f) {
-                targetSpeed *= 1.08f
+            val difficulty = themeDifficulty(theme)
+            val paceJitter = 0.985f + 0.025f * sin(raceTimeSec * 0.65f + i * 1.37f)
+            var targetSpeed = if (op.isPolice) {
+                op.maxSpeed * 0.94f
+            } else {
+                playerBiker.maxSpeed * aiPaceFactor(i, opponentBikers.size) * difficulty * paceJitter
+            }
+
+            // Road Rash brawl pace-matching: rivals within close range of the player match speed slightly to trade blows
+            if (!op.isPolice &&
+                !playerBiker.finished &&
+                playerBiker.combatAction != CombatAction.WIPEOUT &&
+                playerBiker.combatAction != CombatAction.REMOUNTING &&
+                playerBiker.speed > 70f &&
+                abs(op.z - playerZ) < 155f &&
+                abs(op.maxSpeed - playerBiker.speed) < 32f
+            ) {
+                val duelSpeed = (playerBiker.speed + 3f).coerceIn(op.maxSpeed * 0.88f, op.maxSpeed * 1.04f)
+                targetSpeed = targetSpeed * 0.45f + duelSpeed * 0.55f
+            }
+
+            if (op.z > playerZ + 900f) {
+                targetSpeed *= 0.93f
+            }
+            if (!op.isPolice && op.z < playerZ - 700f) {
+                targetSpeed *= 1.05f
             } else if (op.isPolice && abs(op.z - playerZ) < 520f) {
                 targetSpeed *= 1.05f
+                op.weapon = WeaponType.BATON
+                if (playerBiker.combatAction == CombatAction.WIPEOUT &&
+                    !playerBiker.finished &&
+                    !_raceFinished.value &&
+                    op.combatAction != CombatAction.WIPEOUT &&
+                    abs(op.z - playerZ) < 42f &&
+                    abs(op.x - playerBiker.x) < 0.78f
+                ) {
+                    op.speed = 0f
+                    op.isBraking = true
+                    isBusted = true
+                    dnfReason = "BUSTED"
+                    playerBiker.finished = true
+                    playerBiker.finishTimeSec = raceTimeSec
+                    playerBiker.finishRank = opponentBikers.count { !it.isPolice } + 1
+                    _raceFinished.value = true
+                }
+            }
+            if (op.staggerTimer > 0f) {
+                targetSpeed *= 0.92f
+            }
+            if (!op.isPolice) {
+                if (aiBurstTimer[i] > 0f) aiBurstTimer[i] = max(0f, aiBurstTimer[i] - dt)
+                if (aiBurstCooldown[i] > 0f) aiBurstCooldown[i] = max(0f, aiBurstCooldown[i] - dt)
+                if (op.z < playerZ - 650f && aiBurstCooldown[i] <= 0f) {
+                    aiBurstTimer[i] = 1.6f
+                    aiBurstCooldown[i] = 7f
+                }
+                if (aiBurstTimer[i] > 0f) {
+                    targetSpeed *= 1.12f
+                    op.isNitroActive = true
+                }
             }
             if (op.isPolice && op.z >= trackLengthZ + 360f) {
                 targetSpeed = 0f
@@ -740,7 +1068,7 @@ class RoadRashGameEngine(
             ) {
                 val dzP = abs(playerBiker.z - op.z)
                 if (dzP < 260f) {
-                    minRivalScore = dzP + abs(playerBiker.x - op.x) * 230f
+                    minRivalScore = dzP * 0.78f + abs(playerBiker.x - op.x) * 200f
                     nearestRival = playerBiker
                 }
             }
@@ -764,8 +1092,8 @@ class RoadRashGameEngine(
             val isStaggered = op.combatAction == CombatAction.HIT_STAGGER || abs(op.staggerDir) > 0.16f
             val isBumped = op.bumpWobbleTimer > 0f
             if (isStaggered || isBumped) {
-                // Real lateral knock-drift and wobble when bumped or struck
-                op.x += op.staggerDir * 0.56f * dt
+                // Controlled lateral knock-drift and wobble when bumped or struck
+                op.x += op.staggerDir * 0.34f * dt
             }
 
             if (op.combatAction != CombatAction.HIT_STAGGER && !isBumped) {
@@ -780,6 +1108,8 @@ class RoadRashGameEngine(
                     val dodgeRate = if (threatCar.isOncoming) 1.35f else 1.05f
                     op.x += avoidDir * dodgeRate * dt
                 } else if (op.combatAction == CombatAction.NONE && nearestRival != null) {
+                    val archetype = rivalArchetypeFor(op.id)
+                    val rangeScale = if (archetype == RivalArchetype.AGGRESSIVE) 1.25f else 1f
                     val dz = nearestRival.z - op.z
                     val dx = nearestRival.x - op.x
                     val absDx = abs(dx)
@@ -793,16 +1123,17 @@ class RoadRashGameEngine(
                             else -> 1f
                         }
                         op.x += passDir * 0.84f * dt
-                    } else if (dz in -22f..40f && absDx in 0.155f..0.34f && abs(op.speed - nearestRival.speed) < 55f) {
+                    } else if (dz in (-22f * rangeScale)..(40f * rangeScale) && absDx in 0.155f..(0.34f * rangeScale) && abs(op.speed - nearestRival.speed) < 55f) {
                         // Visible side-by-side melee range: hold shoulder-to-shoulder & wind up telegraphed punch/kick
-                        if (op.aiAttackCooldown <= 0f && Random.nextFloat() < 0.055f) {
-                            startAiAttack(op, nearestRival)
-                            op.aiAttackCooldown = 1.35f + Random.nextFloat() * 0.95f
+                        if (canAiInitiateAttack(op) && Random.nextFloat() < 0.055f) {
+                            startAiAttack(op, nearestRival, i)
+                            val cooldownScale = if (rivalArchetypeFor(op.id) == RivalArchetype.AGGRESSIVE) 0.8f else 1f
+                            op.aiAttackCooldown = (1.35f + Random.nextFloat() * 0.95f) * cooldownScale
                         } else if (absDx > 0.25f) {
                             op.x += (if (dx > 0f) 0.42f else -0.42f) * dt
                         }
-                    } else if (abs(dz) < 245f && absDx > 0.34f) {
-                        val closeRate = if (op.isPolice) 0.92f else 0.72f
+                    } else if (abs(dz) < 260f && absDx > 0.34f) {
+                        val closeRate = if (op.isPolice) 0.96f else 0.78f
                         op.x += (if (dx > 0f) closeRate else -closeRate) * dt
                     }
                 } else if (op.combatAction == CombatAction.NONE) {
@@ -811,18 +1142,24 @@ class RoadRashGameEngine(
                 }
             }
 
-            val maxLateral = if (isStaggered || isBumped) 1.82f else 0.98f
+            val maxLateral = if (isStaggered || isBumped) 1.65f else 0.98f
             op.x = op.x.coerceIn(-maxLateral, maxLateral)
             val dxRate = ((op.x - prevX) / dt).coerceIn(-1.5f, 1.5f)
             val segIdx = ((op.z / TrackGenerator.SEGMENT_LENGTH).toInt()).coerceIn(0, segments.size - 1)
             val curveLean = (segments[segIdx].curve * 0.14f).coerceIn(-0.5f, 0.5f)
-            val targetLean = (dxRate * 0.55f + curveLean + op.staggerDir * 1.10f).coerceIn(-1.25f, 1.25f)
+            val puddleWobble = if (op.inPuddleTimer > 0f && op.speed > 25f) {
+                sin(raceTimeSec * 34f + op.id.hashCode()) * 0.24f * (op.inPuddleTimer / 0.28f).coerceIn(0.35f, 1f)
+            } else 0f
+            val targetLean = (dxRate * 0.55f + curveLean + op.staggerDir * 0.95f + puddleWobble).coerceIn(-1.25f, 1.25f)
             op.lean += (targetLean - op.lean) * 7f * dt
-            op.staggerDir *= (1f - dt * 3.4f).coerceIn(0f, 1f)
+            op.staggerDir *= (1f - dt * 4.2f).coerceIn(0f, 1f)
 
             val distance = (op.speed / 3.6f) * dt * 15f
             val maxRunoffZ = (segments.size - 1) * TrackGenerator.SEGMENT_LENGTH - 30f
             op.z = min(maxRunoffZ, op.z + distance)
+            if (op.airborneHeight > 0f || op.airborneVelY > 0f) {
+                updateBikerAirborne(op, dt, isPlayer = false)
+            }
             if (op.speed > 0.5f) {
                 op.wheelPhase = (op.wheelPhase + distance * 0.08f) % 100f
             }
@@ -835,8 +1172,8 @@ class RoadRashGameEngine(
                 min(targetOpFootPlant, op.leftFootPlant + dt * 5.5f)
             }
 
-            val inPuddle = segments[segIdx].puddles.any { abs(op.x - it.offsetX) < it.widthRatio * 0.8f }
-            op.inPuddleSpray = if (inPuddle && op.speed > 55f) min(1f, op.inPuddleSpray + dt * 5f) else max(0f, op.inPuddleSpray - dt * 4f)
+            updateBikerPuddlePhysics(op, segments[segIdx], dt, dxRate, isPlayer = false)
+            if (op.combatAction == CombatAction.WIPEOUT) continue
 
             checkBikerTrafficCollision(op, isPlayer = false)
             checkSceneryCollision(op, isPlayer = false)
@@ -845,9 +1182,7 @@ class RoadRashGameEngine(
                 op.finished = true
                 op.isBraking = op.speed > 1.5f
                 op.finishTimeSec = raceTimeSec
-                finishedOrderCount++
-                op.finishRank = finishedOrderCount
-                op.rank = finishedOrderCount
+                assignFinishRank(op)
                 op.finishAnimTimer = 0f
                 op.combatAction = CombatAction.NONE
                 op.combatTimer = 0f
@@ -873,8 +1208,15 @@ class RoadRashGameEngine(
             if (car.crashImpactTimer > 0f) {
                 car.crashImpactTimer = max(0f, car.crashImpactTimer - dt)
             }
+            if (carHornCooldowns[i] > 0f) {
+                carHornCooldowns[i] = max(0f, carHornCooldowns[i] - dt)
+            }
+            if (carPlayerHitCooldowns[i] > 0f) {
+                carPlayerHitCooldowns[i] = max(0f, carPlayerHitCooldowns[i] - dt)
+            }
 
             val prevCarX = car.x
+            val prevCarZ = car.z
             if (car.isCrashed) {
                 car.speed = 0f
                 car.isTrafficBraking = true
@@ -883,8 +1225,25 @@ class RoadRashGameEngine(
                 car.isAbortingOvertake = false
                 car.brakeDive += (0.38f - car.brakeDive) * min(1f, dt * 6f)
                 car.steerYaw *= (1f - dt * 4f).coerceIn(0f, 1f)
+                car.visualTurnYaw *= (1f - dt * 5f).coerceIn(0f, 1f)
+                car.bodyRollDeg *= (1f - dt * 6f).coerceIn(0f, 1f)
+                car.brakeSmokeTimer = max(0f, car.brakeSmokeTimer - dt)
+                car.inPuddleSpray = max(0f, car.inPuddleSpray - dt * 4f)
+                if (car.crashImpactTimer > 0.5f) {
+                    val crashedSegIdx = ((car.z / TrackGenerator.SEGMENT_LENGTH).toInt()).coerceIn(0, segments.size - 1)
+                    checkTrafficSpectatorCollision(car, crashedSegIdx)
+                }
                 continue
             }
+
+            val travelSign = if (car.isOncoming) -1f else 1f
+            val downedBlocker = blockingDownedBiker(car, travelSign)
+            val downedAheadDz = if (downedBlocker != null) {
+                (downedBlocker.z - car.z) * travelSign
+            } else {
+                Float.MAX_VALUE
+            }
+            val downedBlockingAhead = downedBlocker != null
 
             if (car.brakeStopTimer > 0f) {
                 car.brakeStopTimer = max(0f, car.brakeStopTimer - dt)
@@ -902,7 +1261,6 @@ class RoadRashGameEngine(
                 car.isAbortingOvertake = false
                 car.steerYaw += (0f - car.steerYaw) * min(1f, dt * 6f)
             } else {
-                val travelSign = if (car.isOncoming) -1f else 1f
                 val baseSpeedMag = abs(car.baseSpeed)
                 val curSpeedMag = abs(car.speed)
                 val passLaneX = if (car.isOncoming) -0.22f else 0.24f
@@ -984,7 +1342,8 @@ class RoadRashGameEngine(
                     else -> 0
                 }
                 val dxRate = ((car.x - prevCarX) / dt.coerceAtLeast(0.001f)).coerceIn(-1.4f, 1.4f)
-                val targetSteerYaw = (dxRate * 0.72f + car.turnSignalDir * 0.14f).coerceIn(-0.95f, 0.95f)
+                val speedYawScale = (abs(car.speed) / 65f).coerceIn(0f, 1f)
+                val targetSteerYaw = ((dxRate * 0.72f + car.turnSignalDir * 0.14f) * speedYawScale).coerceIn(-0.95f, 0.95f)
                 car.steerYaw += (targetSteerYaw - car.steerYaw) * min(1f, dt * 8.0f)
 
                 // Re-evaluate vehicle ahead in current path
@@ -1001,6 +1360,31 @@ class RoadRashGameEngine(
                     }
                 }
 
+                // Condition A: Same-direction car detects player ahead in its lane -> horn + smooth emergency brake/stop
+                val playerAheadDz = playerBiker.z - car.z
+                val laneOverlapThreshold = trafficHalfWidth(car.type) + 0.14f
+                val playerBlockingAhead = !car.isOncoming &&
+                    !playerBiker.finished &&
+                    playerAheadDz in 42f..520f &&
+                    abs(playerBiker.x - car.x) < laneOverlapThreshold
+                val stopGapZ = trafficHalfLengthZ(car.type) + 38f
+
+                if (playerBlockingAhead) {
+                    val closingSpeed = curSpeedMag - playerBiker.speed
+                    val shouldHonk = (playerAheadDz in 95f..520f && closingSpeed > 5f) ||
+                        (playerAheadDz < 240f && playerBiker.speed < 18f && curSpeedMag > 4f)
+                    if (shouldHonk && carHornCooldowns[i] <= 0f) {
+                        soundEngine.playCarHorn(durationSec = 0.95f, cooldownMs = 1350L)
+                        if (closingSpeed > 32f && playerAheadDz < 320f) {
+                            soundEngine.playTireScreech()
+                        }
+                        carHornCooldowns[i] = 2.6f
+                    }
+                    if (closingSpeed > 14f && curSpeedMag > 12f) {
+                        car.brakeSmokeTimer = max(car.brakeSmokeTimer, 0.42f)
+                    }
+                }
+
                 if (car.isAbortingOvertake) {
                     // Emergency defensive braking to drop cleanly behind the vehicle in home lane
                     val abortTargetMag = max(0f, min(sideHomeBlockerSpeedMag * 0.45f, curSpeedMag) - 12f)
@@ -1008,31 +1392,89 @@ class RoadRashGameEngine(
                     car.speed = travelSign * newMag
                     car.isTrafficBraking = true
                     car.brakeDive += (0.92f - car.brakeDive) * min(1f, dt * 10f)
-                } else if (blockingCar != null) {
-                    val isLargeLeadOrSelf = car.type == CarType.TRUCK || blockingCar.type == CarType.TRUCK ||
-                        car.type == CarType.MINIBUS || blockingCar.type == CarType.MINIBUS
-                    val minFollowGap = if (isLargeLeadOrSelf) 158f else 132f
-                    val leadSpeedMag = abs(blockingCar.speed)
-                    val desiredSpeedMag = if (blockingDist <= minFollowGap + 24f) {
-                        max(0f, leadSpeedMag * 0.90f)
-                    } else {
-                        val t = ((blockingDist - (minFollowGap + 24f)) / (440f - (minFollowGap + 24f))).coerceIn(0f, 1f)
-                        leadSpeedMag + (baseSpeedMag - leadSpeedMag) * t
+                } else if (blockingCar != null || playerBlockingAhead || downedBlockingAhead) {
+                    var desiredSpeedMag = baseSpeedMag
+                    var minBlockerDist = 520f
+                    var isHoldingStopped = false
+
+                    if (blockingCar != null) {
+                        val isLargeLeadOrSelf = car.type == CarType.TRUCK || blockingCar.type == CarType.TRUCK ||
+                            car.type == CarType.MINIBUS || blockingCar.type == CarType.MINIBUS
+                        val minFollowGap = if (isLargeLeadOrSelf) 158f else 132f
+                        val leadSpeedMag = abs(blockingCar.speed)
+                        val carDesired = if (blockingDist <= minFollowGap + 24f) {
+                            max(0f, leadSpeedMag * 0.90f)
+                        } else {
+                            val t = ((blockingDist - (minFollowGap + 24f)) / (440f - (minFollowGap + 24f))).coerceIn(0f, 1f)
+                            leadSpeedMag + (baseSpeedMag - leadSpeedMag) * t
+                        }
+                        if (carDesired < desiredSpeedMag) {
+                            desiredSpeedMag = carDesired
+                        }
+                        if (blockingDist < minBlockerDist) {
+                            minBlockerDist = blockingDist
+                        }
+                        if (leadSpeedMag < 8f && blockingDist < minFollowGap + 45f) {
+                            isHoldingStopped = true
+                        }
                     }
-                    if (curSpeedMag > desiredSpeedMag + 2.5f) {
-                        val urgency = (1f - (blockingDist / 440f).coerceIn(0f, 1f))
-                        val decel = (175f + urgency * 185f) * dt
+
+                    if (playerBlockingAhead) {
+                        val playerDesired = if (playerAheadDz <= stopGapZ + 25f) {
+                            if (playerBiker.speed < 4f) 0f else max(0f, playerBiker.speed - 3f)
+                        } else {
+                            val t = ((playerAheadDz - (stopGapZ + 25f)) / (520f - (stopGapZ + 25f))).coerceIn(0f, 1f)
+                            playerBiker.speed + (baseSpeedMag - playerBiker.speed) * t
+                        }
+                        if (playerDesired < desiredSpeedMag) {
+                            desiredSpeedMag = playerDesired
+                        }
+                        if (playerAheadDz < minBlockerDist) {
+                            minBlockerDist = playerAheadDz
+                        }
+                        if (playerBiker.speed < 12f && playerAheadDz < stopGapZ + 55f) {
+                            isHoldingStopped = true
+                        }
+                    }
+
+                    if (downedBlockingAhead) {
+                        val downedHoldGap = stopGapZ + 100f
+                        val downedDesired = if (downedAheadDz <= downedHoldGap) {
+                            0f
+                        } else {
+                            val t = ((downedAheadDz - downedHoldGap) / (520f - downedHoldGap)).coerceIn(0f, 1f)
+                            baseSpeedMag * t
+                        }
+                        if (downedDesired < desiredSpeedMag) {
+                            desiredSpeedMag = downedDesired
+                        }
+                        if (downedAheadDz < minBlockerDist) {
+                            minBlockerDist = downedAheadDz
+                        }
+                        if (downedAheadDz < stopGapZ + 55f) {
+                            isHoldingStopped = true
+                        }
+                    }
+
+                    if (curSpeedMag > desiredSpeedMag + 1.5f) {
+                        val urgency = (1f - ((minBlockerDist - stopGapZ) / (520f - stopGapZ)).coerceIn(0f, 1f))
+                        val decel = (185f + urgency * 235f) * dt
                         val newMag = max(desiredSpeedMag, curSpeedMag - decel)
                         car.speed = travelSign * newMag
                         car.isTrafficBraking = true
-                        val targetDive = ((curSpeedMag - desiredSpeedMag) / 48f).coerceIn(0.24f, 0.88f)
-                        car.brakeDive += (targetDive - car.brakeDive) * min(1f, dt * 8f)
-                    } else {
-                        val newMag = min(desiredSpeedMag, curSpeedMag + 78f * dt)
+                        val targetDive = ((curSpeedMag - desiredSpeedMag) / 45f).coerceIn(0.28f, 0.95f)
+                        car.brakeDive += (targetDive - car.brakeDive) * min(1f, dt * 9f)
+                    } else if (curSpeedMag < desiredSpeedMag - 1.5f) {
+                        val newMag = min(desiredSpeedMag, curSpeedMag + 72f * dt)
                         car.speed = travelSign * newMag
-                        car.isTrafficBraking = leadSpeedMag < 8f && blockingDist < minFollowGap + 45f
+                        car.isTrafficBraking = isHoldingStopped
                         val restDive = if (car.isTrafficBraking) 0.28f else 0f
                         car.brakeDive += (restDive - car.brakeDive) * min(1f, dt * 5f)
+                    } else {
+                        car.speed = travelSign * desiredSpeedMag
+                        car.isTrafficBraking = isHoldingStopped
+                        val restDive = if (car.isTrafficBraking) 0.30f else 0f
+                        car.brakeDive += (restDive - car.brakeDive) * min(1f, dt * 6f)
                     }
                 } else {
                     val newMag = if (curSpeedMag < baseSpeedMag) {
@@ -1048,6 +1490,101 @@ class RoadRashGameEngine(
 
             val dist = (car.speed / 3.6f) * dt * 15f
             car.z += dist
+
+            // Solid stop line: never let a car roll through a fallen bike and rider
+            if (downedBlocker != null) {
+                val downedStopGap = trafficHalfLengthZ(car.type) + 38f
+                if ((downedBlocker.z - car.z) * travelSign < downedStopGap) {
+                    car.z = downedBlocker.z - travelSign * downedStopGap
+                    car.speed = 0f
+                }
+            }
+
+            // Condition B: Solid rear-end collision / ram if a same-direction car reaches the player from behind
+            resolveSameDirectionRearEndWithPlayer(car, i, prevCarZ)
+
+            val absSpeed = abs(car.speed)
+            if (absSpeed < 8f) {
+                car.steerYaw *= (1f - dt * 6f).coerceIn(0f, 1f)
+                car.visualTurnYaw *= (1f - dt * 5f).coerceIn(0f, 1f)
+            }
+            if (absSpeed > 0.5f) {
+                car.wheelPhase = (car.wheelPhase + abs(dist) * 0.10f) % 1000f
+            }
+            if (absSpeed >= 2f) {
+                val suspRate = 6.5f + (absSpeed / 90f).coerceIn(0f, 1.5f) * 7.5f
+                car.suspensionPhase = (car.suspensionPhase + dt * suspRate) % (Math.PI.toFloat() * 200f)
+            }
+
+            // Lookahead road curvature (segIdx + up to 2 segments ahead along car's travel direction)
+            val carSegIdx = ((car.z / TrackGenerator.SEGMENT_LENGTH).toInt()).coerceIn(0, segments.size - 1)
+            val midSegIdx = if (car.isOncoming) {
+                (carSegIdx - 1).coerceAtLeast(0)
+            } else {
+                (carSegIdx + 1).coerceAtMost(segments.size - 1)
+            }
+            val aheadSegIdx = if (car.isOncoming) {
+                (carSegIdx - 2).coerceAtLeast(0)
+            } else {
+                (carSegIdx + 2).coerceAtMost(segments.size - 1)
+            }
+            val lookaheadCurve = segments[carSegIdx].curve * 0.45f +
+                segments[midSegIdx].curve * 0.35f +
+                segments[aheadSegIdx].curve * 0.20f
+
+            val maxRoll: Float
+            val rollSpring: Float
+            when (car.type) {
+                CarType.SPORTS_CAR -> {
+                    maxRoll = 1.8f
+                    rollSpring = 10.5f
+                }
+                CarType.SEDAN, CarType.TAXI, CarType.POLICE_CRUISER -> {
+                    maxRoll = 3.2f
+                    rollSpring = 8.0f
+                }
+                CarType.SUV, CarType.PICKUP -> {
+                    maxRoll = 4.6f
+                    rollSpring = 6.5f
+                }
+                CarType.MINIBUS, CarType.TRUCK -> {
+                    maxRoll = 6.0f
+                    rollSpring = 5.2f
+                }
+            }
+
+            // Centrifugal roll tilts AWAY from the turn direction in screen space:
+            // lookaheadCurve > 0 curves road right (+X), pushing both forward (+Z) and oncoming (-Z) chassis left (-X);
+            // steerYaw > 0 steers right (+X), pushing chassis left (-X).
+            val curveSpeedScale = (absSpeed / 85f).coerceIn(0f, 1.15f)
+            val steerSpeedScale = (absSpeed / 60f).coerceIn(0f, 1.10f)
+            val curveRollG = (lookaheadCurve / 3.5f) * curveSpeedScale
+            val steerRollG = car.steerYaw * steerSpeedScale
+            val targetBodyRollDeg = (-(curveRollG * 0.85f + steerRollG * 0.80f) * maxRoll)
+                .coerceIn(-maxRoll, maxRoll)
+            car.bodyRollDeg += (targetBodyRollDeg - car.bodyRollDeg) * min(1f, dt * rollSpring)
+
+            if (car.brakeStopTimer > 0f ||
+                car.isAbortingOvertake ||
+                (car.isTrafficBraking && absSpeed > 25f)
+            ) {
+                car.brakeSmokeTimer = max(car.brakeSmokeTimer, 0.32f)
+            } else {
+                car.brakeSmokeTimer = max(0f, car.brakeSmokeTimer - dt)
+            }
+
+            val carInPuddle = segments[carSegIdx].puddles.any { puddle ->
+                abs(car.x - puddle.offsetX) < puddle.widthRatio * 0.85f
+            }
+            car.inPuddleSpray = if (carInPuddle && absSpeed > 28f) {
+                min(1f, car.inPuddleSpray + dt * 6f)
+            } else {
+                max(0f, car.inPuddleSpray - dt * 4f)
+            }
+
+            if (absSpeed > 8f) {
+                checkTrafficSpectatorCollision(car, carSegIdx)
+            }
         }
 
         // Resolve non-penetration across BOTH same-direction traffic and opposite-direction head-on/overlap impacts
@@ -1107,17 +1644,20 @@ class RoadRashGameEngine(
             }
         }
 
-        // Recycle passed oncoming traffic (only once well behind player so crashes remain real obstacles ahead)
+        // Recycle passed traffic of both directions (only once well behind player so crashes remain real obstacles ahead)
         for (i in traffic.indices) {
             val car = traffic[i]
             val behindCutoff = if (car.isCrashed) playerZ - 700f else playerZ - 550f
-            if (car.isOncoming && car.brakeStopTimer <= 0f && car.z < behindCutoff && playerZ < recycleCutoffZ) {
-                var spawnZ = (playerZ + 8200f + (car.id % 9) * 550f).coerceAtMost(maxSafeZ)
+            if (car.brakeStopTimer <= 0f && car.z < behindCutoff && playerZ < recycleCutoffZ) {
+                val baseOffset = if (car.isOncoming) 8200f else 5200f
+                val spread = if (car.isOncoming) 550f else 400f
+                val minGap = if (car.isOncoming) 6500f else 3200f
+                var spawnZ = (playerZ + baseOffset + (car.id % 9) * spread).coerceAtMost(maxSafeZ)
                 for (j in traffic.indices) {
                     if (j == i) continue
                     val other = traffic[j]
-                    if (other.isOncoming && abs(other.z - spawnZ) < 180f) {
-                        spawnZ = (spawnZ - 220f).coerceAtLeast(playerZ + 6500f)
+                    if (other.isOncoming == car.isOncoming && abs(other.z - spawnZ) < 180f) {
+                        spawnZ = (spawnZ - 220f).coerceAtLeast(playerZ + minGap)
                     }
                 }
                 car.z = spawnZ
@@ -1135,8 +1675,324 @@ class RoadRashGameEngine(
                 car.crashSparkSide = 0f
                 car.isAbortingOvertake = false
                 car.steerYaw = 0f
+                car.visualTurnYaw = 0f
+                car.wheelPhase = 0f
+                car.suspensionPhase = car.id * 1.7f
+                car.bodyRollDeg = 0f
+                car.brakeSmokeTimer = 0f
+                car.inPuddleSpray = 0f
+                carHornCooldowns[i] = 0f
+                carPlayerHitCooldowns[i] = 0f
             }
         }
+    }
+
+    private fun blockingDownedBiker(car: TrafficVehicle, travelSign: Float): Biker? {
+        val laneHalfWidth = trafficHalfWidth(car.type) + 0.14f
+        var best: Biker? = null
+        var bestDist = Float.MAX_VALUE
+        for (k in 0..opponentBikers.size) {
+            val b = if (k == 0) playerBiker else opponentBikers[k - 1]
+            if (b.finished) continue
+            if (b.combatAction != CombatAction.WIPEOUT && b.combatAction != CombatAction.REMOUNTING) continue
+            val relAhead = (b.z - car.z) * travelSign
+            if (relAhead !in 1f..520f || relAhead >= bestDist) continue
+            // The bike slides and the rider tumbles offset from the engine position; either blocks the lane
+            val bikeX = b.x + b.wipeoutBikeSlideX
+            val riderX = b.x + b.wipeoutRiderOffsetX
+            if (abs(bikeX - car.x) < laneHalfWidth || abs(riderX - car.x) < laneHalfWidth) {
+                best = b
+                bestDist = relAhead
+            }
+        }
+        return best
+    }
+
+    private fun checkTrafficSpectatorCollision(car: TrafficVehicle, carSegIdx: Int) {
+        val minSeg = (carSegIdx - 1).coerceAtLeast(0)
+        val maxSeg = (carSegIdx + 1).coerceAtMost(segments.size - 1)
+        val carHalfZ = trafficHalfLengthZ(car.type) + 14f
+        val carHalfW = trafficHalfWidth(car.type)
+
+        for (segIdx in minSeg..maxSeg) {
+            val seg = segments[segIdx]
+            if (abs(seg.worldZ - car.z) > carHalfZ) continue
+            for (prop in seg.props) {
+                if (!isSpectatorProp(prop.type) || prop.isHit) continue
+                val specHalfW = if (prop.type == SceneryType.SPECTATOR_CROWD) {
+                    0.24f * prop.scaleVar.coerceIn(0.8f, 1.3f)
+                } else {
+                    0.14f
+                }
+                if (abs(car.x - prop.offsetX) < specHalfW + carHalfW) {
+                    val outSign = if (prop.offsetX >= 0f) 1f else -1f
+                    val speedScale = (max(abs(car.speed), 60f) / 110f).coerceIn(0.75f, 2.0f)
+                    prop.isHit = true
+                    prop.hitTimer = 0.001f
+                    prop.hitVelX = outSign * (2.1f + (prop.shadeSeed % 5) * 0.24f) * speedScale
+                    prop.hitVelY = (2.9f + (prop.shadeSeed % 4) * 0.30f) * speedScale
+                    prop.hitSpinDeg = outSign * (380f + (prop.shadeSeed % 7) * 50f) * speedScale
+                    hitSceneryProps.add(prop)
+
+                    if (abs(car.z - playerBiker.z) < 520f) {
+                        soundEngine.playBump()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun updateCrossingObstacles(dt: Float) {
+        if (crossingObstacles.isEmpty() && trackLengthZ > 4000f) {
+            var zPos = 3200f
+            var idx = 0
+            while (zPos < trackLengthZ - 1200f) {
+                val isDeer = (idx % 2 == 1)
+                val fromLeft = (idx % 3 != 0)
+                val startX = if (fromLeft) -1.25f else 1.25f
+                val dirX = if (fromLeft) 1f else -1f
+                crossingObstacles.add(
+                    CrossingObstacle(
+                        id = idx,
+                        type = if (isDeer) CrossingObstacleType.DEER else CrossingObstacleType.PEDESTRIAN,
+                        x = startX,
+                        z = zPos,
+                        dirX = dirX,
+                        speedX = if (isDeer) 0.58f else 0.36f
+                    )
+                )
+                zPos += 2800f + ((idx % 3) * 650f)
+                idx++
+            }
+        }
+        val p = playerBiker
+        for (i in crossingObstacles.indices) {
+            val obs = crossingObstacles[i]
+            val dz = obs.z - p.z
+            if (dz in -120f..1500f) {
+                if (!obs.hit) {
+                    obs.x = (obs.x + obs.dirX * obs.speedX * dt).coerceIn(-1.6f, 1.6f)
+
+                    // Traffic brakes permanently and flashes hazards after hitting a crossing obstacle
+                    for (car in traffic) {
+                        if (abs(obs.z - car.z) > trafficHalfLengthZ(car.type) + 12f) continue
+                        if (abs(obs.x - car.x) > trafficCoreHalfWidth(car.type) + 0.05f) continue
+                        obs.hit = true
+                        if (obs.type == CrossingObstacleType.PEDESTRIAN) {
+                            launchPedestrian(obs, if (obs.x >= car.x) 1f else -1f)
+                        }
+                        car.brakeStopTimer = max(car.brakeStopTimer, 999f)
+                        car.hazardTimer = max(car.hazardTimer, 999f)
+                        car.brakeDive = 1f
+                        car.isTrafficBraking = true
+                        car.turnSignalDir = 0
+                        car.isAbortingOvertake = false
+                        car.targetLaneX = car.x
+                        if (abs(car.z - p.z) < 700f) {
+                            soundEngine.playTireScreech()
+                            soundEngine.playCarHorn()
+                            cameraShake = max(cameraShake, if (abs(car.z - p.z) < 280f) 0.35f else 0.12f)
+                        }
+                        break
+                    }
+
+                    if (!obs.hit && !p.finished && p.combatAction != CombatAction.WIPEOUT && p.combatAction != CombatAction.REMOUNTING) {
+                        if (abs(dz) < CROSSING_COLLISION_HALF_Z && abs(obs.x - p.x) < 0.22f && p.airborneHeight < 0.45f) {
+                            obs.hit = true
+                            if (obs.type == CrossingObstacleType.PEDESTRIAN) {
+                                // Road Rash classic: clipping a pedestrian is only a light bump;
+                                // the bike hops over and the pedestrian is thrown down
+                                p.health = max(0f, p.health - 4f * playerDamageTakenMult)
+                                p.bikeHealth = max(0f, p.bikeHealth - 5f * playerDamageTakenMult)
+                                // Road Rash ride-over: pop half a pedestrian height, kick scales with speed, snappy arc
+                                if (p.speed >= 30f) {
+                                    p.airborneHeight = max(p.airborneHeight, 1.69f)
+                                    p.airborneVelY = max(p.airborneVelY, 0.162f * min(p.speed, 250f))
+                                    p.airborneGravity = 117.5f
+                                }
+                                launchPedestrian(obs, obs.dirX)
+                                cameraShake = max(cameraShake, 0.25f)
+                            } else {
+                                p.health = max(0f, p.health - 10f * playerDamageTakenMult)
+                                p.bikeHealth = max(0f, p.bikeHealth - 12f * playerDamageTakenMult)
+                                cameraShake = max(cameraShake, 0.55f)
+                                triggerWipeout(
+                                    biker = p,
+                                    isPlayer = true,
+                                    reason = "HIT DEER!",
+                                    impactX = obs.x,
+                                    attackerName = "",
+                                    crashType = CrashType.ENDO
+                                )
+                            }
+                        }
+                    }
+
+                    if (!obs.hit) {
+                        for (op in opponentBikers) {
+                            if (op.finished ||
+                                op.combatAction == CombatAction.WIPEOUT ||
+                                op.combatAction == CombatAction.REMOUNTING
+                            ) continue
+                            if (abs(obs.z - op.z) >= CROSSING_COLLISION_HALF_Z ||
+                                abs(obs.x - op.x) >= 0.22f ||
+                                op.airborneHeight >= 0.45f
+                            ) continue
+                            obs.hit = true
+                            if (obs.type == CrossingObstacleType.PEDESTRIAN) {
+                                op.health = max(0f, op.health - 4f)
+                                op.bikeHealth = max(0f, op.bikeHealth - 5f)
+                                if (op.speed >= 30f) {
+                                    op.airborneHeight = max(op.airborneHeight, 1.69f)
+                                    op.airborneVelY = max(op.airborneVelY, 0.162f * min(op.speed, 250f))
+                                    op.airborneGravity = 117.5f
+                                }
+                                launchPedestrian(obs, obs.dirX)
+                            } else {
+                                triggerWipeout(
+                                    biker = op,
+                                    isPlayer = false,
+                                    reason = "HIT DEER!",
+                                    impactX = obs.x,
+                                    attackerName = "",
+                                    crashType = CrashType.ENDO
+                                )
+                            }
+                            break
+                        }
+                    }
+                }
+                if (obs.hit) {
+                    obs.fallProgress = (obs.fallProgress + dt * 6f).coerceAtMost(1f)
+                    if (obs.flingHeight > 0f || obs.flingVelY > 0f) {
+                        obs.flingHeight += obs.flingVelY * dt
+                        obs.flingVelY -= 12f * dt
+                        obs.flingOffsetX += obs.flingVelX * dt
+                        if (obs.flingHeight <= 0f) {
+                            obs.flingHeight = 0f
+                            obs.flingVelY = 0f
+                            obs.flingVelX = 0f
+                        }
+                    }
+                } else {
+                    obs.animPhase += dt * (if (obs.type == CrossingObstacleType.DEER) 11f else 9f)
+                }
+            }
+        }
+    }
+
+    private fun launchPedestrian(obs: CrossingObstacle, knockDirX: Float) {
+        obs.flingHeight = max(obs.flingHeight, 0.02f)
+        obs.flingVelY = 2.1f
+        obs.flingVelX = knockDirX * 0.35f
+    }
+
+    private fun resolveSameDirectionRearEndWithPlayer(car: TrafficVehicle, carIndex: Int, prevCarZ: Float) {
+        if (car.isOncoming || car.isCrashed) return
+        val b = playerBiker
+        if (b.combatAction == CombatAction.WIPEOUT ||
+            b.combatAction == CombatAction.REMOUNTING
+        ) return
+
+        val coreHalfW = trafficCoreHalfWidth(car.type)
+        if (abs(b.x - car.x) >= coreHalfW) return
+
+        val rearHitZ = (trafficHalfLengthZ(car.type) * 0.72f).coerceIn(36f, 52f)
+        val wasBehindOrAtPlayer = prevCarZ <= b.z + 2f
+        val bumperReachedPlayer = car.z >= b.z - rearHitZ && car.z <= b.z + 24f
+        if (!wasBehindOrAtPlayer || !bumperReachedPlayer) return
+
+        // Solid non-penetration: never let the car ghost through the player
+        car.z = min(car.z, b.z - rearHitZ)
+
+        if (carPlayerHitCooldowns[carIndex] > 0f) {
+            car.speed = min(car.speed, b.speed)
+            return
+        }
+
+        val preImpactCarSpeed = car.speed
+        val closingSpeed = max(0f, preImpactCarSpeed - b.speed)
+        if (closingSpeed < 4f && preImpactCarSpeed < 6f) {
+            car.speed = min(car.speed, b.speed)
+            return
+        }
+
+        carPlayerHitCooldowns[carIndex] = 0.55f
+        car.brakeStopTimer = max(car.brakeStopTimer, if (closingSpeed >= 42f) 1.55f else 1.05f)
+        car.brakeSmokeTimer = max(car.brakeSmokeTimer, 0.55f)
+        car.brakeDive = 1f
+        car.isTrafficBraking = true
+        car.speed = min(car.speed, max(0f, b.speed * 0.72f))
+        soundEngine.playCarHorn(durationSec = 0.90f, cooldownMs = 1200L)
+
+        val pushDir = if (b.x <= car.x) -1f else 1f
+        if (closingSpeed >= 42f) {
+            b.x = (car.x + pushDir * (coreHalfW + 0.06f)).coerceIn(-2.05f, 2.05f)
+            b.z = max(b.z, car.z + rearHitZ + 6f)
+            b.bikeHealth = max(0f, b.bikeHealth - 36f * playerDamageTakenMult)
+            b.health = max(0f, b.health - 22f * playerDamageTakenMult)
+            soundEngine.playTireScreech()
+            cameraShake = max(cameraShake, 0.65f)
+            triggerWipeout(
+                biker = b,
+                isPlayer = true,
+                reason = "DITABRAK MOBIL DARI BELAKANG!",
+                impactX = car.x,
+                attackerName = "Traffic",
+                isHeavyCollision = true,
+                preImpactSpeed = max(b.speed, preImpactCarSpeed),
+                crashType = CrashType.HIGHSIDE
+            )
+        } else {
+            val forwardBoost = (closingSpeed * 0.55f + 16f).coerceIn(16f, 44f)
+            b.speed = min(b.maxSpeed, max(b.speed, preImpactCarSpeed * 0.5f) + forwardBoost)
+            b.z = max(b.z, car.z + rearHitZ + 8f)
+            b.x = (b.x + pushDir * 0.16f).coerceIn(-2.05f, 2.05f)
+
+            val bikeDmg = (10f + closingSpeed * 0.35f).coerceIn(10f, 26f) * playerDamageTakenMult
+            val riderDmg = (6f + closingSpeed * 0.22f).coerceIn(6f, 16f) * playerDamageTakenMult
+            b.bikeHealth = max(0f, b.bikeHealth - bikeDmg)
+            b.health = max(0f, b.health - riderDmg)
+
+            b.staggerDir = pushDir * 1.05f
+            b.bumpWobbleTimer = max(b.bumpWobbleTimer, 0.45f)
+            b.hitReactionType = HitReactionType.REAR_IMPACT
+            b.hitReactionDuration = 0.42f
+            b.hitReactionTimer = 0.42f
+            b.hitReactionDir = pushDir
+            b.combatAction = CombatAction.HIT_STAGGER
+            b.combatDuration = 0.36f
+            b.combatTimer = 0.36f
+
+            cameraShake = max(cameraShake, 0.44f)
+            soundEngine.playBump()
+            soundEngine.playChainClang()
+
+            if (b.health <= 0f || b.bikeHealth <= 0f) {
+                soundEngine.playTireScreech()
+                triggerWipeout(
+                    biker = b,
+                    isPlayer = true,
+                    reason = "DITABRAK MOBIL DARI BELAKANG!",
+                    impactX = car.x,
+                    attackerName = "Traffic",
+                    isHeavyCollision = true,
+                    preImpactSpeed = max(b.speed, preImpactCarSpeed),
+                    crashType = CrashType.HIGHSIDE
+                )
+            }
+        }
+    }
+
+    private fun trafficCoreHalfWidth(type: CarType): Float = when (type) {
+        CarType.SEDAN -> 0.173f
+        CarType.TAXI -> 0.177f
+        CarType.SPORTS_CAR -> 0.187f
+        CarType.SUV -> 0.189f
+        CarType.PICKUP -> 0.189f
+        CarType.MINIBUS -> 0.199f
+        CarType.TRUCK -> 0.207f
+        CarType.POLICE_CRUISER -> 0.181f
     }
 
     private fun trafficHalfWidth(type: CarType): Float = when (type) {
@@ -1239,26 +2095,33 @@ class RoadRashGameEngine(
     }
 
     private fun checkBikerTrafficCollision(b: Biker, isPlayer: Boolean) {
-        if (b.combatAction == CombatAction.WIPEOUT || b.combatAction == CombatAction.REMOUNTING || b.finished) return
+        if (b.combatAction == CombatAction.WIPEOUT || b.combatAction == CombatAction.REMOUNTING) return
 
-        for (car in traffic) {
+        for (carIdx in traffic.indices) {
+            val car = traffic[carIdx]
             // Asymmetric Z overlap: prevents high-closing-speed oncoming tunneling while keeping bumper contact crisp
             val relZ = car.z - b.z
-            if (relZ !in -34f..20f) continue
+            if (relZ !in -38f..24f) continue
 
             val dx = abs(b.x - car.x)
-            val (coreHalfW, grazeHalfW) = when (car.type) {
-                CarType.SEDAN -> 0.148f to 0.200f
-                CarType.TAXI -> 0.152f to 0.205f
-                CarType.SPORTS_CAR -> 0.162f to 0.215f
-                CarType.SUV -> 0.164f to 0.218f
-                CarType.PICKUP -> 0.164f to 0.218f
-                CarType.MINIBUS -> 0.174f to 0.230f
-                CarType.TRUCK -> 0.182f to 0.240f
-                CarType.POLICE_CRUISER -> 0.156f to 0.208f
+            val coreHalfW = trafficCoreHalfWidth(car.type)
+            val grazeHalfW = when (car.type) {
+                CarType.SEDAN -> 0.200f
+                CarType.TAXI -> 0.205f
+                CarType.SPORTS_CAR -> 0.215f
+                CarType.SUV -> 0.218f
+                CarType.PICKUP -> 0.218f
+                CarType.MINIBUS -> 0.230f
+                CarType.TRUCK -> 0.240f
+                CarType.POLICE_CRUISER -> 0.208f
             }
 
             if (dx < coreHalfW) {
+                // Same-direction car behind the player: route through dedicated solid rear-end collision handler
+                if (isPlayer && !car.isOncoming && relZ < 0f) {
+                    resolveSameDirectionRearEndWithPlayer(car, carIdx, car.z)
+                    return
+                }
                 val pushDir = if (b.x <= car.x) -1f else 1f
                 if (b.speed > 28f || (car.isOncoming && abs(car.speed) > 10f)) {
                     val wasStaggered = !isPlayer && (b.combatAction == CombatAction.HIT_STAGGER || abs(b.staggerDir) > 0.2f)
@@ -1271,8 +2134,9 @@ class RoadRashGameEngine(
                     if (car.isOncoming) {
                         triggerOncomingCarEmergencyReaction(car, b, isPlayer)
                     }
+                    val armorMult = if (isPlayer) playerDamageTakenMult else 1f
                     b.x = (car.x + pushDir * (coreHalfW + 0.04f)).coerceIn(-2.05f, 2.05f)
-                    b.bikeHealth = max(0f, b.bikeHealth - if (car.isOncoming) 48f else 38f)
+                    b.bikeHealth = max(0f, b.bikeHealth - (if (car.isOncoming) 48f else 38f) * armorMult)
                     triggerWipeout(
                         biker = b,
                         isPlayer = isPlayer,
@@ -1300,13 +2164,14 @@ class RoadRashGameEngine(
                 val pushDir = if (b.x <= car.x) -1f else 1f
                 val preScrapeSpeed = b.speed
                 val wasStaggered = !isPlayer && abs(b.staggerDir) > 0.2f
+                val armorMult = if (isPlayer) playerDamageTakenMult else 1f
                 b.x = (car.x + pushDir * (grazeHalfW + 0.025f)).coerceIn(-2.05f, 2.05f)
-                b.staggerDir = pushDir * 1.15f
+                b.staggerDir = pushDir * 0.55f
                 b.combatAction = CombatAction.HIT_STAGGER
                 b.combatDuration = 0.26f
                 b.combatTimer = 0.26f
                 b.speed *= 0.86f
-                b.bikeHealth = max(0f, b.bikeHealth - 9f)
+                b.bikeHealth = max(0f, b.bikeHealth - 9f * armorMult)
                 if (isPlayer || abs(b.z - playerBiker.z) < 380f) {
                     cameraShake = max(cameraShake, if (isPlayer) 0.42f else 0.16f)
                     soundEngine.playChainClang()
@@ -1354,7 +2219,7 @@ class RoadRashGameEngine(
             }
         }
 
-        val minRubSepX = 0.165f
+        val minRubSepX = 0.16f
         for (i in 0 until activeRacers.size) {
             for (j in i + 1 until activeRacers.size) {
                 val a = activeRacers[i]
@@ -1381,20 +2246,20 @@ class RoadRashGameEngine(
                             if (trail.x <= 0f) 1f else -1f
                         }
 
-                        // Hard longitudinal check + pronounced wobble on the trailing bike
-                        trail.speed = max(lead.speed * 0.72f, trail.speed - (24f + closingSpeed * 0.36f))
-                        lead.speed = min(lead.maxSpeed * 1.08f, lead.speed + min(18f, closingSpeed * 0.22f))
-                        trail.x = (lead.x + evadeDir * 0.172f).coerceIn(-1.85f, 1.85f)
+                        // Controlled longitudinal check + gentle evasion without flinging off the asphalt
+                        trail.speed = max(lead.speed * 0.76f, trail.speed - (20f + closingSpeed * 0.30f))
+                        lead.speed = min(lead.maxSpeed * 1.06f, lead.speed + min(14f, closingSpeed * 0.18f))
+                        trail.x = (lead.x + evadeDir * 0.165f).coerceIn(-1.65f, 1.65f)
                         trail.z = min(trail.z, lead.z - 14f)
 
-                        trail.staggerDir = (trail.staggerDir + evadeDir * 1.05f).coerceIn(-1.15f, 1.15f)
-                        lead.staggerDir = (lead.staggerDir - evadeDir * 0.42f).coerceIn(-0.75f, 0.75f)
-                        trail.bumpWobbleTimer = max(trail.bumpWobbleTimer, 0.44f)
-                        lead.bumpWobbleTimer = max(lead.bumpWobbleTimer, 0.24f)
+                        trail.staggerDir = (trail.staggerDir + evadeDir * 0.38f).coerceIn(-0.48f, 0.48f)
+                        lead.staggerDir = (lead.staggerDir - evadeDir * 0.20f).coerceIn(-0.35f, 0.35f)
+                        trail.bumpWobbleTimer = max(trail.bumpWobbleTimer, 0.22f)
+                        lead.bumpWobbleTimer = max(lead.bumpWobbleTimer, 0.14f)
 
                         trail.hitReactionType = HitReactionType.REAR_IMPACT
-                        trail.hitReactionDuration = 0.42f
-                        trail.hitReactionTimer = 0.42f
+                        trail.hitReactionDuration = 0.30f
+                        trail.hitReactionTimer = 0.30f
                         trail.hitReactionDir = evadeDir
                         trail.bikeHealth = max(0f, trail.bikeHealth - (3.5f + closingSpeed * 0.045f))
 
@@ -1402,7 +2267,7 @@ class RoadRashGameEngine(
                         val nearPlayer = involvesPlayer || abs(trail.z - playerBiker.z) < 360f
                         if (nearPlayer && raceTimeSec - lastBikeBumpTimeSec > 0.22f) {
                             lastBikeBumpTimeSec = raceTimeSec
-                            cameraShake = max(cameraShake, if (involvesPlayer) 0.34f else 0.11f)
+                            cameraShake = max(cameraShake, if (involvesPlayer) 0.28f else 0.10f)
                             soundEngine.playChainClang()
                         }
                         continue
@@ -1414,11 +2279,11 @@ class RoadRashGameEngine(
                     val pushDir = if (refDiff >= 0f) 1f else -1f
                     val midX = (a.x + b.x) * 0.5f
                     val halfSep = minRubSepX * 0.5f
-                    val targetAX = (midX + pushDir * halfSep).coerceIn(-1.85f, 1.85f)
-                    val targetBX = (midX - pushDir * halfSep).coerceIn(-1.85f, 1.85f)
+                    val targetAX = (midX + pushDir * halfSep).coerceIn(-1.65f, 1.65f)
+                    val targetBX = (midX - pushDir * halfSep).coerceIn(-1.65f, 1.65f)
                     // Soft spring separation keeps riders within melee punch/kick range
-                    a.x += (targetAX - a.x) * 0.68f
-                    b.x += (targetBX - b.x) * 0.68f
+                    a.x += (targetAX - a.x) * 0.48f
+                    b.x += (targetBX - b.x) * 0.48f
 
                     a.rubTimer = 0.14f
                     b.rubTimer = 0.14f
@@ -1440,6 +2305,66 @@ class RoadRashGameEngine(
                         soundEngine.playBump()
                     }
                 }
+            }
+        }
+    }
+
+    private fun resolveRunOverDowned() {
+        val downedRiders = ArrayList<Biker>(2)
+        if (playerBiker.combatAction == CombatAction.WIPEOUT && !playerBiker.finished) {
+            downedRiders.add(playerBiker)
+        }
+        for (op in opponentBikers) {
+            if (op.combatAction == CombatAction.WIPEOUT && !op.finished) downedRiders.add(op)
+        }
+        if (downedRiders.isEmpty()) return
+        if (raceTimeSec - lastRunOverTimeSec < 0.3f) return
+
+        val runners = activeRacersBuffer
+        runners.clear()
+        if (!playerBiker.finished &&
+            playerBiker.combatAction != CombatAction.WIPEOUT &&
+            playerBiker.combatAction != CombatAction.REMOUNTING
+        ) {
+            runners.add(playerBiker)
+        }
+        for (op in opponentBikers) {
+            if (!op.finished &&
+                op.combatAction != CombatAction.WIPEOUT &&
+                op.combatAction != CombatAction.REMOUNTING
+            ) {
+                runners.add(op)
+            }
+        }
+
+        for (runner in runners) {
+            if (runner.airborneHeight > 0.45f || runner.speed < 45f) continue
+            for (downed in downedRiders) {
+                if (runner === downed) continue
+                if (abs(runner.z - downed.z) > 20f) continue
+                val riderX = downed.x + downed.wipeoutRiderOffsetX * 0.6f
+                if (abs(runner.x - riderX) > 0.22f) continue
+
+                lastRunOverTimeSec = raceTimeSec
+                runner.airborneHeight = max(runner.airborneHeight, 1.6f)
+                runner.airborneVelY = max(runner.airborneVelY, 0.17f * min(runner.speed, 250f))
+                runner.airborneGravity = 117.5f
+                runner.bumpWobbleTimer = max(runner.bumpWobbleTimer, 0.18f)
+
+                downed.wipeoutFlingHeight = max(downed.wipeoutFlingHeight, 2f)
+                downed.wipeoutFlingVelY = max(downed.wipeoutFlingVelY, 55f)
+                downed.wipeoutFlingVelX = if (downed.x >= runner.x) 0.55f else -0.55f
+                downed.wipeoutLastImpactTime =
+                    (downed.wipeoutTotalDuration - downed.wipeoutTimer).coerceAtLeast(0.1f)
+
+                if (runner.isPlayer || downed.isPlayer || abs(runner.z - playerBiker.z) < 420f) {
+                    soundEngine.playBump()
+                    cameraShake = max(
+                        cameraShake,
+                        if (runner.isPlayer || downed.isPlayer) 0.42f else 0.14f
+                    )
+                }
+                return
             }
         }
     }
@@ -1474,10 +2399,30 @@ class RoadRashGameEngine(
             SceneryType.ROCK_BOULDER -> listOf(ObstacleCollider(prop.offsetX, 0.095f * sv, 0.145f * sv, 16f, 13f, "TERTABRAK BATU!"))
             SceneryType.DESERT_MESA_ROCK -> listOf(ObstacleCollider(prop.offsetX, 0.135f * sv, 0.190f * sv, 18f, 14f, "TERTABRAK TEBING BATU!"))
             SceneryType.WOODEN_POST -> listOf(ObstacleCollider(prop.offsetX, 0.030f, 0.060f, 12f, 10f, "TERTABRAK TIANG JALAN!"))
+            SceneryType.CURVE_CHEVRON_LEFT,
+            SceneryType.CURVE_CHEVRON_RIGHT -> listOf(ObstacleCollider(prop.offsetX, 0.040f, 0.075f, 12f, 10f, "TERTABRAK RAMBU TIKUNGAN!"))
             SceneryType.STREET_LAMP -> listOf(ObstacleCollider(prop.offsetX, 0.035f, 0.065f, 12f, 10f, "TERTABRAK TIANG LAMPU!"))
             SceneryType.BILLBOARD_RASH,
             SceneryType.BILLBOARD_NITRO -> listOf(ObstacleCollider(prop.offsetX, 0.150f * sv, 0.210f * sv, 16f, 12f, "TERTABRAK PAPAN REKLAME!"))
             SceneryType.POLICE_CAR -> listOf(ObstacleCollider(prop.offsetX, 0.136f, 0.180f, 28f, 15f, "TERTABRAK MOBIL PATROLI!"))
+        }
+    }
+
+    private fun isSpectatorProp(type: SceneryType): Boolean =
+        type == SceneryType.SPECTATOR_CROWD ||
+            type == SceneryType.START_MARSHAL ||
+            type == SceneryType.FINISH_MARSHAL
+
+    private fun updateHitSceneryProps(dt: Float) {
+        var idx = 0
+        while (idx < hitSceneryProps.size) {
+            val prop = hitSceneryProps[idx]
+            prop.hitTimer += dt
+            if (prop.hitTimer >= 2.2f) {
+                hitSceneryProps.removeAt(idx)
+            } else {
+                idx++
+            }
         }
     }
 
@@ -1494,6 +2439,41 @@ class RoadRashGameEngine(
             val seg = segments[segIdx]
             val relZ = seg.worldZ - b.z
             for (prop in seg.props) {
+                if (isSpectatorProp(prop.type)) {
+                    if (!prop.isHit && b.speed > 10f && relZ in -22f..18f) {
+                        val specHalfW = if (prop.type == SceneryType.SPECTATOR_CROWD) {
+                            0.24f * prop.scaleVar.coerceIn(0.8f, 1.3f)
+                        } else {
+                            0.14f
+                        }
+                        if (abs(b.x - prop.offsetX) < specHalfW + bikeCoreHalfW) {
+                            val outSign = if (prop.offsetX >= 0f) 1f else -1f
+                            val speedScale = (b.speed / 140f).coerceIn(0.55f, 1.85f)
+                            prop.isHit = true
+                            prop.hitTimer = 0.001f
+                            prop.hitVelX = outSign * (1.8f + (prop.shadeSeed % 5) * 0.22f) * speedScale
+                            prop.hitVelY = (2.6f + (prop.shadeSeed % 4) * 0.28f) * speedScale
+                            prop.hitSpinDeg = outSign * (340f + (prop.shadeSeed % 7) * 45f) * speedScale
+                            hitSceneryProps.add(prop)
+
+                            // Brief impact jolt, inward bounce wobble, and speed drop to the bike
+                            val bounceDir = -outSign
+                            b.speed = max(0f, b.speed * 0.86f - 6f)
+                            b.staggerDir = bounceDir * 0.55f
+                            b.bumpWobbleTimer = max(b.bumpWobbleTimer, 0.26f)
+                            if (isPlayer) {
+                                cameraShake = max(cameraShake, 0.34f)
+                                if (b.speed > 80f) {
+                                    cameraZoomPunch = max(cameraZoomPunch, 0.14f)
+                                }
+                                soundEngine.playBump()
+                            } else if (abs(b.z - playerBiker.z) < 420f) {
+                                soundEngine.playBump()
+                            }
+                        }
+                    }
+                    continue
+                }
                 val colliders = resolveObstacleColliders(prop)
                 for (col in colliders) {
                     if (relZ !in -col.frontDepthZ..col.backDepthZ) continue
@@ -1511,11 +2491,14 @@ class RoadRashGameEngine(
                                 SceneryType.ROCK_BOULDER,
                                 SceneryType.DESERT_MESA_ROCK,
                                 SceneryType.WOODEN_POST,
+                                SceneryType.CURVE_CHEVRON_LEFT,
+                                SceneryType.CURVE_CHEVRON_RIGHT,
                                 SceneryType.POLICE_CAR -> CrashType.ENDO
                                 else -> if (b.speed > 135f) CrashType.HIGHSIDE else CrashType.LOWSIDE
                             }
+                            val armorMult = if (isPlayer) playerDamageTakenMult else 1f
                             b.x = (col.centerX + pushDir * (coreCombinedW + 0.04f)).coerceIn(-2.05f, 2.05f)
-                            b.bikeHealth = max(0f, b.bikeHealth - 34f)
+                            b.bikeHealth = max(0f, b.bikeHealth - 34f * armorMult)
                             triggerWipeout(
                                 biker = b,
                                 isPlayer = isPlayer,
@@ -1542,13 +2525,14 @@ class RoadRashGameEngine(
                         // Outer bark/bumper graze: lateral stagger & sparks instead of instant fall
                         val pushDir = if (b.x <= col.centerX) -1f else 1f
                         val preScrapeSpeed = b.speed
+                        val armorMult = if (isPlayer) playerDamageTakenMult else 1f
                         b.x = (col.centerX + pushDir * (grazeCombinedW + 0.02f)).coerceIn(-2.05f, 2.05f)
-                        b.staggerDir = pushDir * 1.05f
+                        b.staggerDir = pushDir * 0.55f
                         b.combatAction = CombatAction.HIT_STAGGER
                         b.combatDuration = 0.24f
                         b.combatTimer = 0.24f
                         b.speed *= 0.88f
-                        b.bikeHealth = max(0f, b.bikeHealth - 7f)
+                        b.bikeHealth = max(0f, b.bikeHealth - 7f * armorMult)
                         if (isPlayer) {
                             cameraShake = max(cameraShake, 0.36f)
                             soundEngine.playChainClang()
@@ -1569,6 +2553,17 @@ class RoadRashGameEngine(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Punch button shortcut: swings the held weapon once one is picked up, otherwise a smart punch.
+     */
+    fun triggerPunch() {
+        if (playerBiker.weapon != WeaponType.FISTS) {
+            triggerPlayerAttack(CombatAction.WEAPON_ATTACK)
+        } else {
+            triggerSmartAttack(isKick = false)
         }
     }
 
@@ -1598,11 +2593,13 @@ class RoadRashGameEngine(
 
     fun triggerPlayerAttack(action: CombatAction) {
         if (!raceStarted) return
+        if (playerAttackCooldown > 0f) return
         if (playerBiker.combatAction == CombatAction.WIPEOUT || playerBiker.combatAction == CombatAction.REMOUNTING) return
 
         playerBiker.combatAction = action
         playerBiker.combatDuration = 0.44f
         playerBiker.combatTimer = 0.44f
+        playerAttackCooldown = 0.44f
 
         when (action) {
             CombatAction.PUNCH_LEFT, CombatAction.PUNCH_RIGHT -> soundEngine.playPunch()
@@ -1623,11 +2620,11 @@ class RoadRashGameEngine(
 
             val isKick = action == CombatAction.KICK_LEFT || action == CombatAction.KICK_RIGHT
             val isWeapon = action == CombatAction.WEAPON_ATTACK
-            val rangeZ = if (isWeapon) 165f else 125f
+            val rangeZ = if (isWeapon) 58f else 44f
             val rangeX = when {
-                isWeapon -> 0.72f
-                isKick -> 0.62f
-                else -> 0.48f
+                isWeapon -> 0.50f
+                isKick -> 0.42f
+                else -> 0.36f
             }
 
             val matchesSide = when (action) {
@@ -1638,20 +2635,23 @@ class RoadRashGameEngine(
             }
 
             if (abs(dz) < rangeZ && abs(dx) < rangeX && matchesSide) {
-                val dmg = playerBiker.weapon.damage * (if (isKick) 1.2f else 1.0f)
+                // Tactical Road Rash split:
+                // - PUNCH: high HP damage, tiny knockback -> stays beside rival for 4-6 punch brawls
+                // - WEAPON: heavy HP damage, moderate jolt -> still followable
+                // - KICK: smaller boot damage, strong lateral shove toward traffic/trees/shoulder
+                val dmg = when {
+                    isKick -> 6f
+                    isWeapon -> playerBiker.weapon.damage
+                    else -> 10f
+                }
                 val knockDir = if (dx >= 0f) 1f else -1f
-                // Only Kicks (and heavy weapons) shove rivals across lanes; Punches keep rivals close with head-snap stagger
                 val knockback = when {
-                    isKick -> knockDir * 0.56f * playerBiker.weapon.knockback.coerceAtLeast(1.0f)
-                    isWeapon -> knockDir * 0.24f * playerBiker.weapon.knockback
-                    else -> knockDir * 0.055f
+                    isKick -> knockDir * 0.18f
+                    isWeapon -> knockDir * 0.11f * playerBiker.weapon.knockback.coerceAtMost(1.35f)
+                    else -> knockDir * 0.045f
                 }
 
                 applyHitToOpponent(target, dmg, knockback, action)
-
-                if (isMultiplayer && target.isOnlinePlayer) {
-                    multiplayerManager?.sendAttackHit(target.id, action, dmg, knockback)
-                }
             }
         }
     }
@@ -1659,15 +2659,26 @@ class RoadRashGameEngine(
     private fun applyHitToOpponent(target: Biker, damage: Float, knockback: Float, action: CombatAction) {
         val isKick = action == CombatAction.KICK_LEFT || action == CombatAction.KICK_RIGHT
         val isWeapon = action == CombatAction.WEAPON_ATTACK
+        val isPunch = action == CombatAction.PUNCH_LEFT || action == CombatAction.PUNCH_RIGHT
+        val isBackhand = isPunch && target.z < playerBiker.z
+        val effectiveDamage = if (isBackhand) damage * 0.7f else damage
         val hitDir = if (knockback >= 0f) 1f else -1f
 
-        target.health -= damage
-        target.bikeHealth = max(0f, target.bikeHealth - damage * 0.45f)
+        target.staggerTimer = 0.25f
+        target.lastHitByPlayerAt = raceTimeSec
+        if (!isBackhand && target.pendingAttackStrikeDelay > 0f && target.weapon.damage > playerBiker.weapon.damage) {
+            playerBiker.weapon = target.weapon
+            target.weapon = WeaponType.FISTS
+            target.pendingAttackStrikeDelay = 0f
+        }
+
+        target.health -= effectiveDamage
+        target.bikeHealth = max(0f, target.bikeHealth - effectiveDamage * 0.45f)
         target.x = (target.x + knockback).coerceIn(-1.80f, 1.80f)
         target.staggerDir = when {
-            isKick -> hitDir * 1.38f
-            isWeapon -> hitDir * 0.76f
-            else -> hitDir * 0.24f
+            isKick -> hitDir * 0.72f
+            isWeapon -> hitDir * 0.42f
+            else -> hitDir * 0.22f
         }
         val reactDur = when {
             isKick -> 0.42f
@@ -1702,11 +2713,13 @@ class RoadRashGameEngine(
             return
         }
 
+        hitStopTimer = max(hitStopTimer, 0.045f)
+
         val event = CombatHitEvent(
             attackerName = playerBiker.name,
             targetName = target.name,
             action = action,
-            damage = damage,
+            damage = effectiveDamage,
             wasKO = false
         )
         val currentEvents = _combatEvents.value.toMutableList()
@@ -1714,10 +2727,21 @@ class RoadRashGameEngine(
         _combatEvents.value = currentEvents.take(5)
     }
 
-    private fun startAiAttack(attacker: Biker, target: Biker) {
+    internal fun canAiInitiateAttack(op: Biker): Boolean {
+        if (op.staggerTimer > 0f || op.aiAttackCooldown > 0f) return false
+        return when (rivalArchetypeFor(op.id)) {
+            RivalArchetype.AGGRESSIVE -> true
+            RivalArchetype.DEFENSIVE -> raceTimeSec - op.lastHitByPlayerAt <= 3f
+            RivalArchetype.BULLY -> op.z >= playerBiker.z - 300f
+        }
+    }
+
+    internal fun startAiAttack(attacker: Biker, target: Biker, index: Int) {
+        if (target.combatAction == CombatAction.WIPEOUT || target.combatAction == CombatAction.REMOUNTING) return
         val dx = target.x - attacker.x
         val hitDir = if (dx >= 0f) 1f else -1f
-        val isKick = Random.nextBoolean()
+        val kickProb = if (abs(target.x) > 0.65f) 0.55f else 0.30f
+        val isKick = Random.nextFloat() < kickProb
         val action = if (hitDir < 0f) {
             if (isKick) CombatAction.KICK_LEFT else CombatAction.PUNCH_LEFT
         } else {
@@ -1730,6 +2754,12 @@ class RoadRashGameEngine(
         attacker.pendingAttackTargetId = target.id
         // Wait until strike reaches full arm/leg extension (~30% progress) before checking hit
         attacker.pendingAttackStrikeDelay = 0.14f
+        if (index in aiTauntCooldowns.indices && aiTauntCooldowns[index] <= 0f) {
+            attacker.speechTaunt = RIVAL_TAUNTS[abs(attacker.id.hashCode()) % RIVAL_TAUNTS.size]
+            attacker.tauntTimer = 2.0f
+            aiTauntCooldowns[index] = 8f
+            soundEngine.playTaunt()
+        }
     }
 
     private fun resolvePendingAiAttack(attacker: Biker) {
@@ -1747,6 +2777,7 @@ class RoadRashGameEngine(
             target.combatAction == CombatAction.WIPEOUT ||
             target.combatAction == CombatAction.REMOUNTING
         ) return
+        if (target.isPlayer && target.hitReactionTimer > 0.08f) return
 
         val action = attacker.combatAction
         val isSwingingLeft = action == CombatAction.PUNCH_LEFT || action == CombatAction.KICK_LEFT
@@ -1762,19 +2793,33 @@ class RoadRashGameEngine(
         val isKick = action == CombatAction.KICK_LEFT || action == CombatAction.KICK_RIGHT
 
         attacker.staggerDir = (-hitDir * 0.22f).coerceIn(-1.2f, 1.2f)
-        attacker.x = (attacker.x - hitDir * 0.04f).coerceIn(-1.80f, 1.80f)
+        attacker.x = (attacker.x - hitDir * 0.04f).coerceIn(-1.65f, 1.65f)
 
-        val dmg = attacker.weapon.damage * (if (isKick) 1.15f else 1.0f)
-        val knockback = if (isKick) {
-            hitDir * 0.42f * attacker.weapon.knockback
+        val rawDmg = if (isKick) {
+            5f
         } else {
-            hitDir * 0.05f
+            when (attacker.weapon) {
+                WeaponType.FISTS -> 9f
+                WeaponType.BATON -> 13f
+                WeaponType.CHAIN -> 16f
+                WeaponType.CROWBAR -> 19f
+            }
+        }
+        val dmg = if (target.isPlayer) rawDmg * playerDamageTakenMult else rawDmg
+        val knockback = if (isKick) {
+            hitDir * 0.16f * (if (target.isPlayer) playerKnockbackResist else 1f)
+        } else {
+            hitDir * 0.045f
         }
 
         target.health -= dmg
-        target.bikeHealth = max(0f, target.bikeHealth - dmg * 0.4f)
-        target.x = (target.x + knockback).coerceIn(-1.80f, 1.80f)
-        target.staggerDir = if (isKick) hitDir * 1.15f else hitDir * 0.24f
+        target.bikeHealth = max(0f, target.bikeHealth - dmg * 0.15f)
+        target.x = (target.x + knockback).coerceIn(-1.65f, 1.65f)
+        target.staggerDir = if (isKick) {
+            hitDir * 0.62f * (if (target.isPlayer) playerKnockbackResist else 1f)
+        } else {
+            hitDir * 0.20f
+        }
         val reactDur = if (isKick) 0.40f else 0.34f
         target.hitReactionType = if (isKick) HitReactionType.KICK_SHOVE else HitReactionType.PUNCH_HEAD
         target.hitReactionDuration = reactDur
@@ -1826,7 +2871,7 @@ class RoadRashGameEngine(
         }
     }
 
-    private fun triggerWipeout(
+    internal fun triggerWipeout(
         biker: Biker,
         isPlayer: Boolean,
         reason: String,
@@ -1836,13 +2881,19 @@ class RoadRashGameEngine(
         preImpactSpeed: Float = biker.speed,
         crashType: CrashType = CrashType.HIGHSIDE
     ) {
+        if (isPlayer && !policeFineCharged) {
+            val policeNear = opponentBikers.any { it.isPolice && !it.finished && abs(it.z - biker.z) < 600f }
+            if (policeNear) policeFines += 250
+            policeFineCharged = true
+        }
+
         val healthDepleted = biker.health <= 0f || biker.bikeHealth <= 0f
         val isFatal = isPlayer && ((isHeavyCollision && preImpactSpeed >= 125f) || healthDepleted)
 
         val totalDur = when {
-            crashType == CrashType.HEAD_ON && isPlayer -> 3.70f
-            isPlayer -> 3.50f
-            else -> 3.80f
+            crashType == CrashType.HEAD_ON && isPlayer -> 4.00f
+            isPlayer -> 3.80f
+            else -> 4.05f
         }
         biker.health = 0f
         biker.bikeHealth = max(0f, biker.bikeHealth - 28f)
@@ -1867,6 +2918,10 @@ class RoadRashGameEngine(
         biker.wipeoutRiderOffsetX = 0f
         biker.wipeoutRiderOffsetZ = 0f
         biker.wipeoutRiderHeight = 0f
+        biker.wipeoutFlingOffsetX = 0f
+        biker.wipeoutFlingVelX = 0f
+        biker.wipeoutFlingHeight = 0f
+        biker.wipeoutFlingVelY = 0f
         biker.wipeoutTumbleDeg = 0f
         biker.wipeoutRiderSquashY = 1f
         biker.wipeoutStandProgress = 0f
@@ -1874,6 +2929,11 @@ class RoadRashGameEngine(
         biker.wipeoutStandUpPhase = 0f
         biker.wipeoutRunPhase = 0f
         biker.wipeoutBikeLiftPhase = 0f
+        biker.isRunningToBike = false
+        biker.runBackDirX = 0f
+        biker.runBackDirZ = 0f
+        biker.isRemounting = false
+        biker.remountProgress = 0f
         when (crashType) {
             CrashType.HEAD_ON, CrashType.ENDO -> {
                 biker.ragdollTorsoDeg = d * 24f
@@ -1956,6 +3016,9 @@ class RoadRashGameEngine(
         biker.deepLean = 0f
         biker.isOnGrassOrPlant = false
         biker.bumpWobbleTimer = 0f
+        biker.inPuddleTimer = 0f
+        biker.inPuddleSpray = 0f
+        biker.puddleTurnExposure = 0f
         biker.pendingAttackTargetId = null
         biker.pendingAttackStrikeDelay = 0f
 
@@ -1985,6 +3048,17 @@ class RoadRashGameEngine(
 
     private fun updateWipeoutPhysics(b: Biker, dt: Float, isPlayer: Boolean) {
         b.isAccelerating = false
+        if (b.wipeoutFlingHeight > 0f || b.wipeoutFlingVelY > 0f || abs(b.wipeoutFlingOffsetX) > 0.001f) {
+            b.wipeoutFlingHeight += b.wipeoutFlingVelY * dt
+            b.wipeoutFlingVelY -= 130f * dt
+            b.wipeoutFlingOffsetX += b.wipeoutFlingVelX * dt
+            b.wipeoutFlingVelX *= (1f - dt * 2.2f).coerceIn(0f, 1f)
+            if (b.wipeoutFlingHeight <= 0f) {
+                b.wipeoutFlingHeight = 0f
+                b.wipeoutFlingVelY = 0f
+                b.wipeoutFlingVelX = 0f
+            }
+        }
         b.wipeoutTimer = max(0f, b.wipeoutTimer - dt)
         val decelRate = when (b.wipeoutCrashType) {
             CrashType.HEAD_ON -> 290f
@@ -2003,8 +3077,8 @@ class RoadRashGameEngine(
         val elapsed = (totalDur - b.wipeoutTimer).coerceAtLeast(0f)
         val speedScale = (b.wipeoutLaunchSpeed / 180f).coerceIn(0.65f, 1.35f)
         val pi = Math.PI.toFloat()
-        val bikeStandStart = totalDur - 0.44f
-        val stage4Start = totalDur - 1.28f
+        val bikeStandStart = totalDur - 0.72f
+        val stage4Start = totalDur - 1.58f
 
         // 1. Bike motion tailored to crash mechanics
         when (b.wipeoutCrashType) {
@@ -2224,6 +3298,12 @@ class RoadRashGameEngine(
         var impactJustOccurred = false
         var impactStrength = 0.6f
 
+        b.isRunningToBike = false
+        b.runBackDirX = 0f
+        b.runBackDirZ = 0f
+        b.isRemounting = false
+        b.remountProgress = 0f
+
         when {
             elapsed < s1End -> {
                 val u = (elapsed / s1End).coerceIn(0f, 1f)
@@ -2303,9 +3383,9 @@ class RoadRashGameEngine(
                 b.wipeoutRiderSquashY = 1f
                 b.wipeoutTumbleDeg = 0f
 
-                if (upU < 0.28f) {
-                    // Beat 1: Push up & climb to feet from asphalt sprawl
-                    val gU = (upU / 0.28f).coerceIn(0f, 1f)
+                if (upU < 0.22f) {
+                    // Beat 1: Push up & climb to feet from asphalt sprawl (~0.35s)
+                    val gU = (upU / 0.22f).coerceIn(0f, 1f)
                     val getUpSmooth = gU * gU * (3f - 2f * gU)
                     b.wipeoutStandUpPhase = getUpSmooth
                     b.wipeoutStandProgress = 0f
@@ -2333,9 +3413,9 @@ class RoadRashGameEngine(
                     b.ragdollArmLLowerDeg += (-52f * runDir - b.ragdollArmLLowerDeg) * min(1f, dt * 12f)
                     b.ragdollArmRUpperDeg += ((runDir * 42f * (1f - getUpSmooth) - runDir * 12f) - b.ragdollArmRUpperDeg) * min(1f, dt * 12f)
                     b.ragdollArmRLowerDeg += (-58f * runDir - b.ragdollArmRLowerDeg) * min(1f, dt * 12f)
-                } else if (upU < 0.66f) {
-                    // Beat 2: Jog briskly toward the fallen bike's left side
-                    val rU = ((upU - 0.28f) / 0.38f).coerceIn(0f, 1f)
+                } else if (upU < 0.54f) {
+                    // Beat 2: Jog briskly toward the fallen bike's left side (~0.51s)
+                    val rU = ((upU - 0.22f) / 0.32f).coerceIn(0f, 1f)
                     val runSmooth = rU * rU * (3f - 2f * rU)
                     val bikeSideX = b.wipeoutBikeSlideX - 0.08f
                     val bikeSideZ = -4f
@@ -2348,7 +3428,12 @@ class RoadRashGameEngine(
                     val arriveDamp = (1f - ((rU - 0.80f) / 0.20f).coerceIn(0f, 1f))
                     b.wipeoutRiderHeight = abs(stride) * 5.2f * arriveDamp
 
-                    val runDir = if (endSlideOffsetX >= bikeSideX) -1f else 1f
+                    val runDx = bikeSideX - endSlideOffsetX
+                    val runDz = bikeSideZ - endSlideOffsetZ
+                    val runDir = if (runDx >= 0f) 1f else -1f
+                    b.isRunningToBike = true
+                    b.runBackDirX = runDx
+                    b.runBackDirZ = runDz
                     val leanTarget = runDir * 15f * arriveDamp
                     b.ragdollTorsoDeg += (leanTarget - b.ragdollTorsoDeg) * min(1f, dt * 14f)
                     b.ragdollSpineBendDeg += (runDir * 10f * arriveDamp - b.ragdollSpineBendDeg) * min(1f, dt * 14f)
@@ -2362,19 +3447,20 @@ class RoadRashGameEngine(
                     b.ragdollArmRUpperDeg = runDir * (-stride * 44f - 8f) * arriveDamp
                     b.ragdollArmRLowerDeg = -64f * runDir * arriveDamp
                 } else {
-                    // Beat 3: Crouch & grip handlebars, hoisting the fallen motorcycle upright in place
-                    val lU = ((upU - 0.66f) / 0.34f).coerceIn(0f, 1f)
+                    // Beat 3: Crouch, hoist bike upright, swing leg over & sit ready to throttle (~0.72s)
+                    val lU = ((upU - 0.54f) / 0.46f).coerceIn(0f, 1f)
                     val liftSmooth = lU * lU * (3f - 2f * lU)
-                    val crouchCurve = sin(lU * pi) // peaks mid-lift as rider bends knees and heaves up
+                    val crouchCurve = sin(lU * pi)
                     val reachFactor = (1f - liftSmooth * 0.55f)
                     val bikeSideX = (b.wipeoutBikeSlideX - 0.08f) * (1f - liftSmooth)
+                    b.isRemounting = true
+                    b.remountProgress = lU
                     b.wipeoutStandUpPhase = 1f
                     b.wipeoutStandProgress = 1f
                     b.wipeoutRiderHeight = 0f
                     b.wipeoutRiderOffsetX = bikeSideX
                     b.wipeoutRiderOffsetZ = -4f * (1f - liftSmooth)
 
-                    // Lean slightly into handlebars & bend knees while lifting bike upright
                     val grabDir = if (b.wipeoutDirX < 0f) -1f else 1f
                     b.ragdollTorsoDeg = grabDir * 16f * crouchCurve
                     b.ragdollSpineBendDeg = grabDir * 14f * crouchCurve
@@ -2485,6 +3571,7 @@ class RoadRashGameEngine(
         if (b.wipeoutTimer <= 0f) {
             b.x = b.x.coerceIn(-1.55f, 1.55f)
             b.combatAction = CombatAction.REMOUNTING
+            if (isPlayer) policeFineCharged = false
             b.combatDuration = 0.95f
             b.combatTimer = 0.95f
             b.health = max(b.health, b.maxHealth * (if (isPlayer) 0.58f else 0.65f))
@@ -2511,6 +3598,10 @@ class RoadRashGameEngine(
             b.deepLean = 0f
             b.isOnGrassOrPlant = false
             b.bumpWobbleTimer = 0f
+            b.inPuddleTimer = 0f
+            b.inPuddleSpray = 0f
+            b.puddleTurnExposure = 0f
+            b.puddleSlipCooldown = max(b.puddleSlipCooldown, 2.0f)
             b.pendingAttackTargetId = null
             b.pendingAttackStrikeDelay = 0f
             b.leftFootPlant = 1f
@@ -2543,6 +3634,11 @@ class RoadRashGameEngine(
         b.wipeoutStandUpPhase = 0f
         b.wipeoutRunPhase = 0f
         b.wipeoutBikeLiftPhase = 0f
+        b.isRunningToBike = false
+        b.runBackDirX = 0f
+        b.runBackDirZ = 0f
+        b.isRemounting = false
+        b.remountProgress = 0f
     }
 
     private fun updateCombatTimers(dt: Float) {
@@ -2607,6 +3703,13 @@ class RoadRashGameEngine(
         targetedOpponent = closest
     }
 
+    private fun assignFinishRank(biker: Biker) {
+        if (biker.finishRank > 0) return
+        finishedOrderCount++
+        biker.finishRank = finishedOrderCount
+        biker.rank = finishedOrderCount
+    }
+
     private fun updateRankings() {
         val all = rankSortBuffer
         all.clear()
@@ -2639,15 +3742,40 @@ class RoadRashGameEngine(
         }
     }
 
-    fun calculateRewards(): Int {
-        val basePurse = when (playerBiker.rank) {
-            1 -> 1500
-            2 -> 900
-            3 -> 600
-            4 -> 350
-            else -> 150
+    fun hudTimeSeconds(): Int = ceil(if (raceMode == RaceMode.TIME_ATTACK) timeAttackRemaining else raceTimeSec).toInt()
+
+    fun calculatePayout(): RacePayout {
+        val dnf = dnfReason != null
+        if (raceMode == RaceMode.TIME_ATTACK) {
+            return RacePayout(
+                prize = 0,
+                koBonus = 0,
+                fines = 0,
+                repair = if (dnfReason == "BIKE WRECKED") WRECK_REPAIR_COST else 0
+            )
         }
-        val koBonus = playerBiker.totalKOs * 120
-        return basePurse + koBonus
+        return computePayout(
+            rank = playerBiker.rank,
+            dnf = dnf,
+            koCount = playerBiker.totalKOs,
+            fines = policeFines,
+            repair = if (dnfReason == "BIKE WRECKED") WRECK_REPAIR_COST else 0
+        )
     }
+
+    companion object {
+        const val TOTAL_RIDERS = 17
+
+        fun aiPaceFactor(index: Int, total: Int): Float =
+            0.88f + (1f - index / (total - 1f).coerceAtLeast(1f)) * 0.11f + (index % 3) * 0.015f
+
+        fun themeDifficulty(theme: TrackTheme): Float = when (theme) {
+            TrackTheme.ALPINE_VALLEY -> 0.96f
+            TrackTheme.PACIFIC_COAST -> 0.99f
+            TrackTheme.DESERT_CANYON -> 1.02f
+            TrackTheme.NEON_TOKYO -> 1.05f
+        }
+    }
+
+
 }

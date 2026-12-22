@@ -1,11 +1,16 @@
-package com.example.ui
+﻿package com.example.ui
 
+import com.example.engine.TrackGenerator
+import com.example.game.RoadRashGameEngine
+
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,8 +30,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VolumeMute
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
@@ -37,10 +44,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -58,7 +69,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.GarageRepository
+import com.example.data.TimeAttackRecordStore
 import com.example.model.TrackTheme
+import com.example.ui.controls.ControlLayoutEditor
+import com.example.ui.controls.ControlPos
+import com.example.ui.controls.ControlTutorialOverlay
+import com.example.ui.controls.RaceControl
+import com.example.ui.controls.RaceControlLayoutStore
+import com.example.ui.hud.raceDashboardContentHeightDp
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DarkAsphalt
@@ -73,7 +91,7 @@ import com.example.ui.theme.RetroYellow
 fun MainMenuScreen(
     garageRepo: GarageRepository,
     onStartSinglePlayer: (TrackTheme) -> Unit,
-    onOpenMultiplayer: () -> Unit,
+    onStartTimeAttack: (TrackTheme) -> Unit,
     onOpenGarage: () -> Unit,
     onToggleMute: () -> Unit,
     isMuted: Boolean,
@@ -81,7 +99,23 @@ fun MainMenuScreen(
 ) {
     val profile by garageRepo.profile.collectAsState()
     var showHelpDialog by remember { mutableStateOf(false) }
-    var selectedTrack by remember { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
+    val context = LocalContext.current
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    var showControlEditor by remember { mutableStateOf(false) }
+    var showControlTutorial by remember { mutableStateOf(false) }
+    BackHandler(enabled = showControlEditor || showControlTutorial || showSettingsDialog || showHelpDialog) {
+        when {
+            showControlEditor -> showControlEditor = false
+            showControlTutorial -> showControlTutorial = false
+            showSettingsDialog -> showSettingsDialog = false
+            else -> showHelpDialog = false
+        }
+    }
+    var selectedTrack by rememberSaveable { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
+    val timeAttackStore = remember(context) { TimeAttackRecordStore(context) }
+    LaunchedEffect(timeAttackStore) { timeAttackStore.migrateLegacy() }
+    val timeAttackBest by timeAttackStore.bestFlow(selectedTrack).collectAsState(initial = null)
+    val timeAttackTop by timeAttackStore.topTimes(selectedTrack).collectAsState(initial = emptyList())
     val tracks = listOf(
         TrackTheme.ALPINE_VALLEY,
         TrackTheme.PACIFIC_COAST,
@@ -184,6 +218,21 @@ fun MainMenuScreen(
                     }
 
                     IconButton(
+                        onClick = { showSettingsDialog = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xBB141720))
+                            .testTag("settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings",
+                            tint = Color.White
+                        )
+                    }
+
+                    IconButton(
                         onClick = { showHelpDialog = true },
                         modifier = Modifier
                             .size(48.dp)
@@ -205,18 +254,18 @@ fun MainMenuScreen(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "ROAD RASH",
-                    fontSize = 44.sp,
+                    text = "RASHVOLT",
+                    fontSize = 46.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = ChakraPetchFontFamily,
-                    letterSpacing = 3.sp,
+                    letterSpacing = 4.sp,
                     color = Color.White
                 )
                 Text(
-                    text = "HD COMBAT RACER",
-                    fontSize = 11.sp,
+                    text = "ROAD LEGACY • HD COMBAT RACER",
+                    fontSize = 10.sp,
                     fontFamily = PressStart2PFontFamily,
-                    color = DashLedGreen,
+                    color = RetroYellow,
                     letterSpacing = 1.5.sp
                 )
                 Spacer(modifier = Modifier.height(6.dp))
@@ -248,6 +297,7 @@ fun MainMenuScreen(
                         TrackSelectCard(
                             track = track,
                             isSelected = selectedTrack == track,
+                            locked = track.ordinal > profile.unlockedThemeOrdinal,
                             onSelect = { selectedTrack = track },
                             modifier = Modifier.weight(1f)
                         )
@@ -257,7 +307,7 @@ fun MainMenuScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "${selectedTrack.title} — ${selectedTrack.subtitle}",
+                    text = "${selectedTrack.title} â€” ${selectedTrack.subtitle}",
                     color = RetroYellow,
                     fontSize = 12.sp,
                     fontFamily = ChakraPetchFontFamily,
@@ -273,8 +323,8 @@ fun MainMenuScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 MenuBigButton(
-                    title = "MULAI BALAPAN (SINGLE PLAYER)",
-                    sub = "${selectedTrack.title} • 8 Pembalap + Polisi",
+                    title = "MULAI BALAPAN (KARIER)",
+                    sub = "${selectedTrack.title} - ${RoadRashGameEngine.TOTAL_RIDERS} Pembalap + Polisi",
                     icon = Icons.Default.PlayArrow,
                     bgColor = NeonOrange,
                     textColor = Color.Black,
@@ -283,14 +333,31 @@ fun MainMenuScreen(
                 )
 
                 MenuBigButton(
-                    title = "MULTIPLAYER ONLINE",
-                    sub = "Cari Lawan / Bikin Room Kode (Real-time PvP)",
-                    icon = Icons.Default.Public,
+                    title = "TIME ATTACK",
+                    sub = buildString {
+                        append("${selectedTrack.title} - Kejar waktu, checkpoint +35 dtk")
+                        timeAttackBest?.let {
+                            append(" - BEST ${TimeAttackRecordStore.formatTime(it)}")
+                        }
+                    },
+                    icon = Icons.Default.Timer,
                     bgColor = CyberCyan,
                     textColor = Color.Black,
-                    onClick = onOpenMultiplayer,
-                    testTag = "open_multiplayer_button"
+                    onClick = { onStartTimeAttack(selectedTrack) },
+                    testTag = "start_time_attack_button"
                 )
+
+                if (timeAttackTop.size > 1) {
+                    Text(
+                        text = "TOP 3: " + timeAttackTop.joinToString("  ") {
+                            TimeAttackRecordStore.formatTime(it)
+                        },
+                        color = Color(0xFFA0A7B4),
+                        fontSize = 10.sp,
+                        fontFamily = ChakraPetchFontFamily,
+                        modifier = Modifier.padding(start = 6.dp).testTag("time_attack_leaderboard")
+                    )
+                }
 
                 MenuBigButton(
                     title = "GARASI, SENJATA & UPGRADE",
@@ -305,7 +372,7 @@ fun MainMenuScreen(
             }
 
             Text(
-                text = "HD Arcade Combat Engine • Portrait & Landscape Ready",
+                text = "HD Arcade Combat Engine â€¢ Portrait & Landscape Ready",
                 color = Color(0xFF6B7280),
                 fontSize = 11.sp,
                 fontFamily = ChakraPetchFontFamily,
@@ -316,6 +383,64 @@ fun MainMenuScreen(
         if (showHelpDialog) {
             HelpModal(onDismiss = { showHelpDialog = false })
         }
+
+        if (showSettingsDialog) {
+            SettingsModal(
+                onDismiss = { showSettingsDialog = false },
+                onOpenControls = {
+                    showSettingsDialog = false
+                    showControlEditor = true
+                },
+                onShowTutorial = {
+                    showSettingsDialog = false
+                    showControlTutorial = true
+                }
+            )
+        }
+
+        if (showControlEditor) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val isLandscape = maxWidth > maxHeight
+                val dashboardReserve = raceDashboardContentHeightDp(isLandscape).dp
+                val positions = remember(isLandscape) {
+                    mutableStateMapOf<RaceControl, ControlPos>().apply {
+                        putAll(RaceControlLayoutStore.load(context, isLandscape))
+                    }
+                }
+                ControlLayoutEditor(
+                    positions = positions,
+                    isLandscape = isLandscape,
+                    onPersist = { RaceControlLayoutStore.save(context, isLandscape, positions) },
+                    onReset = {
+                        RaceControlLayoutStore.resetToDefaults(positions, isLandscape)
+                        RaceControlLayoutStore.save(context, isLandscape, positions)
+                    },
+                    onClose = { showControlEditor = false },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = dashboardReserve)
+                )
+            }
+        }
+
+        if (showControlTutorial) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val isLandscape = maxWidth > maxHeight
+                val dashboardReserve = raceDashboardContentHeightDp(isLandscape).dp
+                val positions = remember(isLandscape) {
+                    RaceControlLayoutStore.load(context, isLandscape)
+                }
+                ControlTutorialOverlay(
+                    positions = positions,
+                    isLandscape = isLandscape,
+                    buttonLabel = "MENGERTI",
+                    onDismiss = { showControlTutorial = false },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = dashboardReserve)
+                )
+            }
+        }
     }
 }
 
@@ -323,6 +448,7 @@ fun MainMenuScreen(
 private fun TrackSelectCard(
     track: TrackTheme,
     isSelected: Boolean,
+    locked: Boolean,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -336,13 +462,14 @@ private fun TrackSelectCard(
     Box(
         modifier = modifier
             .height(74.dp)
+            .testTag("track_card_${track.name}")
             .clip(RoundedCornerShape(10.dp))
             .border(
                 width = if (isSelected) 2.2.dp else 1.dp,
                 color = if (isSelected) DashLedGreen else Color(0xFF3A3F4B),
                 shape = RoundedCornerShape(10.dp)
             )
-            .clickable { onSelect() }
+            .clickable(enabled = !locked) { onSelect() }
     ) {
         Image(
             painter = painterResource(id = thumbRes),
@@ -359,6 +486,16 @@ private fun TrackSelectCard(
                     )
                 )
         )
+        if (locked) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = "Terkunci",
+                    tint = NeonAmber,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -374,8 +511,8 @@ private fun TrackSelectCard(
                 maxLines = 1
             )
             Text(
-                text = "${track.lengthSegments / 10}km",
-                color = RetroYellow,
+                text = if (locked) "TERKUNCI" else "${TrackGenerator.raceDistanceMeters(track) / 1000} km",
+                color = if (locked) NeonAmber else RetroYellow,
                 fontSize = 10.sp,
                 fontFamily = ChakraPetchFontFamily,
                 fontWeight = FontWeight.Bold
@@ -441,7 +578,7 @@ private fun MenuBigButton(
             }
 
             Text(
-                text = "▶",
+                text = "â–¶",
                 color = textColor,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Black
@@ -479,11 +616,12 @@ private fun HelpModal(onDismiss: () -> Unit) {
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                HelpItem(title = "Kemudi & Gas", desc = "Tahan GAS untuk melaju, ◀ ▶ untuk belok, BRAKE untuk rem.")
-                HelpItem(title = "Pukulan & Tendangan", desc = "Tekan PUNCH atau KICK saat sejajar dengan rival untuk menghantam ke sisi lawan secara otomatis.")
+                HelpItem(title = "Kemudi & Gas", desc = "Lingkaran putih transparan adalah tombol berikon. Stik kiri: geser kiri/kanan untuk belok, tarik ke bawah untuk rem. Tahan ikon panah ganda di kanan untuk melaju; ketuk 2x cepat tombol yang sama untuk NOS.")
+                HelpItem(title = "Pukulan & Tendangan", desc = "Ketuk ikon sarung tangan (PUKUL) atau ikon tendangan (TENDANG) saat sejajar dengan rival. Saat membawa senjata, PUKUL otomatis menebas senjata.")
                 HelpItem(title = "Spion Belakang Live", desc = "Pantau kaca spion kanan-kiri di dashboard bawah untuk melihat rival atau polisi yang menyusul.")
                 HelpItem(title = "Ketahanan Motor (BIKE)", desc = "Hindari tabrakan lalu lintas agar bar BIKE tetap hijau; upgrade Armor di Garasi untuk daya tahan ekstra.")
-                HelpItem(title = "Nitro NOS", desc = "Tahan NOS untuk semburan api knalpot dan kecepatan ekstra.")
+                HelpItem(title = "Nitro NOS", desc = "NOS ada di tombol gas yang sama: ketuk 2x cepat untuk nyala selama bahan bakar tersedia; ketuk 2x lagi untuk mati.")
+                HelpItem(title = "Atur Posisi Tombol", desc = "Pause atau Pengaturan > ATUR TOMBOL, lalu seret tombol sesuai jempol Anda.")
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -495,6 +633,95 @@ private fun HelpModal(onDismiss: () -> Unit) {
                 ) {
                     Text(
                         "MENGERTI & MAIN",
+                        color = Color.Black,
+                        fontFamily = ChakraPetchFontFamily,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsModal(
+    onDismiss: () -> Unit,
+    onOpenControls: () -> Unit,
+    onShowTutorial: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xDD000000))
+            .clickable { onDismiss() }
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = RetroPanel),
+            border = androidx.compose.foundation.BorderStroke(2.dp, CyberCyan),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().clickable(enabled = false) {}
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "PENGATURAN",
+                    color = CyberCyan,
+                    fontSize = 15.sp,
+                    fontFamily = PressStart2PFontFamily
+                )
+                Text(
+                    text = "Tombol balapan tampil putih transparan. Atur posisinya agar pas dengan jempol Anda.",
+                    color = Color.LightGray,
+                    fontSize = 11.sp,
+                    fontFamily = ChakraPetchFontFamily,
+                    textAlign = TextAlign.Center
+                )
+                Button(
+                    onClick = onOpenControls,
+                    colors = ButtonDefaults.buttonColors(containerColor = CyberCyan),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = null,
+                        tint = Color.Black,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "ATUR TOMBOL",
+                        color = Color.Black,
+                        fontFamily = ChakraPetchFontFamily,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+                Button(
+                    onClick = onShowTutorial,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF151B26)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text(
+                        text = "LIHAT TUTORIAL KONTROL",
+                        color = RetroYellow,
+                        fontFamily = ChakraPetchFontFamily,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonOrange),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text(
+                        text = "TUTUP",
                         color = Color.Black,
                         fontFamily = ChakraPetchFontFamily,
                         fontWeight = FontWeight.Black

@@ -8,13 +8,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -25,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,27 +37,55 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.RoadRashGameEngine
 import com.example.ui.hud.ClassicDashboardConsole
-import com.example.ui.hud.LeftHandlebarControlCluster
-import com.example.ui.hud.SweptCombatAndThrottleArc
 import com.example.ui.hud.chamferedHudShape
+import com.example.ui.hud.formatHudClock
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DashBezelMid
 import com.example.ui.theme.DashFaceplate
 import com.example.ui.theme.DashLedGreen
+import com.example.ui.theme.DashLedRed
 import com.example.ui.theme.NeonOrange
 import com.example.ui.theme.PressStart2PFontFamily
 import com.example.ui.theme.RetroYellow
 import com.example.ui.theme.TextLight
+import kotlin.math.roundToInt
 
 @Composable
 fun GameHud(
+    gameEngine: RoadRashGameEngine,
+    frameTickState: State<Float>,
+    hudRefreshTickState: State<Int>,
+    isLandscape: Boolean,
+    isPaused: Boolean,
+    onPauseRace: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    // Fixed-height HUD panels must not be clipped by the system font scale.
+    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+        GameHudContent(
+            gameEngine = gameEngine,
+            frameTickState = frameTickState,
+            hudRefreshTickState = hudRefreshTickState,
+            isLandscape = isLandscape,
+            isPaused = isPaused,
+            onPauseRace = onPauseRace,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
+private fun GameHudContent(
     gameEngine: RoadRashGameEngine,
     frameTickState: State<Float>,
     hudRefreshTickState: State<Int>,
@@ -67,9 +98,12 @@ fun GameHud(
     val player = gameEngine.playerBiker
     val combatEvents by gameEngine.combatEvents.collectAsState()
     val raceProgress = (player.z / gameEngine.trackLengthZ).coerceIn(0f, 1f)
+    val rankText = "P${player.rank.coerceAtLeast(1)}/${RoadRashGameEngine.TOTAL_RIDERS}"
+    val clockText = formatHudClock(gameEngine.hudTimeSeconds())
+    val playerHpPct = ((player.health / player.maxHealth).coerceIn(0f, 1f) * 100f).roundToInt()
+    val bikeHpPct = ((player.bikeHealth / player.maxBikeHealth).coerceIn(0f, 1f) * 100f).roundToInt()
 
-    // Matches exact height of ClassicDashboardConsole so floating edge controls sit cleanly right above it
-    val dashboardHeightDp = if (isLandscape) 146.dp else 130.dp
+    // Matches exact height of ClassicDashboardConsole
     val topTelemetryShape = remember { chamferedHudShape(cutTopStart = 0.22f, cutTopEnd = 0.08f, cutBottomStart = 0.08f, cutBottomEnd = 0.22f) }
     val utilityBtnShape = remember { chamferedHudShape(cutTopStart = 0.24f, cutTopEnd = 0.24f, cutBottomStart = 0.24f, cutBottomEnd = 0.24f) }
 
@@ -79,8 +113,8 @@ fun GameHud(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                .padding(horizontal = if (isLandscape) 12.dp else 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -102,7 +136,7 @@ fun GameHud(
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .width(if (isLandscape) 124.dp else 74.dp)
+                        .width(if (isLandscape) 96.dp else 48.dp)
                         .height(6.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(Color.Black.copy(alpha = 0.55f))
@@ -122,6 +156,52 @@ fun GameHud(
                     fontFamily = ChakraPetchFontFamily,
                     fontWeight = FontWeight.Black
                 )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(topTelemetryShape)
+                    .background(DashFaceplate.copy(alpha = 0.72f))
+                    .border(1.2.dp, DashBezelMid.copy(alpha = 0.65f), topTelemetryShape)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = rankText,
+                    color = RetroYellow,
+                    fontSize = 12.sp,
+                    fontFamily = ChakraPetchFontFamily,
+                    fontWeight = FontWeight.Black
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(14.dp)
+                        .background(DashBezelMid.copy(alpha = 0.65f))
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = clockText,
+                    color = DashLedGreen,
+                    fontSize = 12.sp,
+                    fontFamily = ChakraPetchFontFamily,
+                    fontWeight = FontWeight.Bold
+                )
+                if (isLandscape) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    TopHealthMeter(
+                        text = "HP $playerHpPct%",
+                        ratio = (player.health / player.maxHealth).coerceIn(0f, 1f),
+                        color = if (playerHpPct > 25) DashLedGreen else DashLedRed
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    TopHealthMeter(
+                        text = "BIKE $bikeHpPct%",
+                        ratio = (player.bikeHealth / player.maxBikeHealth).coerceIn(0f, 1f),
+                        color = if (bikeHpPct > 40) DashLedGreen else DashLedRed
+                    )
+                }
             }
 
             IconButton(
@@ -160,8 +240,8 @@ fun GameHud(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = if (isLandscape) 44.dp else 64.dp)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                    .padding(top = if (isLandscape) 58.dp else 64.dp)
                     .clip(gantryShape)
                     .background(DashFaceplate.copy(alpha = 0.88f))
                     .border(2.dp, accentColor, gantryShape)
@@ -231,48 +311,25 @@ fun GameHud(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = 58.dp)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                    .padding(top = if (isLandscape) 78.dp else 66.dp)
                     .clip(tickerShape)
                     .background(DashFaceplate.copy(alpha = 0.88f))
                     .border(1.5.dp, if (latestEvent.wasKO) RetroYellow else NeonOrange, tickerShape)
-                    .padding(horizontal = 16.dp, vertical = 7.dp)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = if (latestEvent.wasKO) "KNOCKOUT! ${latestEvent.targetName.uppercase()} WIPED OUT!"
                     else "${latestEvent.attackerName.uppercase()} HIT ${latestEvent.targetName.uppercase()}!",
                     color = if (latestEvent.wasKO) RetroYellow else TextLight,
-                    fontSize = if (isLandscape) 11.sp else 9.sp,
-                    fontFamily = PressStart2PFontFamily
+                    fontSize = if (isLandscape) 12.sp else 10.sp,
+                    fontFamily = ChakraPetchFontFamily,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
 
-        // 3. BESPOKE ERGONOMIC GAMING CONTROLS (Curved Left Analog Yoke + Swept Right Combat & Throttle Arc)
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = 10.dp, end = 10.dp, bottom = dashboardHeightDp + 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            LeftHandlebarControlCluster(
-                gameEngine = gameEngine,
-                isLandscape = isLandscape,
-                steerValue = gameEngine.effectiveSteerInput,
-                brakeActive = gameEngine.effectiveBrakeInput
-            )
-            SweptCombatAndThrottleArc(
-                gameEngine = gameEngine,
-                isLandscape = isLandscape,
-                speedRatio = (player.speed / player.maxSpeed).coerceIn(0f, 1.2f),
-                nitroRatio = (player.nitroFuel / 100f).coerceIn(0f, 1f),
-                throttleActive = gameEngine.effectiveThrottleInput,
-                nitroActive = player.isNitroActive || gameEngine.effectiveNitroInput
-            )
-        }
+        // 3. Translucent white race controls are rendered above the HUD (see ActiveRaceScreen)
 
         // 5. CLASSIC ROAD RASH BOTTOM DASHBOARD CONSOLE (Anchored directly to bottom safe edge)
         ClassicDashboardConsole(
@@ -286,6 +343,42 @@ fun GameHud(
                 .background(DashFaceplate.copy(alpha = 0.94f))
                 .windowInsetsPadding(WindowInsets.navigationBars)
         )
+    }
+}
+
+@Composable
+private fun TopHealthMeter(
+    text: String,
+    ratio: Float,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.width(68.dp)) {
+        Text(
+            text = text,
+            color = TextLight,
+            fontSize = 11.sp,
+            lineHeight = 12.sp,
+            fontFamily = ChakraPetchFontFamily,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color.Black.copy(alpha = 0.55f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(ratio.coerceIn(0f, 1f))
+                    .height(5.dp)
+                    .background(color)
+            )
+        }
     }
 }
 

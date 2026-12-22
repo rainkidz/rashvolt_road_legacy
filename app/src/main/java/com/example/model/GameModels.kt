@@ -1,4 +1,4 @@
-package com.example.model
+﻿package com.example.model
 
 enum class WeaponType(
     val displayName: String,
@@ -8,11 +8,33 @@ enum class WeaponType(
     val iconName: String,
     val price: Int
 ) {
-    FISTS("Bare Knuckles", 15f, 1.2f, 1.0f, "fist", 0),
-    BATON("Police Baton", 25f, 1.4f, 1.4f, "baton", 400),
-    CHAIN("Heavy Iron Chain", 35f, 1.8f, 1.8f, "chain", 850),
-    CROWBAR("Titanium Crowbar", 45f, 1.6f, 2.2f, "crowbar", 1400)
+    FISTS("Bare Knuckles", 19f, 1.2f, 1.0f, "fist", 0),
+    BATON("Police Baton", 25f, 1.4f, 1.15f, "baton", 400),
+    CHAIN("Heavy Iron Chain", 31f, 1.8f, 1.30f, "chain", 850),
+    CROWBAR("Titanium Crowbar", 36f, 1.6f, 1.45f, "crowbar", 1400)
 }
+
+enum class RaceMode {
+    CAREER,
+    TIME_ATTACK
+}
+
+enum class RivalArchetype {
+    AGGRESSIVE,
+    DEFENSIVE,
+    BULLY
+}
+
+fun rivalArchetypeFor(id: String): RivalArchetype =
+    RivalArchetype.entries[kotlin.math.abs(id.hashCode()) % RivalArchetype.entries.size]
+
+val RIVAL_TAUNTS = listOf(
+    "KAU JADI UMPAN!",
+    "MINGGIR, AMATIR!",
+    "TURUN DARI MOTOR!",
+    "RASAKAN INI!",
+    "JALANAN INI MILIKKU!"
+)
 
 enum class CombatAction {
     NONE,
@@ -57,6 +79,8 @@ enum class SceneryType {
     BILLBOARD_NITRO,
     STREET_LAMP,
     ROCK_BOULDER,
+    CURVE_CHEVRON_LEFT,
+    CURVE_CHEVRON_RIGHT,
     POLICE_CAR,
     SPECTATOR_CROWD,
     START_MARSHAL,
@@ -114,7 +138,7 @@ enum class TrackTheme(
         puddleSkyColor = 0xFF9AC5EB,
         hasPuddles = true,
         isNight = false,
-        lengthSegments = 500
+        lengthSegments = 2500
     ),
     PACIFIC_COAST(
         title = "Pacific Coast Highway",
@@ -135,7 +159,7 @@ enum class TrackTheme(
         puddleSkyColor = 0xFF8CCCF2,
         hasPuddles = false,
         isNight = false,
-        lengthSegments = 460
+        lengthSegments = 2300
     ),
     DESERT_CANYON(
         title = "Mojave Canyon Run",
@@ -156,7 +180,7 @@ enum class TrackTheme(
         puddleSkyColor = 0xFFFFC178,
         hasPuddles = false,
         isNight = false,
-        lengthSegments = 500
+        lengthSegments = 2500
     ),
     NEON_TOKYO(
         title = "Tokyo Midnight Expressway",
@@ -177,7 +201,7 @@ enum class TrackTheme(
         puddleSkyColor = 0xFF4CA8D8,
         hasPuddles = true,
         isNight = true,
-        lengthSegments = 550
+        lengthSegments = 2750
     )
 }
 
@@ -185,7 +209,14 @@ data class SceneryProp(
     val type: SceneryType,
     val offsetX: Float, // road width multiples: < -1.0 left side, > 1.0 right side
     val scaleVar: Float = 1.0f,
-    val shadeSeed: Int = 0
+    val shadeSeed: Int = 0,
+    var isHit: Boolean = false,
+    var hitTimer: Float = 0f,
+    var hitVelX: Float = 0f,
+    var hitVelY: Float = 0f,
+    var hitSpinDeg: Float = 0f,
+    val variant: Int = 0,
+    val phaseOffset: Float = 0f
 )
 
 data class RoadPuddle(
@@ -218,17 +249,23 @@ data class TrafficVehicle(
     var crashRollSign: Float = 1f,
     var crashSparkSide: Float = 0f,
     var isAbortingOvertake: Boolean = false,
-    var steerYaw: Float = 0f
+    var steerYaw: Float = 0f,
+    var visualTurnYaw: Float = 0f,
+    var wheelPhase: Float = 0f,
+    var suspensionPhase: Float = id * 1.7f,
+    var bodyRollDeg: Float = 0f,
+    var brakeSmokeTimer: Float = 0f,
+    var inPuddleSpray: Float = 0f
 )
 
 data class Biker(
     val id: String,
     val name: String,
     val isPlayer: Boolean = false,
-    val isOnlinePlayer: Boolean = false,
     var z: Float = 0f,
     var x: Float = 0f, // -1.0 to 1.0 (0 = center)
     var speed: Float = 0f,
+    var peakSpeedReached: Float = 0f, // highest speed hit this race (incl. NOS bursts)
     var maxSpeed: Float = 240f,
     var accel: Float = 60f,
     var health: Float = 100f,
@@ -261,6 +298,11 @@ data class Biker(
     var wipeoutRiderOffsetX: Float = 0f,
     var wipeoutRiderOffsetZ: Float = 0f,
     var wipeoutRiderHeight: Float = 0f,
+    /** Extra ballistic toss when another bike runs over the downed rider. */
+    var wipeoutFlingOffsetX: Float = 0f,
+    var wipeoutFlingVelX: Float = 0f,
+    var wipeoutFlingHeight: Float = 0f,
+    var wipeoutFlingVelY: Float = 0f,
     var wipeoutTumbleDeg: Float = 0f,
     var wipeoutRiderSquashY: Float = 1f,
     var wipeoutStandProgress: Float = 0f,
@@ -290,6 +332,11 @@ data class Biker(
     var wipeoutStandUpPhase: Float = 0f,
     var wipeoutRunPhase: Float = 0f,
     var wipeoutBikeLiftPhase: Float = 0f,
+    var isRunningToBike: Boolean = false,
+    var runBackDirX: Float = 0f,
+    var runBackDirZ: Float = 0f,
+    var isRemounting: Boolean = false,
+    var remountProgress: Float = 0f,
     var wheelPhase: Float = 0f,
     var isAccelerating: Boolean = false,
     var isBraking: Boolean = false,
@@ -298,17 +345,27 @@ data class Biker(
     var turnHoldTimer: Float = 0f,
     var turnHoldDir: Float = 0f,
     var deepLean: Float = 0f,
+    var driftAmount: Float = 0f,
     var isOnGrassOrPlant: Boolean = false,
     var suspensionBounce: Float = 0f,
+    var airborneHeight: Float = 0f,
+    var airborneVelY: Float = 0f,
+    var airborneGravity: Float = 6.8f,
     var inPuddleSpray: Float = 0f,
+    var inPuddleTimer: Float = 0f,
+    var puddleSlipCooldown: Float = 0f,
+    var puddleTurnExposure: Float = 0f,
     var rank: Int = 1,
     var finished: Boolean = false,
     var finishRank: Int = 0,
     var finishAnimTimer: Float = 0f,
     var finishTimeSec: Float = 0f,
     var totalKOs: Int = 0,
+    var topSpeedReached: Float = 0f,
     var speechTaunt: String? = null,
     var tauntTimer: Float = 0f,
+    var staggerTimer: Float = 0f,
+    var lastHitByPlayerAt: Float = -100f,
     var aiAttackCooldown: Float = 0f,
     var prevX: Float = x,
     var bumpWobbleTimer: Float = 0f,
@@ -327,10 +384,9 @@ data class RoadSegment(
     val worldZ: Float,
     val curve: Float,
     val elevation: Float,
-    var scenery: SceneryType? = null,
-    var sceneryX: Float = 0f,
     val props: MutableList<SceneryProp> = mutableListOf(),
-    val puddles: MutableList<RoadPuddle> = mutableListOf()
+    val puddles: MutableList<RoadPuddle> = mutableListOf(),
+    var hasBarrier: Boolean = false
 )
 
 data class BikeModel(
@@ -343,7 +399,9 @@ data class BikeModel(
     val baseArmor: Float,
     val price: Int,
     val color: Long,
-    val unlocked: Boolean = false
+    val unlocked: Boolean = false,
+    val baseHandling: Float = 1.0f,
+    val baseGrip: Float = 1.0f
 )
 
 data class CombatHitEvent(
@@ -354,3 +412,50 @@ data class CombatHitEvent(
     val wasKO: Boolean,
     val timestamp: Long = System.currentTimeMillis()
 )
+
+const val CROSSING_COLLISION_HALF_Z = 24f
+
+enum class CrossingObstacleType {
+    PEDESTRIAN,
+    DEER
+}
+
+data class CrossingObstacle(
+    val id: Int,
+    val type: CrossingObstacleType,
+    var x: Float,
+    val z: Float,
+    val dirX: Float,
+    val speedX: Float,
+    var animPhase: Float = 0f,
+    var hit: Boolean = false,
+    /** Knocked-down body topples: 0 upright -> 1 flat (deer and pedestrian). */
+    var fallProgress: Float = 0f,
+    /** Pedestrian launched by a car or bike, in sprite-height units. */
+    var flingHeight: Float = 0f,
+    var flingVelY: Float = 0f,
+    var flingOffsetX: Float = 0f,
+    var flingVelX: Float = 0f
+)
+
+const val WRECK_REPAIR_COST = 300
+
+data class RacePayout(
+    val prize: Int,
+    val koBonus: Int,
+    val fines: Int,
+    val repair: Int
+) {
+    val net: Int get() = prize + koBonus - fines - repair
+}
+
+fun computePayout(rank: Int, dnf: Boolean, koCount: Int, fines: Int = 0, repair: Int = 0): RacePayout {
+    val prize = if (dnf) 0 else when (rank) {
+        1 -> 1500
+        2 -> 900
+        3 -> 600
+        4 -> 350
+        else -> 0
+    }
+    return RacePayout(prize = prize, koBonus = koCount * 120, fines = fines, repair = if (dnf) repair else 0)
+}

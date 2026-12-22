@@ -1,4 +1,4 @@
-package com.example.ui.hud
+﻿package com.example.ui.hud
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -42,6 +43,7 @@ import com.example.model.Biker
 import com.example.model.CombatAction
 import com.example.ui.rememberTrackBackdrop
 import com.example.ui.renderer.drawFrontFacingBikerForMirror
+import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DashBezelDark
 import com.example.ui.theme.DashBezelLight
@@ -55,7 +57,6 @@ import com.example.ui.theme.DashLedRed
 import com.example.ui.theme.DashLedYellow
 import com.example.ui.theme.HudBarBackdrop
 import com.example.ui.theme.HudBarBorder
-import com.example.ui.theme.PressStart2PFontFamily
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -76,25 +77,12 @@ fun ClassicDashboardConsole(
     @Suppress("UNUSED_VARIABLE")
     val refresh = hudRefreshTick
     val player = gameEngine.playerBiker
-    var rival = gameEngine.targetedOpponent
-    if (rival == null) {
-        var minDz = Float.MAX_VALUE
-        val opponents = gameEngine.opponentBikers
-        for (i in opponents.indices) {
-            val op = opponents[i]
-            if (!op.finished) {
-                val dz = abs(op.z - player.z)
-                if (dz < minDz) {
-                    minDz = dz
-                    rival = op
-                }
-            }
-        }
-    }
+    val rival = hudRival(gameEngine)
     val backdrop = rememberTrackBackdrop(gameEngine.theme)
 
-    val clusterHeight = if (isLandscape) 94.dp else 82.dp
-    val mirrorHeight = if (isLandscape) 78.dp else 68.dp
+    // Content heights match RaceHudLayout constants; the nav-bar inset is added by GameHud.
+    val clusterHeight = if (isLandscape) 84.dp else 70.dp
+    val mirrorHeight = 64.dp
 
     Column(
         modifier = modifier
@@ -106,23 +94,21 @@ fun ClassicDashboardConsole(
             ),
         verticalArrangement = Arrangement.Bottom
     ) {
-        // 1. SYMMETRICAL 4-PANEL RETRO STATUS BAR STRIP (Updates at throttled HUD cadence)
-        RetroStatusBarStrip(
-            player = player,
-            playerRank = player.rank,
-            playerHealth = player.health,
-            playerBikeHealth = player.bikeHealth,
-            rival = rival,
-            raceTimeSec = gameEngine.raceTimeSec,
-            raceProgress = (player.z / gameEngine.trackLengthZ).coerceIn(0f, 1f),
-            refreshTick = refresh,
-            isLandscape = isLandscape,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = if (isLandscape) 12.dp else 6.dp)
-        )
+        // 1. PORTRAIT-ONLY STATUS STRIP (health + rival; pace/rank/time live once in the top bar)
+        if (!isLandscape) {
+            RetroStatusBarStrip(
+                player = player,
+                playerHealth = player.health,
+                playerBikeHealth = player.bikeHealth,
+                rival = rival,
+                refreshTick = refresh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp)
+            )
 
-        Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(2.dp))
+        }
 
         // 2. LOWER METALLIC CONSOLE: [LEFT MIRROR] [ARCHED SPEED CLUSTER] [RIGHT MIRROR] (60 FPS pure Canvas draw)
         Row(
@@ -167,55 +153,50 @@ fun ClassicDashboardConsole(
 @Composable
 private fun RetroStatusBarStrip(
     player: Biker,
-    playerRank: Int,
     playerHealth: Float,
     playerBikeHealth: Float,
     rival: Biker?,
-    raceTimeSec: Float,
-    raceProgress: Float,
     refreshTick: Int,
-    isLandscape: Boolean,
     modifier: Modifier = Modifier
 ) {
     @Suppress("UNUSED_VARIABLE")
     val tick = refreshTick
-    val panelHeight = if (isLandscape) 48.dp else 44.dp
-    val barHeight = if (isLandscape) 7.dp else 6.dp
-    val primaryFont = if (isLandscape) 9.sp else 7.5.sp
-    val secondaryFont = if (isLandscape) 8.sp else 6.8.sp
+    val panelHeight = 38.dp
+    val barHeight = 6.dp
+    val primaryFont = 10.sp
+    val secondaryFont = 10.5.sp
 
+    val playerHpPct = ((playerHealth / player.maxHealth).coerceIn(0f, 1f) * 100f).roundToInt()
     val bikeHpPct = ((playerBikeHealth / player.maxBikeHealth).coerceIn(0f, 1f) * 100f).roundToInt()
-    val mins = (raceTimeSec / 60).toInt()
-    val secs = (raceTimeSec % 60).toInt()
-    val timeStr = String.format("%02d:%02d", mins, secs)
 
+    val rivalHpPct = if (rival != null) ((rival.health / rival.maxHealth).coerceIn(0f, 1f) * 100f).roundToInt() else 0
     val rivalStatusText = when {
         rival == null -> "CLEAR"
-        rival.isPolice -> "POLICE"
-        abs(rival.z - player.z) < 220f -> "IN RANGE"
-        rival.z > player.z -> "+${((rival.z - player.z) / 15f).roundToInt()}M"
-        else -> "-${((player.z - rival.z) / 15f).roundToInt()}M"
+        rival.isPolice -> "POLICE $rivalHpPct%"
+        abs(rival.z - player.z) < 220f -> "HP $rivalHpPct% DUEL"
+        rival.z > player.z -> "HP $rivalHpPct% +${((rival.z - player.z) / 15f).roundToInt()}M"
+        else -> "HP $rivalHpPct% -${((player.z - rival.z) / 15f).roundToInt()}M"
     }
 
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 1. PLAYER PANEL
+        // 1. PLAYER HEALTH PANEL
         SymmetricalStatusCell(
             barRatio = (playerHealth / player.maxHealth).coerceIn(0f, 1f),
             barOverrideColor = null,
             line1 = player.name.uppercase(),
-            line2 = "${formatOrdinal(playerRank)} PLACE",
+            line2 = if (playerHpPct <= 25) "HP $playerHpPct% LOW" else "HP $playerHpPct%",
             line1Color = Color.White,
-            line2Color = Color(0xFFD5DCE4),
-            borderColor = HudBarBorder,
+            line2Color = if (playerHpPct > 25) Color(0xFFD5DCE4) else DashLedRed,
+            borderColor = if (player.hitReactionTimer > 0f) DashLedRed else HudBarBorder,
             panelHeight = panelHeight,
             barHeight = barHeight,
             primaryFont = primaryFont,
             secondaryFont = secondaryFont,
-            modifier = Modifier.weight(1.18f)
+            modifier = Modifier.weight(1.05f)
         )
 
         // 2. BIKE DURABILITY PANEL
@@ -223,7 +204,11 @@ private fun RetroStatusBarStrip(
             barRatio = (player.bikeHealth / player.maxBikeHealth).coerceIn(0f, 1f),
             barOverrideColor = null,
             line1 = "BIKE",
-            line2 = "$bikeHpPct% OK",
+            line2 = when {
+                bikeHpPct > 40 -> "$bikeHpPct% OK"
+                bikeHpPct > 0 -> "$bikeHpPct% HURT"
+                else -> "WRECKED"
+            },
             line1Color = Color.White,
             line2Color = if (bikeHpPct > 40) DashLedGreen else DashLedRed,
             borderColor = HudBarBorder,
@@ -231,40 +216,23 @@ private fun RetroStatusBarStrip(
             barHeight = barHeight,
             primaryFont = primaryFont,
             secondaryFont = secondaryFont,
-            modifier = Modifier.weight(0.84f)
+            modifier = Modifier.weight(0.85f)
         )
 
-        // 3. TIMER & RACE PROGRESS PANEL
-        SymmetricalStatusCell(
-            barRatio = raceProgress,
-            barOverrideColor = CyberCyan,
-            line1 = "TIME",
-            line2 = timeStr,
-            line1Color = Color(0xFFA8B3BC),
-            line2Color = DashLedGreen,
-            borderColor = HudBarBorder,
-            panelHeight = panelHeight,
-            barHeight = barHeight,
-            primaryFont = primaryFont,
-            secondaryFont = secondaryFont,
-            centerAlign = true,
-            modifier = Modifier.weight(0.84f)
-        )
-
-        // 4. TARGETED RIVAL PANEL
+        // 3. TARGETED RIVAL PANEL
         SymmetricalStatusCell(
             barRatio = if (rival != null) (rival.health / rival.maxHealth).coerceIn(0f, 1f) else 0f,
             barOverrideColor = null,
             line1 = rival?.name?.uppercase() ?: "RIVAL",
-            line2 = rivalStatusText,
+            line2 = rival?.speechTaunt ?: rivalStatusText,
             line1Color = if (rival?.isPolice == true) Color(0xFFFF8A80) else Color.White,
             line2Color = if (rival?.isPolice == true) DashLedRed else DashLedYellow,
-            borderColor = if (rival?.isPolice == true) DashLedRed else HudBarBorder,
+            borderColor = if (rival != null && (rival.isPolice || rival.hitReactionTimer > 0f)) DashLedRed else HudBarBorder,
             panelHeight = panelHeight,
             barHeight = barHeight,
             primaryFont = primaryFont,
             secondaryFont = secondaryFont,
-            modifier = Modifier.weight(1.14f)
+            modifier = Modifier.weight(1.25f)
         )
     }
 }
@@ -282,7 +250,6 @@ private fun SymmetricalStatusCell(
     barHeight: androidx.compose.ui.unit.Dp,
     primaryFont: androidx.compose.ui.unit.TextUnit,
     secondaryFont: androidx.compose.ui.unit.TextUnit,
-    centerAlign: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val fillColor = barOverrideColor ?: when {
@@ -299,7 +266,7 @@ private fun SymmetricalStatusCell(
             .border(1.dp, borderColor, RoundedCornerShape(3.dp))
             .padding(horizontal = 4.dp, vertical = 3.dp),
         verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = if (centerAlign) Alignment.CenterHorizontally else Alignment.Start
+        horizontalAlignment = Alignment.Start
     ) {
         // Uniform top indicator bar across all 4 cards
         Box(
@@ -323,11 +290,12 @@ private fun SymmetricalStatusCell(
             color = line1Color,
             fontSize = primaryFont,
             lineHeight = primaryFont * 1.15f,
-            fontFamily = PressStart2PFontFamily,
+            fontFamily = ChakraPetchFontFamily,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Clip,
-            textAlign = if (centerAlign) TextAlign.Center else TextAlign.Start
+            textAlign = TextAlign.Start
         )
 
         // Line 2 (Secondary Telemetry)
@@ -336,11 +304,12 @@ private fun SymmetricalStatusCell(
             color = line2Color,
             fontSize = secondaryFont,
             lineHeight = secondaryFont * 1.15f,
-            fontFamily = PressStart2PFontFamily,
+            fontFamily = ChakraPetchFontFamily,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Clip,
-            textAlign = if (centerAlign) TextAlign.Center else TextAlign.Start
+            textAlign = TextAlign.Start
         )
     }
 }
@@ -725,11 +694,4 @@ private fun DrawScope.drawSevenSegmentDigit(
     drawLine(segColor(2), Offset(x + stroke * 0.5f, midY + pad), Offset(x + stroke * 0.5f, y + h - pad), stroke, StrokeCap.Round)
     drawLine(segColor(1), Offset(x + stroke * 0.5f, y + pad), Offset(x + stroke * 0.5f, midY - pad), stroke, StrokeCap.Round)
     drawLine(segColor(0), Offset(x + pad, midY), Offset(x + w - pad, midY), stroke, StrokeCap.Round)
-}
-
-private fun formatOrdinal(rank: Int): String = when (rank) {
-    1 -> "1ST"
-    2 -> "2ND"
-    3 -> "3RD"
-    else -> "${rank}TH"
 }

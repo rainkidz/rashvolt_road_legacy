@@ -1,4 +1,4 @@
-package com.example
+﻿package com.example
 
 import android.os.Bundle
 import android.view.KeyEvent
@@ -9,36 +9,60 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.GarageRepository
 import com.example.engine.RetroSoundEngine
 import com.example.game.RoadRashGameEngine
 import com.example.model.CombatAction
+import com.example.model.RaceMode
 import com.example.model.TrackTheme
-import com.example.multiplayer.OnlineMultiplayerManager
 import com.example.ui.ActiveRaceScreen
 import com.example.ui.GarageScreen
 import com.example.ui.MainMenuScreen
-import com.example.ui.MultiplayerLobbyScreen
 import com.example.ui.theme.DarkAsphalt
+import com.example.ui.theme.NeonOrange
 import com.example.ui.theme.RoadRashTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 
 enum class ScreenState {
     MAIN_MENU,
     GARAGE,
-    MULTIPLAYER_LOBBY,
     RACING
 }
 
@@ -46,7 +70,6 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var soundEngine: RetroSoundEngine
     private lateinit var garageRepo: GarageRepository
-    private lateinit var multiplayerManager: OnlineMultiplayerManager
 
     private var activeRaceEngine: RoadRashGameEngine? = null
     private var keyLeftAHeld = false
@@ -67,9 +90,6 @@ class MainActivity : ComponentActivity() {
 
         soundEngine = RetroSoundEngine(applicationContext)
         garageRepo = GarageRepository(applicationContext)
-        multiplayerManager = OnlineMultiplayerManager(
-            localPlayerName = garageRepo.profile.value.playerName
-        )
 
         setContent {
             RoadRashTheme {
@@ -80,7 +100,6 @@ class MainActivity : ComponentActivity() {
                     RoadRashApp(
                         garageRepo = garageRepo,
                         soundEngine = soundEngine,
-                        multiplayerManager = multiplayerManager,
                         onActiveRaceEngineChanged = { engine ->
                             clearHeldRaceKeys()
                             activeRaceEngine = engine
@@ -99,14 +118,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // onPause() releases the AudioTrack; bring the engine loop back if we return to a live race.
+        // The loop itself stays silent (and idles cheaply) while the race is paused or sound is muted,
+        // so un-pausing / un-muting later resumes audio without needing another restart.
+        val engine = activeRaceEngine
+        if (::soundEngine.isInitialized && engine != null && !engine.raceFinished.value) {
+            soundEngine.startEngineSound()
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         clearHeldRaceKeys()
         if (::soundEngine.isInitialized) {
             soundEngine.release()
-        }
-        if (::multiplayerManager.isInitialized) {
-            multiplayerManager.leaveRoom()
         }
     }
 
@@ -122,12 +149,7 @@ class MainActivity : ComponentActivity() {
         keyShiftLeftHeld = false
         keyShiftRightHeld = false
         keyNitroNHeld = false
-        activeRaceEngine?.apply {
-            keySteerInput = 0f
-            keyThrottleInput = false
-            keyBrakeInput = false
-            keyNitroInput = false
-        }
+        activeRaceEngine?.resetAllInputs()
     }
 
     private fun syncHeldKeysToEngine(engine: RoadRashGameEngine) {
@@ -203,7 +225,7 @@ class MainActivity : ComponentActivity() {
                     }
                     KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_J, KeyEvent.KEYCODE_Z -> {
                         if (isDown && event.repeatCount == 0) {
-                            engine.triggerSmartAttack(isKick = false)
+                            engine.triggerPunch()
                         }
                         true
                     }
@@ -232,24 +254,30 @@ class MainActivity : ComponentActivity() {
 fun RoadRashApp(
     garageRepo: GarageRepository,
     soundEngine: RetroSoundEngine,
-    multiplayerManager: OnlineMultiplayerManager,
     onActiveRaceEngineChanged: (RoadRashGameEngine?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var currentScreen by remember { mutableStateOf(ScreenState.MAIN_MENU) }
-    var selectedTrack by remember { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
-    var isMultiplayerRace by remember { mutableStateOf(false) }
+    var currentScreen by rememberSaveable { mutableStateOf(ScreenState.MAIN_MENU) }
+    var selectedTrack by rememberSaveable { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
+    var selectedMode by rememberSaveable { mutableStateOf(RaceMode.CAREER) }
+    val isSoundMuted by soundEngine.isMutedFlow.collectAsState()
+    var saveError by remember { mutableStateOf<String?>(null) }
 
-    val profile by garageRepo.profile.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(profile.playerName) {
-        multiplayerManager.localPlayerName = profile.playerName
+    LaunchedEffect(garageRepo) {
+        garageRepo.saveErrors.collect { saveError = it }
+    }
+    LaunchedEffect(saveError) {
+        val message = saveError ?: return@LaunchedEffect
+        delay(6_000)
+        if (saveError == message) saveError = null
     }
 
+    Box(modifier = modifier.fillMaxSize()) {
     AnimatedContent(
         targetState = currentScreen,
         transitionSpec = { fadeIn() togetherWith fadeOut() },
         label = "ScreenTransition",
-        modifier = modifier
+        modifier = Modifier.fillMaxSize()
     ) { screen ->
         when (screen) {
             ScreenState.MAIN_MENU -> {
@@ -257,17 +285,19 @@ fun RoadRashApp(
                     garageRepo = garageRepo,
                     onStartSinglePlayer = { track ->
                         selectedTrack = track
-                        isMultiplayerRace = false
+                        selectedMode = RaceMode.CAREER
                         currentScreen = ScreenState.RACING
                     },
-                    onOpenMultiplayer = {
-                        currentScreen = ScreenState.MULTIPLAYER_LOBBY
+                    onStartTimeAttack = { track ->
+                        selectedTrack = track
+                        selectedMode = RaceMode.TIME_ATTACK
+                        currentScreen = ScreenState.RACING
                     },
                     onOpenGarage = {
                         currentScreen = ScreenState.GARAGE
                     },
                     onToggleMute = { soundEngine.toggleMute() },
-                    isMuted = soundEngine.isMuted
+                    isMuted = isSoundMuted
                 )
             }
 
@@ -278,30 +308,62 @@ fun RoadRashApp(
                 )
             }
 
-            ScreenState.MULTIPLAYER_LOBBY -> {
-                MultiplayerLobbyScreen(
-                    multiplayerManager = multiplayerManager,
-                    garageRepo = garageRepo,
-                    onStartOnlineRace = { track ->
-                        selectedTrack = track
-                        isMultiplayerRace = true
-                        currentScreen = ScreenState.RACING
-                    },
-                    onBackToMenu = { currentScreen = ScreenState.MAIN_MENU }
-                )
-            }
-
             ScreenState.RACING -> {
                 ActiveRaceScreen(
                     theme = selectedTrack,
+                    raceMode = selectedMode,
                     garageRepo = garageRepo,
                     soundEngine = soundEngine,
-                    multiplayerManager = if (isMultiplayerRace) multiplayerManager else null,
                     onActiveRaceEngineChanged = onActiveRaceEngineChanged,
                     onExitRace = {
                         currentScreen = ScreenState.MAIN_MENU
                     }
                 )
+            }
+        }
+    }
+
+    saveError?.let { message ->
+        SaveErrorBanner(
+            message = message,
+            onDismiss = { saveError = null },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+    }
+    }
+}
+
+@Composable
+private fun SaveErrorBanner(
+    message: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(12.dp)
+            .widthIn(max = 480.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xF01A1114))
+            .border(1.5.dp, NeonOrange, RoundedCornerShape(10.dp))
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .testTag("save_error_banner")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = message,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            TextButton(onClick = onDismiss) {
+                Text("TUTUP", color = NeonOrange, fontWeight = FontWeight.Black, fontSize = 12.sp)
             }
         }
     }
