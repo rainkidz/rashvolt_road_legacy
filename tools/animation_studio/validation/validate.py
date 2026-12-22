@@ -9,6 +9,7 @@ and not implemented at all.
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import struct
 import sys
@@ -187,6 +188,26 @@ def check_blend(path) -> dict:
         return _result("blend_header", path, "failed", ["file does not exist"])
     with open(path, "rb") as handle:
         head = handle.read(12)
+    compressed = None
+    if head[:2] == b"\x1f\x8b":
+        compressed = "gzip"
+        try:
+            with gzip.open(path, "rb") as handle:
+                head = handle.read(12)
+        except OSError as exc:
+            return _result("blend_header", path, "failed", [f"invalid gzip stream: {exc}"])
+    elif head[:4] == b"\x28\xb5\x2f\xfd":
+        # Blender 5.x saves zstd by default. Python 3.13 has no stdlib zstd
+        # decoder, so the container is recognized and the scene is verified by
+        # blender_inspect.py instead of the inner header.
+        return _result(
+            "blend_header",
+            path,
+            "ok",
+            compressed="zstd",
+            headerVerified=False,
+            note="zstd container; run blender_inspect.py to verify scene contents",
+        )
     if len(head) < 12 or head[:7] != b"BLENDER":
         return _result("blend_header", path, "failed", ["missing BLENDER magic"])
     pointer = "-" if head[7:8] == b"-" else "_" if head[7:8] == b"_" else None
@@ -205,6 +226,8 @@ def check_blend(path) -> dict:
         path,
         "failed" if problems else "ok",
         problems,
+        compressed=compressed,
+        headerVerified=True,
         blenderVersion=version,
         pointerBits=64 if pointer == "-" else 32 if pointer == "_" else None,
         endianness=endian,

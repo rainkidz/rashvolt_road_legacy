@@ -381,7 +381,8 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("--blend", default=None, help="optional .blend file to open")
     run_parser.add_argument("--explicit", default=None, help="explicit Blender path")
     run_parser.add_argument("--timeout", type=float, default=None, help="timeout in seconds")
-    run_parser.add_argument("script_args", nargs=argparse.REMAINDER, help="arguments after --")
+    # nargs="*" (not REMAINDER) keeps --blend/--explicit/--timeout parsed after the script path.
+    run_parser.add_argument("script_args", nargs="*", help="script arguments after --")
 
     args = parser.parse_args(argv)
 

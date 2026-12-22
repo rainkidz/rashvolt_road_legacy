@@ -4,7 +4,7 @@
 
 - The studio lives entirely under `tools/animation_studio/`. It is not a Gradle module and does not ship in the APK.
 - No gameplay, rendering, physics, save, audio, or existing asset files are modified by this infrastructure.
-- Blender is not installed and was not installed in Phase 1. Every Blender-dependent check is implemented but unexecuted until it is.
+- Blender 5.3.1 is installed outside the repo and configured through `RASHVOLT_BLENDER`; the in-Blender checks have run successfully on the placeholder scene.
 
 ## Repository Audit (AS-001)
 
@@ -43,11 +43,13 @@ tools/animation_studio/
   config/studio.json        Blender path, minimum version, script timeout, log path
   agents/roles.json         Five roles, routing targets, single-writer flag
   blender/controller.py     Detect/version/run scripts, capture logs, timeouts
+  blender/scripts/          Basic render test, scene builder, sprite-view renderer
   pipeline/task_queue.py    Sequential queue, dependency gates, single writer
   validation/validate.py    Host checks: PNG, GLB, glTF, FBX, BLEND headers
   validation/blender_inspect.py  In-Blender scene/rig/action/keyframe checks
+  scenes/                   Source .blend scenes (placeholder test scene)
   queue/                    tasks.json runtime state (gitignored)
-  exports/                  approved deliverables (gitignored)
+  exports/                  rendered/baked outputs (gitignored)
   logs/                     controller run logs (gitignored)
   tests/test_studio.py      Stdlib unittest suite
 ```
@@ -90,8 +92,9 @@ request
 
 ## Boundaries and Known Gaps
 
-- No Blender installed: detect exits 1 (`found: false`), version exits 2 (`blender_missing`).
-- `blender_inspect.py` is syntax-compiled only; it has never run inside Blender. Its checks are `implemented_unexecuted`.
+- Blender 5.3.1 is installed at `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe`; controller detect/version exit 0.
+- `blender_inspect.py` has been executed on the placeholder scene (scene, armature, mesh, action, keyframes, frame range all pass). It has not yet run on a production character.
 - Motion playback/loop seam quality has no automated check; it needs rendered frames and Visual QA (`not_implemented`).
-- No source character or rig exists to inspect. Rig naming and identity rules cannot be finalized before AS-004.
-- No CI job runs the Python tests yet; they are local-only in Phase 1.
+- Only placeholder geometry and a placeholder rig exist. Real rig naming and identity rules still wait on AS-004.
+- The test scene renders are smoke tests, not approved character animations.
+- No CI job runs the Python tests yet; they are local-only.

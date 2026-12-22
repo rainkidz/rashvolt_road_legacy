@@ -10,9 +10,9 @@ Optional arguments after ``--``:
   --strict-manifold        fail when any mesh has non-manifold edges
 
 Emits one JSON document between RASHVOLT_JSON_BEGIN / RASHVOLT_JSON_END markers
-and exits non-zero when any check fails. This file has never been executed
-because Blender is not installed in this environment.
-"""
+and exits non-zero when any check fails. Reads legacy action.fcurves (4.x) and
+layered action channelbags (5.x)."""
+
 
 import json
 import math
@@ -84,12 +84,26 @@ def mesh_report(obj):
     }
 
 
+def action_fcurves(action):
+    """Support both legacy actions (4.x) and layered/slotted actions (5.x)."""
+    legacy = getattr(action, "fcurves", None)
+    if legacy is not None:
+        return list(legacy)
+    curves = []
+    for layer in getattr(action, "layers", []):
+        for strip in layer.strips:
+            for channelbag in getattr(strip, "channelbags", []):
+                curves.extend(channelbag.fcurves)
+    return curves
+
+
 def action_report(action):
+    fcurves = action_fcurves(action)
     keyframes = 0
     bad_keyframes = 0
     first_frame = None
     last_frame = None
-    for fcurve in action.fcurves:
+    for fcurve in fcurves:
         for point in fcurve.keyframe_points:
             keyframes += 1
             frame, value = point.co
@@ -101,7 +115,7 @@ def action_report(action):
             if last_frame is None or frame > last_frame:
                 last_frame = frame
     return {
-        "fcurves": len(action.fcurves),
+        "fcurves": len(fcurves),
         "keyframes": keyframes,
         "badKeyframes": bad_keyframes,
         "firstKeyFrame": first_frame,

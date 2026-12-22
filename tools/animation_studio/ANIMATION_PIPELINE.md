@@ -58,15 +58,19 @@ Do not fill this template with guesses before AS-005 records the real rig.
 | Check | Stage | Status |
 | --- | --- | --- |
 | `.blend` header | 4 | Implemented (host) |
-| Scene availability | 4 | Implemented, unexecuted (needs Blender) |
-| Armature availability | 4 | Implemented, unexecuted |
-| Mesh integrity (verts, scale, zero-area, non-finite) | 4 | Implemented, unexecuted |
-| Action existence + assignment | 4 | Implemented, unexecuted |
-| Keyframe finiteness and count | 4 | Implemented, unexecuted |
-| Frame range coverage | 4 | Implemented, unexecuted |
+| Scene availability | 4 | Implemented, verified on placeholder scene (Blender 5.3.1) |
+| Armature availability | 4 | Implemented, verified on placeholder scene |
+| Mesh integrity (verts, scale, zero-area, non-finite) | 4 | Implemented, verified on placeholder scene |
+| Action existence + assignment | 4 | Implemented, verified on placeholder scene |
+| Keyframe finiteness and count | 4 | Implemented, verified on placeholder scene |
+| Frame range coverage | 4 | Implemented, verified on placeholder scene |
 | GLB/glTF/FBX export validity | 5 | Implemented (host) |
 | Sprite sheet cell alignment and frame count | 5/6 | Implemented (host, requires explicit spec) |
 | Motion playback and loop seam quality | 6 | Not implemented: needs rendered frames + vision QA |
+
+The placeholder scene `scenes/character_pipeline_test.blend` is a rig/animation/render smoke test only. Its renders live in `exports/phase1_5/` (front, side, three-quarter) and are not production character assets.
+
+Blender 5.x saves `.blend` files zstd-compressed by default. The host header check recognizes the zstd container (`headerVerified: false`); `blender_inspect.py` is the authoritative scene check.
 
 Run host checks with:
 
@@ -81,7 +85,7 @@ The scan without a frame spec is a readability/dimension census, not a pass/fail
 
 ## Sheet Export (Future Stage)
 
-The game consumes horizontal or grid PNG strips; the existing loader derives frames from `SpriteSheetStrip` metadata. A Blender render-to-strip script does not exist yet. When added it must:
+The game consumes horizontal or grid PNG strips; the existing loader derives frames from `SpriteSheetStrip` metadata. `blender/scripts/render_sprite_views.py` only renders individual transparent verification views; a frame-sequence-to-strip packer does not exist yet. When added it must:
 
 1. Use an orthographic camera, transparent background, fixed pixel cell.
 2. Render consecutive frames at the clip FPS and pack them into the agreed grid.

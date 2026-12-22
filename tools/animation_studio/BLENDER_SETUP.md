@@ -1,17 +1,26 @@
 # Blender Setup
 
-Blender is **not installed** in this environment and Phase 1 must not install it. The controller reports that honestly instead of assuming a binary.
+## Current Installation
+
+| Item | Value |
+| --- | --- |
+| Version | **Blender 5.3.1** (build hash `6dba84d904e6`, 2026-12-08, Release) |
+| Executable | `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` |
+| Source | Official Blender distribution via `winget` (`BlenderFoundation.Blender`) |
+| Configuration | `RASHVOLT_BLENDER` user environment variable; `config/studio.json` path left null |
+| Verified | 2026-12-22: `detect` exit 0, `version` `versionStatus: "ok"` |
+| Python API | `bpy` available in background mode; layered/slotted actions (5.x) handled by `blender_inspect.py` |
 
 ## Requirement
 
 | Item | Value |
 | --- | --- |
 | Minimum version | **4.0** (`blender.minimumVersion` in `config/studio.json`) |
-| Recommended | Latest 4.x LTS for the project |
+| Tested version | 5.3.1 |
 | Mode | Headless `--background` only |
 | Platform used here | Windows |
 
-## When Installation Is Approved
+## Installing on Another Machine
 
 Choose one:
 
@@ -37,7 +46,7 @@ python tools/animation_studio/blender/controller.py detect
 python tools/animation_studio/blender/controller.py version
 ```
 
-Expected when configured and valid: `found: true`, `versionStatus: "ok"`, exit 0. Current machine: `found: false` and `blender_missing`, exits 1 and 2.
+Expected when configured and valid: `found: true`, `versionStatus: "ok"`, exit 0. On this machine they exit 0 with version 5.3.1. If Blender is missing, `detect` exits 1 with `found: false` and `version` exits 2 with `blender_missing`.
 
 ## Run a Script
 
@@ -55,7 +64,7 @@ The controller:
 
 ## Inspect Output
 
-`blender_inspect.py` prints one JSON document between `RASHVOLT_JSON_BEGIN` and `RASHVOLT_JSON_END`, containing `scene_availability`, `armature_availability`, `character_mesh_integrity`, `animation_action_existence`, `keyframe_validation`, and `frame_range_validation`. It exits 1 when any required check fails.
+`blender_inspect.py` prints one JSON document between `RASHVOLT_JSON_BEGIN` and `RASHVOLT_JSON_END`, containing `scene_availability`, `armature_availability`, `character_mesh_integrity`, `animation_action_existence`, `keyframe_validation`, and `frame_range_validation`. It reads legacy `action.fcurves` on 4.x and layered action channelbags on 5.x. It exits 1 when any required check fails.
 
 ## Exit Codes
 

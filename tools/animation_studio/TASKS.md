@@ -17,9 +17,10 @@ Status source of truth for work in `tools/animation_studio`. Update this file an
 | ID | Task | Owner | Depends on | Status | Evidence |
 | --- | --- | --- | --- | --- | --- |
 | AS-001 | Repository audit | director | - | `done` | `ARCHITECTURE.md` audit section |
-| AS-002 | Studio scaffold, controller, queue, validation | blender_developer | AS-001 | `done` | `tests/test_studio.py` (17 tests), controller `detect` output |
-| AS-003 | Install/point to Blender 4.x | user | AS-002 | `blocked` | Not installed by instruction; see `BLENDER_SETUP.md` |
-| AS-004 | Provide source `.blend` + character/rig | user | AS-003 | `pending` | No `.blend` exists in the repo |
+| AS-002 | Studio scaffold, controller, queue, validation | blender_developer | AS-001 | `done` | `tests/test_studio.py` (18 tests), controller `detect` output |
+| AS-003 | Install/point to Blender 4.x | user | AS-002 | `done` | Blender 5.3.1 at `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe`; `RASHVOLT_BLENDER` set; detect/version exit 0 |
+| AS-003A | Placeholder scene + sprite render smoke test | blender_developer | AS-003 | `done` | `scenes/character_pipeline_test.blend`, `exports/phase1_5/*.png`, inspect exit 0 |
+| AS-004 | Provide source character `.blend` + real rig | user | AS-003 | `pending` | Only the placeholder test scene exists |
 | AS-005 | Record rig, bone names, identity constraints | technical_architect | AS-004 | `pending` | - |
 | AS-006 | Write motion spec for first clip | animation_specialist | AS-005 | `pending` | - |
 | AS-007 | Build first Action and keyframes | blender_developer | AS-006 | `pending` | - |
@@ -30,8 +31,8 @@ Status source of truth for work in `tools/animation_studio`. Update this file an
 
 ## Rules
 
-- AS-003 is blocked on purpose: Phase 1 must not install Blender.
-- AS-004 is blocked on content: this repository has no `.blend`, `.glb`, `.gltf`, or `.fbx` files.
+- Blender 5.3.1 is installed and configured; do not change major version without a new task.
+- AS-004 is blocked on content: the repository has only the placeholder test scene, no production character `.blend`.
 - Only `blender_developer` may claim a `blender` or `export` kind task; the queue enforces it.
 - Do not mark AS-007..AS-010 done from planned or hypothetical output. Each needs a log path and a produced file.
 - Multiplayer, gameplay, physics, rendering, and existing asset changes are out of scope for this studio until a separate approved task.

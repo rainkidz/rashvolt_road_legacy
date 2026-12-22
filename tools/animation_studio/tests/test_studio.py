@@ -1,3 +1,5 @@
+import gzip
+import io
 import json
 import os
 import struct
@@ -78,6 +80,20 @@ class ValidationTest(unittest.TestCase):
 
             blend.write_bytes(b"NOTBLEND")
             self.assertEqual(validate.check_blend(blend)["status"], "failed")
+
+            gz_blend = Path(tmp) / "compressed_gzip.blend"
+            gz_blend.write_bytes(gzip.compress(b"BLENDER-v404"))
+            gz_result = validate.check_blend(gz_blend)
+            self.assertEqual(gz_result["status"], "ok", gz_result)
+            self.assertEqual(gz_result["compressed"], "gzip")
+            self.assertEqual(gz_result["blenderVersion"], "404")
+
+            zstd_blend = Path(tmp) / "compressed_zstd.blend"
+            zstd_blend.write_bytes(b"\x28\xb5\x2f\xfd" + b"\x00" * 8)
+            zstd_result = validate.check_blend(zstd_blend)
+            self.assertEqual(zstd_result["status"], "ok", zstd_result)
+            self.assertEqual(zstd_result["compressed"], "zstd")
+            self.assertFalse(zstd_result["headerVerified"])
 
             gltf = Path(tmp) / "clip.gltf"
             gltf.write_text(json.dumps({"asset": {"version": "2.0"}, "nodes": [{}, {}]}), encoding="utf-8")
@@ -182,6 +198,19 @@ class ControllerTest(unittest.TestCase):
                 platform_search=False,
             )
             self.assertEqual(result["status"], "script_missing")
+
+    def test_cli_run_accepts_blend_after_script_and_double_dash_args(self):
+        with mock.patch.object(
+            controller, "run_script", return_value={"status": "success"}
+        ) as run_script, mock.patch("sys.stdout", new_callable=io.StringIO):
+            code = controller.main(
+                ["run", "scene.py", "--blend", "scene.blend", "--", "--require-mesh"]
+            )
+        self.assertEqual(code, 0)
+        args, kwargs = run_script.call_args
+        self.assertEqual(args[0], "scene.py")
+        self.assertEqual(args[1], ["--require-mesh"])
+        self.assertEqual(kwargs["blend"], "scene.blend")
 
     def test_run_command_captures_output_and_writes_logs(self):
         with tempfile.TemporaryDirectory() as tmp:
