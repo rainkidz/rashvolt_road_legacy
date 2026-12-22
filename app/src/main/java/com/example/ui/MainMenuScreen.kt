@@ -49,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,7 +110,7 @@ fun MainMenuScreen(
             else -> showHelpDialog = false
         }
     }
-    var selectedTrack by remember { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
+    var selectedTrack by rememberSaveable { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
     val timeAttackBest = remember(selectedTrack) {
         TimeAttackRecordStore.load(context, selectedTrack)
     }
@@ -447,6 +448,7 @@ private fun TrackSelectCard(
     Box(
         modifier = modifier
             .height(74.dp)
+            .testTag("track_card_${track.name}")
             .clip(RoundedCornerShape(10.dp))
             .border(
                 width = if (isSelected) 2.2.dp else 1.dp,

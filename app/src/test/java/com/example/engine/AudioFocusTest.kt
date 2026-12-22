@@ -36,6 +36,30 @@ class AudioFocusTest {
     }
 
     @Test
+    fun permanent_focus_loss_abandons_focus_and_stays_paused() {
+        val engine = RetroSoundEngine(context)
+        engine.startEngineSound()
+        val listener = Shadows.shadowOf(audioManager).lastAudioFocusRequest.listener
+
+        listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+
+        assertTrue(engine.isAudioFocusPaused)
+        assertNotNull(Shadows.shadowOf(audioManager).lastAbandonedAudioFocusRequest)
+        engine.release()
+    }
+
+    @Test
+    fun denied_focus_request_keeps_audio_paused() {
+        Shadows.shadowOf(audioManager)
+            .setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        val engine = RetroSoundEngine(context)
+        engine.startEngineSound()
+
+        assertTrue(engine.isAudioFocusPaused)
+        engine.release()
+    }
+
+    @Test
     fun engine_abandons_audio_focus_when_released() {
         val engine = RetroSoundEngine(context)
         engine.startEngineSound()

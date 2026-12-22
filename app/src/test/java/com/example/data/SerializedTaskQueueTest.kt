@@ -39,4 +39,20 @@ class SerializedTaskQueueTest {
         assertEquals(1, maxActive)
         scope.cancel()
     }
+
+    @Test
+    fun failed_task_is_reported_and_queue_keeps_running() = runTest {
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
+        val errors = mutableListOf<String>()
+        val queue = SerializedTaskQueue(scope) { errors += it.message ?: "unknown" }
+        val events = mutableListOf<String>()
+
+        queue.enqueue { error("boom") }
+        queue.enqueue { events += "after" }
+        advanceUntilIdle()
+
+        assertEquals(listOf("boom"), errors)
+        assertEquals(listOf("after"), events)
+        scope.cancel()
+    }
 }

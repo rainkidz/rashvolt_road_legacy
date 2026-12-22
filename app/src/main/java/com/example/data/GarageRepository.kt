@@ -1,6 +1,9 @@
 ﻿package com.example.data
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import androidx.room.withTransaction
 import com.example.model.BikeModel
 import com.example.model.TrackTheme
@@ -34,7 +37,11 @@ data class PlayerProfile(
 
 val bikeRoster: List<BikeModel> = GarageRepository.BIKE_ROSTER
 
-class GarageRepository(context: Context) {
+class GarageRepository(
+    context: Context,
+    private val db: AppDatabase = AppDatabase.getDatabase(context),
+    private val dao: GarageDao = db.garageDao()
+) {
     companion object {
         const val DEFAULT_BIKE_ID = "bike_rat_250"
 
@@ -165,10 +172,9 @@ class GarageRepository(context: Context) {
         }
     }
 
-    private val db = AppDatabase.getDatabase(context)
-    private val dao = db.garageDao()
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(Dispatchers.IO)
-    private val writeQueue = SerializedTaskQueue(scope)
+    private val writeQueue = SerializedTaskQueue(scope, onError = { handleWriteFailure(it) })
 
     private val _profile = MutableStateFlow(getDefaultProfile())
     val profile = _profile.asStateFlow()
@@ -185,22 +191,7 @@ class GarageRepository(context: Context) {
             launch {
                 dao.getProfile().collectLatest { entity ->
                     if (entity != null) {
-                        _profile.value = PlayerProfile(
-                            playerName = entity.playerName,
-                            cash = entity.cash,
-                            careerWins = entity.careerWins,
-                            careerKOs = entity.careerKOs,
-                            selectedBikeId = entity.selectedBikeId,
-                            selectedWeapon = runCatching { WeaponType.valueOf(entity.selectedWeapon) }.getOrDefault(WeaponType.FISTS),
-                            engineLevel = entity.engineLevel,
-                            handlingLevel = entity.handlingLevel,
-                            armorLevel = entity.armorLevel,
-                            nitroLevel = entity.nitroLevel,
-                            crtFilterEnabled = entity.crtFilterEnabled,
-                            tireGripLevel = entity.tireGripLevel,
-                            gearboxLevel = entity.gearboxLevel,
-                            unlockedThemeOrdinal = entity.unlockedThemeOrdinal
-                        )
+                        _profile.value = entity.toPlayerProfile()
                     } else {
                         writeQueue.enqueue { dao.insertProfile(profileToEntity(getDefaultProfile())) }
                     }
@@ -266,6 +257,38 @@ class GarageRepository(context: Context) {
     private fun saveProfile(p: PlayerProfile) {
         _profile.value = p
         writeQueue.enqueue { dao.insertProfile(profileToEntity(p)) }
+    }
+
+    private fun PlayerProfileEntity.toPlayerProfile(): PlayerProfile = PlayerProfile(
+        playerName = playerName,
+        cash = cash,
+        careerWins = careerWins,
+        careerKOs = careerKOs,
+        selectedBikeId = selectedBikeId,
+        selectedWeapon = runCatching { WeaponType.valueOf(selectedWeapon) }.getOrDefault(WeaponType.FISTS),
+        engineLevel = engineLevel,
+        handlingLevel = handlingLevel,
+        armorLevel = armorLevel,
+        nitroLevel = nitroLevel,
+        crtFilterEnabled = crtFilterEnabled,
+        tireGripLevel = tireGripLevel,
+        gearboxLevel = gearboxLevel,
+        unlockedThemeOrdinal = unlockedThemeOrdinal
+    )
+
+    private suspend fun handleWriteFailure(error: Throwable) {
+        error.printStackTrace()
+        runCatching {
+            val entity = dao.getProfileOnce()
+            if (entity != null) {
+                _profile.value = entity.toPlayerProfile()
+                _unlockedBikes.value = setOf(DEFAULT_BIKE_ID) + dao.getUnlockedBikeIdsOnce()
+                _unlockedWeapons.value = setOf(WeaponType.FISTS.name) + dao.getUnlockedWeaponNamesOnce()
+            }
+        }
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(appContext, "Gagal menyimpan data. Perubahan terakhir dibatalkan.", Toast.LENGTH_LONG).show()
+        }
     }
 
     fun savePlayerName(name: String) {

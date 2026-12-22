@@ -101,7 +101,10 @@ class RetroSoundEngine(private val context: Context) {
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
             AudioManager.AUDIOFOCUS_GAIN -> isAudioFocusPaused = false
-            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                isAudioFocusPaused = true
+                abandonAudioFocus(keepPaused = true)
+            }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> isAudioFocusPaused = true
         }
@@ -545,7 +548,7 @@ class RetroSoundEngine(private val context: Context) {
         }
     }
 
-    private fun abandonAudioFocus() {
+    private fun abandonAudioFocus(keepPaused: Boolean = false) {
         val manager = audioManager ?: return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -558,7 +561,7 @@ class RetroSoundEngine(private val context: Context) {
             // Ignore
         }
         audioFocusRequest = null
-        isAudioFocusPaused = false
+        if (!keepPaused) isAudioFocusPaused = false
     }
 
     fun release() {
