@@ -23,7 +23,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,7 +33,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.GarageRepository
 import com.example.engine.RetroSoundEngine
 import com.example.engine.music
@@ -46,6 +52,32 @@ import com.example.ui.controls.RaceControlLayoutStore
 import com.example.ui.controls.RaceTouchControls
 import com.example.ui.hud.raceDashboardContentHeightDp
 import kotlinx.coroutines.isActive
+
+@Composable
+internal fun AutoPauseOnWindowLeave(onLeaveForeground: () -> Unit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val windowInfo = LocalWindowInfo.current
+    val currentOnLeave by rememberUpdatedState(onLeaveForeground)
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) currentOnLeave()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(windowInfo) {
+        var hasHeldFocus = false
+        snapshotFlow { windowInfo.isWindowFocused }.collect { focused ->
+            if (focused) {
+                hasHeldFocus = true
+            } else if (hasHeldFocus) {
+                currentOnLeave()
+            }
+        }
+    }
+}
 
 @Composable
 fun ActiveRaceScreen(
@@ -84,6 +116,13 @@ fun ActiveRaceScreen(
 
     val isFinished by gameEngine.raceFinished.collectAsState()
     val trackBackdrop = rememberTrackBackdrop(theme)
+
+    AutoPauseOnWindowLeave {
+        if (!isFinished) {
+            isMutedState = soundEngine.isMuted
+            isPaused = true
+        }
+    }
 
     BackHandler {
         if (showControlEditor) {

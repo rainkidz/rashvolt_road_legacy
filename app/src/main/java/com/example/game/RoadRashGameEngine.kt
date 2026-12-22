@@ -982,7 +982,9 @@ class RoadRashGameEngine(
                     op.speed = 0f
                     op.isBraking = true
                     isBusted = true
+                    dnfReason = "BUSTED"
                     playerBiker.finished = true
+                    playerBiker.finishTimeSec = raceTimeSec
                     playerBiker.finishRank = opponentBikers.count { !it.isPolice } + 1
                     _raceFinished.value = true
                 }

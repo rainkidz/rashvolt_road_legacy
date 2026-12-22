@@ -3,6 +3,7 @@
 import com.example.engine.TrackGenerator
 import com.example.game.RoadRashGameEngine
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -99,6 +100,14 @@ fun MainMenuScreen(
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showControlEditor by remember { mutableStateOf(false) }
     var showControlTutorial by remember { mutableStateOf(false) }
+    BackHandler(enabled = showControlEditor || showControlTutorial || showSettingsDialog || showHelpDialog) {
+        when {
+            showControlEditor -> showControlEditor = false
+            showControlTutorial -> showControlTutorial = false
+            showSettingsDialog -> showSettingsDialog = false
+            else -> showHelpDialog = false
+        }
+    }
     var selectedTrack by remember { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
     val tracks = listOf(
         TrackTheme.ALPINE_VALLEY,

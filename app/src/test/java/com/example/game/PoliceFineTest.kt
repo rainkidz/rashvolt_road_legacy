@@ -2,6 +2,7 @@ package com.example.game
 
 import com.example.model.CombatAction
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PoliceFineTest : RoboEngineTest() {
@@ -29,6 +30,32 @@ class PoliceFineTest : RoboEngineTest() {
         engine.triggerWipeout(engine.playerBiker, isPlayer = true, reason = "TEST", impactX = 0f, attackerName = "TEST")
 
         assertEquals(0, engine.policeFines)
+    }
+
+    @Test
+    fun police_bust_records_a_dnf_and_the_finish_time() {
+        val engine = newEngine()
+        engine.skipCountdown()
+        engine.advance(1f)
+        val police = engine.opponentBikers.first { it.isPolice }
+        engine.triggerWipeout(
+            engine.playerBiker,
+            isPlayer = true,
+            reason = "TEST",
+            impactX = 0f,
+            attackerName = "TEST"
+        )
+        police.x = engine.playerBiker.x
+        police.z = engine.playerBiker.z + 10f
+        police.speed = 0f
+        police.combatAction = CombatAction.NONE
+
+        engine.update(1f / 60f)
+
+        assertTrue(engine.isBusted)
+        assertEquals("BUSTED", engine.dnfReason)
+        assertTrue(engine.playerBiker.finishTimeSec > 0f)
+        assertEquals(engine.raceTimeSec, engine.playerBiker.finishTimeSec, 0.0001f)
     }
 
     @Test

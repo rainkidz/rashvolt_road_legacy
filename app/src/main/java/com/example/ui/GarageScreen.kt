@@ -1,5 +1,6 @@
 ﻿package com.example.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -86,6 +87,8 @@ fun GarageScreen(
     var selectedTab by remember { mutableStateOf("BIKES") } // BIKES, WEAPONS, TUNING
     var editingName by remember { mutableStateOf(profile.playerName) }
     var showNameDialog by remember { mutableStateOf(false) }
+
+    BackHandler { onBackToMenu() }
 
     if (showNameDialog) {
         AlertDialog(
