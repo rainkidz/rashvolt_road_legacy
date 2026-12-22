@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.GarageRepository
+import com.example.data.TimeAttackRecordStore
 import com.example.model.TrackTheme
 import com.example.ui.controls.ControlLayoutEditor
 import com.example.ui.controls.ControlPos
@@ -109,6 +110,9 @@ fun MainMenuScreen(
         }
     }
     var selectedTrack by remember { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
+    val timeAttackBest = remember(selectedTrack) {
+        TimeAttackRecordStore.load(context, selectedTrack)
+    }
     val tracks = listOf(
         TrackTheme.ALPINE_VALLEY,
         TrackTheme.PACIFIC_COAST,
@@ -327,7 +331,12 @@ fun MainMenuScreen(
 
                 MenuBigButton(
                     title = "TIME ATTACK",
-                    sub = "${selectedTrack.title} - Kejar waktu, checkpoint +35 dtk",
+                    sub = buildString {
+                        append("${selectedTrack.title} - Kejar waktu, checkpoint +35 dtk")
+                        if (timeAttackBest != null) {
+                            append(" - BEST ${TimeAttackRecordStore.formatTime(timeAttackBest)}")
+                        }
+                    },
                     icon = Icons.Default.Timer,
                     bgColor = CyberCyan,
                     textColor = Color.Black,

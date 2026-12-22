@@ -431,7 +431,7 @@ class RoadRashGameEngine(
                 timeAttackRemaining += 35f
                 nextCheckpoint++
             }
-            if (timeAttackRemaining <= 0f && dnfReason == null) {
+            if (timeAttackRemaining <= 0f && dnfReason == null && !playerBiker.finished) {
                 dnfReason = "TIME UP"
                 _raceFinished.value = true
                 return

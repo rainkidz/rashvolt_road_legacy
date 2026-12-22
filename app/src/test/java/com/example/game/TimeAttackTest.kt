@@ -54,6 +54,26 @@ class TimeAttackTest : RoboEngineTest() {
     }
 
     @Test
+    fun finishing_before_time_up_is_not_a_dnf() {
+        val engine = timeAttackEngine()
+        engine.skipCountdown()
+        engine.playerBiker.z = engine.trackLengthZ / 3f + 10f
+        engine.advance(1f / 60f)
+        engine.playerBiker.z = engine.trackLengthZ * 2f / 3f + 10f
+        engine.advance(1f / 60f)
+        val field = RoadRashGameEngine::class.java.getDeclaredField("timeAttackRemaining")
+        field.isAccessible = true
+        field.setFloat(engine, 1f)
+        engine.playerBiker.z = engine.trackLengthZ + 10f
+
+        engine.advance(4f)
+
+        assertNull(engine.dnfReason)
+        assertTrue(engine.playerBiker.finishTimeSec > 0f)
+        assertTrue(engine.raceFinished.value)
+    }
+
+    @Test
     fun career_mode_ignores_time_attack_timer() {
         val engine = newEngine()
         engine.skipCountdown()

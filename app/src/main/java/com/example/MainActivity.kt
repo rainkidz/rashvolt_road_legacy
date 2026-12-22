@@ -18,7 +18,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
@@ -231,9 +231,9 @@ fun RoadRashApp(
     onActiveRaceEngineChanged: (RoadRashGameEngine?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var currentScreen by remember { mutableStateOf(ScreenState.MAIN_MENU) }
-    var selectedTrack by remember { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
-    var selectedMode by remember { mutableStateOf(RaceMode.CAREER) }
+    var currentScreen by rememberSaveable { mutableStateOf(ScreenState.MAIN_MENU) }
+    var selectedTrack by rememberSaveable { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
+    var selectedMode by rememberSaveable { mutableStateOf(RaceMode.CAREER) }
     val isSoundMuted by soundEngine.isMutedFlow.collectAsState()
 
     AnimatedContent(

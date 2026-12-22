@@ -1,6 +1,7 @@
 ﻿package com.example.data
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.example.model.BikeModel
 import com.example.model.TrackTheme
 import com.example.model.WeaponType
@@ -167,6 +168,7 @@ class GarageRepository(context: Context) {
     private val db = AppDatabase.getDatabase(context)
     private val dao = db.garageDao()
     private val scope = CoroutineScope(Dispatchers.IO)
+    private val writeQueue = SerializedTaskQueue(scope)
 
     private val _profile = MutableStateFlow(getDefaultProfile())
     val profile = _profile.asStateFlow()
@@ -200,7 +202,7 @@ class GarageRepository(context: Context) {
                             unlockedThemeOrdinal = entity.unlockedThemeOrdinal
                         )
                     } else {
-                        dao.insertProfile(profileToEntity(getDefaultProfile()))
+                        writeQueue.enqueue { dao.insertProfile(profileToEntity(getDefaultProfile())) }
                     }
                 }
             }
@@ -263,9 +265,7 @@ class GarageRepository(context: Context) {
 
     private fun saveProfile(p: PlayerProfile) {
         _profile.value = p
-        scope.launch {
-            dao.insertProfile(profileToEntity(p))
-        }
+        writeQueue.enqueue { dao.insertProfile(profileToEntity(p)) }
     }
 
     fun savePlayerName(name: String) {
@@ -290,12 +290,16 @@ class GarageRepository(context: Context) {
         val p = _profile.value
         if (p.cash >= bike.price && !isBikeUnlocked(bike.id)) {
             val newCash = p.cash - bike.price
+            val updated = p.copy(cash = newCash, selectedBikeId = bike.id)
             // Optimistically publish the unlock so UI/selectBike see it before Room round-trips
             _unlockedBikes.update { it + bike.id }
-            scope.launch {
-                dao.insertBikeUnlock(BikeUnlockEntity(bike.id, true))
+            _profile.value = updated
+            writeQueue.enqueue {
+                db.withTransaction {
+                    dao.insertBikeUnlock(BikeUnlockEntity(bike.id, true))
+                    dao.insertProfile(profileToEntity(updated))
+                }
             }
-            saveProfile(p.copy(cash = newCash, selectedBikeId = bike.id))
             return true
         }
         return false
@@ -305,11 +309,15 @@ class GarageRepository(context: Context) {
         val p = _profile.value
         if (p.cash >= weapon.price && !isWeaponUnlocked(weapon)) {
             val newCash = p.cash - weapon.price
+            val updated = p.copy(cash = newCash, selectedWeapon = weapon)
             _unlockedWeapons.update { it + weapon.name }
-            scope.launch {
-                dao.insertWeaponUnlock(WeaponUnlockEntity(weapon.name, true))
+            _profile.value = updated
+            writeQueue.enqueue {
+                db.withTransaction {
+                    dao.insertWeaponUnlock(WeaponUnlockEntity(weapon.name, true))
+                    dao.insertProfile(profileToEntity(updated))
+                }
             }
-            saveProfile(p.copy(cash = newCash, selectedWeapon = weapon))
             return true
         }
         return false

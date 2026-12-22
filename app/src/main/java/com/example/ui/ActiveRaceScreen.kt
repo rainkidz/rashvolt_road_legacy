@@ -39,6 +39,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.GarageRepository
+import com.example.data.TimeAttackRecordStore
 import com.example.engine.RetroSoundEngine
 import com.example.engine.music
 import com.example.game.RoadRashGameEngine
@@ -141,6 +142,8 @@ fun ActiveRaceScreen(
     val frameTickState = remember(raceRunKey) { mutableFloatStateOf(0f) }
     val hudRefreshTickState = remember(raceRunKey) { mutableIntStateOf(0) }
     var resultsRecorded by remember(raceRunKey) { mutableStateOf(false) }
+    var timeAttackBestSec by remember(raceRunKey) { mutableStateOf<Float?>(null) }
+    var timeAttackIsNewBest by remember(raceRunKey) { mutableStateOf(false) }
 
     DisposableEffect(gameEngine) {
         gameEngine.resetAllInputs()
@@ -201,6 +204,11 @@ fun ActiveRaceScreen(
     LaunchedEffect(gameEngine, isFinished) {
         if (isFinished && !resultsRecorded) {
             if (raceMode == RaceMode.TIME_ATTACK) {
+                if (gameEngine.dnfReason == null) {
+                    timeAttackIsNewBest =
+                        TimeAttackRecordStore.record(context, theme, gameEngine.playerBiker.finishTimeSec)
+                    timeAttackBestSec = TimeAttackRecordStore.load(context, theme)
+                }
                 resultsRecorded = true
                 return@LaunchedEffect
             }
@@ -345,6 +353,8 @@ fun ActiveRaceScreen(
                     raceRunKey++
                 },
                 onReturnMenu = onExitRace,
+                timeAttackBestSec = if (gameEngine.dnfReason == null) timeAttackBestSec else null,
+                timeAttackIsNewBest = timeAttackIsNewBest,
                 modifier = Modifier.align(Alignment.Center)
             )
         }

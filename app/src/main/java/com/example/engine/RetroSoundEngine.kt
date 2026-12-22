@@ -2,7 +2,9 @@ package com.example.engine
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
 import android.os.CombinedVibration
@@ -86,6 +88,25 @@ class RetroSoundEngine(private val context: Context) {
         }
     @Volatile
     var isPaused = false
+
+    @Volatile
+    internal var isAudioFocusPaused: Boolean = false
+        private set
+
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val audioFocusAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_GAME)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> isAudioFocusPaused = false
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> isAudioFocusPaused = true
+        }
+    }
+    private var audioFocusRequest: AudioFocusRequest? = null
     private val vibrator: Vibrator? by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -167,6 +188,7 @@ class RetroSoundEngine(private val context: Context) {
             e.printStackTrace()
             return
         }
+        requestAudioFocus()
 
         soundJob = soundScope.launch {
             val chunkSize = 512
@@ -194,7 +216,7 @@ class RetroSoundEngine(private val context: Context) {
             var trackSuspended = false
 
             while (isActive && audioTrack != null) {
-                if (isMuted || isPaused) {
+                if (isMuted || isPaused || isAudioFocusPaused) {
                     // Don't spin writing silence: pause the track once, then idle lightly
                     if (!trackSuspended) {
                         try {
@@ -499,12 +521,53 @@ class RetroSoundEngine(private val context: Context) {
         release()
     }
 
+    private fun requestAudioFocus() {
+        val manager = audioManager ?: return
+        try {
+            val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val request = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(audioFocusAttributes)
+                    .setOnAudioFocusChangeListener(audioFocusListener)
+                    .build()
+                    .also { audioFocusRequest = it }
+                manager.requestAudioFocus(request)
+            } else {
+                @Suppress("DEPRECATION")
+                manager.requestAudioFocus(
+                    audioFocusListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN
+                )
+            }
+            isAudioFocusPaused = result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } catch (e: Exception) {
+            // Focus is best-effort; never crash audio setup over it
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val manager = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { manager.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                manager.abandonAudioFocus(audioFocusListener)
+            }
+        } catch (e: Exception) {
+            // Ignore
+        }
+        audioFocusRequest = null
+        isAudioFocusPaused = false
+    }
+
     fun release() {
         // Detach the track first so the mixer loop exits its while-condition, then tear it down
         val track = audioTrack
         audioTrack = null
         soundJob?.cancel()
         soundJob = null
+        abandonAudioFocus()
         try {
             track?.stop()
             track?.release()

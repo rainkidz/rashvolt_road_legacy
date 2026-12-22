@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.TimeAttackRecordStore
 import com.example.game.RoadRashGameEngine
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.NeonAmber
@@ -51,6 +52,8 @@ fun RaceResultsDialog(
     gameEngine: RoadRashGameEngine,
     onRematch: () -> Unit,
     onReturnMenu: () -> Unit,
+    timeAttackBestSec: Float? = null,
+    timeAttackIsNewBest: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val player = gameEngine.playerBiker
@@ -126,6 +129,21 @@ fun RaceResultsDialog(
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
+
+                if (timeAttackBestSec != null) {
+                    Text(
+                        text = if (timeAttackIsNewBest) {
+                            "NEW BEST: ${TimeAttackRecordStore.formatTime(timeAttackBestSec)}"
+                        } else {
+                            "BEST: ${TimeAttackRecordStore.formatTime(timeAttackBestSec)}"
+                        },
+                        color = if (timeAttackIsNewBest) RetroYellow else CyberCyan,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
 
                 // Cash Rewards Box
                 Box(
