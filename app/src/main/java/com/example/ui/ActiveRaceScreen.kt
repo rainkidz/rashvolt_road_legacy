@@ -36,9 +36,9 @@ import com.example.model.TrackTheme
 import com.example.ui.controls.ControlLayoutEditor
 import com.example.ui.controls.ControlPos
 import com.example.ui.controls.ControlTutorialOverlay
-import com.example.ui.controls.InvisibleRaceControls
 import com.example.ui.controls.RaceControl
 import com.example.ui.controls.RaceControlLayoutStore
+import com.example.ui.controls.RaceTouchControls
 import kotlinx.coroutines.isActive
 
 @Composable
@@ -206,7 +206,7 @@ fun ActiveRaceScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Classic Dashboard Console & top telemetry; touch controls are invisible targets above it
+            // Classic Dashboard Console & top telemetry; translucent white controls sit above it
             GameHud(
                 gameEngine = gameEngine,
                 frameTickState = frameTickState,
@@ -223,9 +223,10 @@ fun ActiveRaceScreen(
             )
 
             if (!isPaused && !isFinished && !showControlTutorial && !showControlEditor) {
-                InvisibleRaceControls(
+                RaceTouchControls(
                     gameEngine = gameEngine,
                     positions = controlPositions,
+                    isLandscape = isLandscape,
                     modifier = controlLayerModifier
                 )
             }
@@ -234,6 +235,7 @@ fun ActiveRaceScreen(
         if (showControlTutorial) {
             ControlTutorialOverlay(
                 positions = controlPositions,
+                isLandscape = isLandscape,
                 buttonLabel = "MULAI BALAPAN",
                 onDismiss = dismissControlTutorial,
                 modifier = controlLayerModifier

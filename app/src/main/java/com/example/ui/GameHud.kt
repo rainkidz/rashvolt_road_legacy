@@ -245,7 +245,7 @@ fun GameHud(
             }
         }
 
-        // 3. Race controls are invisible touch targets rendered above the HUD (see ActiveRaceScreen)
+        // 3. Translucent white race controls are rendered above the HUD (see ActiveRaceScreen)
 
         // 5. CLASSIC ROAD RASH BOTTOM DASHBOARD CONSOLE (Anchored directly to bottom safe edge)
         ClassicDashboardConsole(

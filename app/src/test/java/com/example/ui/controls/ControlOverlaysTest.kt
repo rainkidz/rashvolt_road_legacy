@@ -3,6 +3,7 @@ package com.example.ui.controls
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -29,6 +30,7 @@ class ControlOverlaysTest {
         compose.setContent {
             ControlTutorialOverlay(
                 positions = RaceControlLayout.defaultPositions(isLandscape = false),
+                isLandscape = false,
                 buttonLabel = "MULAI BALAPAN",
                 onDismiss = { dismissed = true }
             )
@@ -56,7 +58,7 @@ class ControlOverlaysTest {
         }
         val before = positions.getValue(RaceControl.GAS)
 
-        compose.onNodeWithText("GAS").performTouchInput {
+        compose.onNodeWithTag("throttle_button").performTouchInput {
             swipe(start = center, end = center + Offset(-90f, -90f), durationMillis = 300)
         }
         compose.waitForIdle()
@@ -66,5 +68,31 @@ class ControlOverlaysTest {
         assertTrue("y should move up: $before -> $after", after.y < before.y)
         assertTrue(positions.values.all { it.x in 0f..1f && it.y in 0f..1f })
         assertTrue("layout must be persisted after the drag", persistCount > 0)
+    }
+
+    @Test
+    fun editor_can_drag_the_analog_pad() {
+        val positions = mutableStateMapOf<RaceControl, ControlPos>().apply {
+            putAll(RaceControlLayout.defaultPositions(isLandscape = false))
+        }
+        compose.setContent {
+            ControlLayoutEditor(
+                positions = positions,
+                isLandscape = false,
+                onPersist = {},
+                onReset = {},
+                onClose = {}
+            )
+        }
+        val before = positions.getValue(RaceControl.STEER_PAD)
+
+        compose.onNodeWithTag("steer_pad").performTouchInput {
+            swipe(start = center, end = center + Offset(40f, -40f), durationMillis = 300)
+        }
+        compose.waitForIdle()
+
+        val after = positions.getValue(RaceControl.STEER_PAD)
+        assertTrue("pad should move right: $before -> $after", after.x > before.x)
+        assertTrue("pad should move up: $before -> $after", after.y < before.y)
     }
 }

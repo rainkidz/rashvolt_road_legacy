@@ -1,7 +1,6 @@
 package com.example.ui.controls
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,20 +32,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.ChakraPetchFontFamily
-import com.example.ui.theme.CyberCyan
-import com.example.ui.theme.DashLedGreen
 import com.example.ui.theme.NeonOrange
 import com.example.ui.theme.RetroYellow
 import com.example.ui.theme.TextLight
-import com.example.ui.theme.NitroBlue
 
 /**
- * Editable ghost of the invisible race controls: drag any circle to reposition it.
+ * Editable preview of the race controls: drag any white circle to reposition it.
  * Changes are clamped inside the playfield and persisted by the caller on every drag end.
  */
 @Composable
@@ -99,11 +95,10 @@ fun ControlLayoutEditor(
                 val heightPx = constraints.maxHeight.toFloat()
 
                 positions.forEach { (control, pos) ->
-                    val sizeDp = RaceControlLayout.sizeDp(control)
+                    val sizeDp = RaceControlLayout.sizeDp(control, isLandscape)
                     val (halfWidth, halfHeight) = RaceControlLayout.halfFractions(
-                        control, widthPx, heightPx, density.density
+                        control, isLandscape, widthPx, heightPx, density.density
                     )
-                    val accent = controlAccent(control)
                     val active = dragging == control
                     Box(
                         modifier = Modifier
@@ -112,12 +107,7 @@ fun ControlLayoutEditor(
                                 y = with(density) { (pos.y * heightPx).toDp() } - (sizeDp / 2f).dp
                             )
                             .size(sizeDp.dp)
-                            .background(accent.copy(alpha = if (active) 0.28f else 0.10f), CircleShape)
-                            .border(
-                                width = if (active) 3.dp else 1.5.dp,
-                                color = accent.copy(alpha = if (active) 1f else 0.8f),
-                                shape = CircleShape
-                            )
+                            .testTag(control.testTag())
                             .pointerInput(control) {
                                 detectDragGestures(
                                     onDragStart = { dragging = control },
@@ -142,16 +132,13 @@ fun ControlLayoutEditor(
                                         )
                                     }
                                 )
-                            },
-                        contentAlignment = Alignment.Center
+                            }
                     ) {
-                        Text(
-                            text = RaceControlLayout.label(control),
-                            color = TextLight,
-                            fontSize = 10.sp,
-                            fontFamily = ChakraPetchFontFamily,
-                            fontWeight = FontWeight.Black,
-                            textAlign = TextAlign.Center
+                        ControlFace(
+                            control = control,
+                            sizeDp = sizeDp,
+                            modifier = Modifier.fillMaxSize(),
+                            fillAlpha = if (active) 0.55f else 0.30f
                         )
                     }
                 }
@@ -186,13 +173,4 @@ fun ControlLayoutEditor(
             }
         }
     }
-}
-
-internal fun controlAccent(control: RaceControl): Color = when (control) {
-    RaceControl.STEER_LEFT, RaceControl.STEER_RIGHT -> CyberCyan
-    RaceControl.BRAKE -> NeonOrange
-    RaceControl.GAS -> DashLedGreen
-    RaceControl.NITRO -> NitroBlue
-    RaceControl.PUNCH -> NeonOrange
-    RaceControl.KICK -> RetroYellow
 }

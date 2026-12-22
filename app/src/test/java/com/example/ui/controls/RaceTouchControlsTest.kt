@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -29,7 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = RobolectricDeviceQualifiers.Pixel8, sdk = [36])
-class InvisibleRaceControlsTest {
+class RaceTouchControlsTest {
     @get:Rule
     val compose = createComposeRule()
 
@@ -54,9 +55,10 @@ class InvisibleRaceControlsTest {
         val positions = RaceControlLayout.defaultPositions(isLandscape = false)
         compose.setContent {
             Box(modifier = Modifier.fillMaxSize()) {
-                InvisibleRaceControls(
+                RaceTouchControls(
                     gameEngine = engine,
                     positions = positions,
+                    isLandscape = false,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -68,9 +70,7 @@ class InvisibleRaceControlsTest {
     fun every_control_has_a_touch_target() {
         startControls()
         listOf(
-            "steer_left_button",
-            "steer_right_button",
-            "brake_button",
+            "steer_pad",
             "throttle_button",
             "nitro_button",
             "punch_button",
@@ -97,23 +97,56 @@ class InvisibleRaceControlsTest {
     }
 
     @Test
-    fun steering_buttons_drive_analog_steer_input() {
+    fun pad_slides_analog_steering_left_and_right() {
         val engine = startControls()
 
-        compose.onNodeWithTag("steer_left_button").performTouchInput { down(center) }
+        compose.onNodeWithTag("steer_pad").performTouchInput { down(center) }
+        compose.onNodeWithTag("steer_pad").performTouchInput { moveTo(Offset(right - 1f, center.y)) }
         compose.waitForIdle()
-        assertEquals(-1f, engine.steerInput, 0.001f)
+        assertTrue("right steer=${engine.steerInput}", engine.steerInput > 0.9f)
 
-        compose.onNodeWithTag("steer_left_button").performTouchInput { up() }
+        compose.onNodeWithTag("steer_pad").performTouchInput { up() }
         compose.waitForIdle()
         assertEquals(0f, engine.steerInput, 0.001f)
 
-        compose.onNodeWithTag("steer_right_button").performTouchInput { down(center) }
+        compose.onNodeWithTag("steer_pad").performTouchInput { down(center) }
+        compose.onNodeWithTag("steer_pad").performTouchInput { moveTo(Offset(left + 1f, center.y)) }
         compose.waitForIdle()
-        assertEquals(1f, engine.steerInput, 0.001f)
+        assertTrue("left steer=${engine.steerInput}", engine.steerInput < -0.9f)
 
-        compose.onNodeWithTag("steer_right_button").performTouchInput { up() }
+        compose.onNodeWithTag("steer_pad").performTouchInput { up() }
         compose.waitForIdle()
+        assertEquals(0f, engine.steerInput, 0.001f)
+    }
+
+    @Test
+    fun pulling_pad_down_brakes_and_release_clears_it() {
+        val engine = startControls()
+
+        compose.onNodeWithTag("steer_pad").performTouchInput { down(center) }
+        compose.onNodeWithTag("steer_pad").performTouchInput { moveTo(Offset(center.x, bottom - 1f)) }
+        compose.waitForIdle()
+        assertTrue(engine.brakeInput)
+        assertEquals(0f, engine.steerInput, 0.001f)
+
+        compose.onNodeWithTag("steer_pad").performTouchInput { up() }
+        compose.waitForIdle()
+        assertFalse(engine.brakeInput)
+    }
+
+    @Test
+    fun diagonal_pad_pull_steers_and_brakes_together() {
+        val engine = startControls()
+
+        compose.onNodeWithTag("steer_pad").performTouchInput { down(center) }
+        compose.onNodeWithTag("steer_pad").performTouchInput { moveTo(Offset(left + 1f, bottom - 1f)) }
+        compose.waitForIdle()
+        assertTrue("steer=${engine.steerInput}", engine.steerInput < -0.9f)
+        assertTrue(engine.brakeInput)
+
+        compose.onNodeWithTag("steer_pad").performTouchInput { up() }
+        compose.waitForIdle()
+        assertFalse(engine.brakeInput)
         assertEquals(0f, engine.steerInput, 0.001f)
     }
 

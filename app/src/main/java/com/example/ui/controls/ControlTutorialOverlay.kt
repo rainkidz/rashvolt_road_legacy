@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,12 +38,13 @@ import com.example.ui.theme.RetroYellow
 import com.example.ui.theme.TextLight
 
 /**
- * One-time (or replayable) walkthrough that reveals where the invisible buttons live.
- * Ghost rings use the player's saved layout so the picture matches their own arrangement.
+ * One-time (or replayable) walkthrough of the plain white controls, shown at the player's own
+ * saved layout so the picture matches their arrangement.
  */
 @Composable
 fun ControlTutorialOverlay(
     positions: Map<RaceControl, ControlPos>,
+    isLandscape: Boolean,
     buttonLabel: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -60,8 +60,7 @@ fun ControlTutorialOverlay(
         val heightPx = constraints.maxHeight.toFloat()
 
         positions.forEach { (control, pos) ->
-            val sizeDp = RaceControlLayout.sizeDp(control)
-            val accent = controlAccent(control)
+            val sizeDp = RaceControlLayout.sizeDp(control, isLandscape)
             Box(
                 modifier = Modifier
                     .offset(
@@ -69,17 +68,12 @@ fun ControlTutorialOverlay(
                         y = with(density) { (pos.y * heightPx).toDp() } - (sizeDp / 2f).dp
                     )
                     .size(sizeDp.dp)
-                    .background(accent.copy(alpha = 0.18f), CircleShape)
-                    .border(1.5.dp, accent.copy(alpha = 0.9f), CircleShape),
-                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = RaceControlLayout.label(control),
-                    color = TextLight,
-                    fontSize = 10.sp,
-                    fontFamily = ChakraPetchFontFamily,
-                    fontWeight = FontWeight.Black,
-                    textAlign = TextAlign.Center
+                ControlFace(
+                    control = control,
+                    sizeDp = sizeDp,
+                    modifier = Modifier.fillMaxSize(),
+                    fillAlpha = 0.36f
                 )
             }
         }
@@ -97,23 +91,23 @@ fun ControlTutorialOverlay(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "KONTROL TERSEMBUNYI",
+                text = "KONTROL BALAPAN",
                 color = RetroYellow,
                 fontSize = 13.sp,
                 fontFamily = PressStart2PFontFamily
             )
             Text(
-                text = "Tombol tidak digambar di layar, tapi tetap bisa ditekan di lingkaran ini:",
+                text = "Lingkaran putih transparan di layar adalah tombol Anda — ikon saja tanpa tulisan:",
                 color = TextLight.copy(alpha = 0.85f),
                 fontSize = 11.sp,
                 fontFamily = ChakraPetchFontFamily,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
             )
-            TutorialLine("KIRI / KANAN", "tahan untuk belok. REM ada di bawahnya.")
-            TutorialLine("GAS", "tahan di kanan bawah.")
-            TutorialLine("NOS", "ketuk 2x untuk nyala, ketuk 2x lagi untuk mati.")
-            TutorialLine("PUKUL / TENDANG", "di atas GAS. Saat bawa senjata, PUKUL otomatis menebas senjata.")
+            TutorialLine("STIK KIRI", "geser kiri/kanan untuk belok, tarik ke bawah untuk rem.")
+            TutorialLine("GAS", "ikon panah ganda di kanan, tahan untuk melaju.")
+            TutorialLine("NOS", "ikon petir, ketuk 2x untuk nyala dan ketuk 2x lagi untuk mati.")
+            TutorialLine("PUKUL / TENDANG", "ikon sarung tangan / tendangan di atas GAS. Saat bawa senjata, PUKUL otomatis menebas senjata.")
             TutorialLine("ATUR POSISI", "Pause atau Pengaturan > ATUR TOMBOL, lalu seret bebas.")
             Button(
                 onClick = onDismiss,

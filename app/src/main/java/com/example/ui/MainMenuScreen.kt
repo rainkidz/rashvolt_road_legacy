@@ -398,6 +398,7 @@ fun MainMenuScreen(
                 }
                 ControlTutorialOverlay(
                     positions = positions,
+                    isLandscape = isLandscape,
                     buttonLabel = "MENGERTI",
                     onDismiss = { showControlTutorial = false },
                     modifier = Modifier
@@ -580,11 +581,11 @@ private fun HelpModal(onDismiss: () -> Unit) {
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                HelpItem(title = "Kemudi & Gas", desc = "Tahan area GAS untuk melaju, area KIRI/KANAN untuk belok, REM untuk berhenti. Tombolnya tidak terlihat.")
-                HelpItem(title = "Pukulan & Tendangan", desc = "Ketuk area PUNCH atau KICK saat sejajar dengan rival. Saat membawa senjata, PUNCH otomatis menebas senjata.")
+                HelpItem(title = "Kemudi & Gas", desc = "Lingkaran putih transparan adalah tombol berikon. Stik kiri: geser kiri/kanan untuk belok, tarik ke bawah untuk rem. Tahan ikon panah ganda di kanan untuk melaju.")
+                HelpItem(title = "Pukulan & Tendangan", desc = "Ketuk ikon sarung tangan (PUKUL) atau ikon tendangan (TENDANG) saat sejajar dengan rival. Saat membawa senjata, PUKUL otomatis menebas senjata.")
                 HelpItem(title = "Spion Belakang Live", desc = "Pantau kaca spion kanan-kiri di dashboard bawah untuk melihat rival atau polisi yang menyusul.")
                 HelpItem(title = "Ketahanan Motor (BIKE)", desc = "Hindari tabrakan lalu lintas agar bar BIKE tetap hijau; upgrade Armor di Garasi untuk daya tahan ekstra.")
-                HelpItem(title = "Nitro NOS", desc = "Ketuk 2x area NOS untuk nyala selama bahan bakar tersedia; ketuk 2x lagi untuk mati.")
+                HelpItem(title = "Nitro NOS", desc = "Ketuk 2x ikon petir untuk nyala selama bahan bakar tersedia; ketuk 2x lagi untuk mati.")
                 HelpItem(title = "Atur Posisi Tombol", desc = "Pause atau Pengaturan > ATUR TOMBOL, lalu seret tombol sesuai jempol Anda.")
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -639,7 +640,7 @@ private fun SettingsModal(
                     fontFamily = PressStart2PFontFamily
                 )
                 Text(
-                    text = "Tombol balapan tidak terlihat. Atur posisinya agar pas dengan jempol Anda.",
+                    text = "Tombol balapan tampil putih transparan. Atur posisinya agar pas dengan jempol Anda.",
                     color = Color.LightGray,
                     fontSize = 11.sp,
                     fontFamily = ChakraPetchFontFamily,

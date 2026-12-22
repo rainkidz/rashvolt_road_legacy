@@ -3,9 +3,7 @@ package com.example.ui.controls
 import android.content.Context
 
 enum class RaceControl {
-    STEER_LEFT,
-    STEER_RIGHT,
-    BRAKE,
+    STEER_PAD,
     GAS,
     NITRO,
     PUNCH,
@@ -16,41 +14,36 @@ enum class RaceControl {
 data class ControlPos(val x: Float, val y: Float)
 
 object RaceControlLayout {
-    fun sizeDp(control: RaceControl): Float = when (control) {
+    fun sizeDp(control: RaceControl, isLandscape: Boolean): Float = when (control) {
+        RaceControl.STEER_PAD -> if (isLandscape) 150f else 176f
         RaceControl.GAS -> 96f
         RaceControl.PUNCH, RaceControl.KICK -> 76f
-        else -> 72f
+        RaceControl.NITRO -> 72f
     }
 
-    fun label(control: RaceControl): String = when (control) {
-        RaceControl.STEER_LEFT -> "KIRI"
-        RaceControl.STEER_RIGHT -> "KANAN"
-        RaceControl.BRAKE -> "REM"
-        RaceControl.GAS -> "GAS"
-        RaceControl.NITRO -> "NOS 2x"
-        RaceControl.PUNCH -> "PUKUL"
-        RaceControl.KICK -> "TENDANG"
+    fun name(control: RaceControl): String = when (control) {
+        RaceControl.STEER_PAD -> "Stik kiri"
+        RaceControl.GAS -> "Gas"
+        RaceControl.NITRO -> "NOS"
+        RaceControl.PUNCH -> "Pukul"
+        RaceControl.KICK -> "Tendang"
     }
 
     fun defaultPositions(isLandscape: Boolean): Map<RaceControl, ControlPos> = if (isLandscape) {
         mapOf(
-            RaceControl.STEER_LEFT to ControlPos(0.12f, 0.55f),
-            RaceControl.STEER_RIGHT to ControlPos(0.30f, 0.55f),
-            RaceControl.BRAKE to ControlPos(0.21f, 0.78f),
-            RaceControl.GAS to ControlPos(0.85f, 0.62f),
-            RaceControl.NITRO to ControlPos(0.69f, 0.72f),
-            RaceControl.PUNCH to ControlPos(0.75f, 0.33f),
-            RaceControl.KICK to ControlPos(0.92f, 0.30f)
+            RaceControl.STEER_PAD to ControlPos(0.13f, 0.58f),
+            RaceControl.GAS to ControlPos(0.86f, 0.62f),
+            RaceControl.NITRO to ControlPos(0.70f, 0.74f),
+            RaceControl.PUNCH to ControlPos(0.76f, 0.36f),
+            RaceControl.KICK to ControlPos(0.95f, 0.32f)
         )
     } else {
         mapOf(
-            RaceControl.STEER_LEFT to ControlPos(0.18f, 0.74f),
-            RaceControl.STEER_RIGHT to ControlPos(0.45f, 0.74f),
-            RaceControl.BRAKE to ControlPos(0.31f, 0.90f),
-            RaceControl.GAS to ControlPos(0.83f, 0.86f),
-            RaceControl.NITRO to ControlPos(0.57f, 0.90f),
-            RaceControl.PUNCH to ControlPos(0.66f, 0.66f),
-            RaceControl.KICK to ControlPos(0.90f, 0.62f)
+            RaceControl.STEER_PAD to ControlPos(0.25f, 0.68f),
+            RaceControl.GAS to ControlPos(0.84f, 0.85f),
+            RaceControl.NITRO to ControlPos(0.60f, 0.89f),
+            RaceControl.PUNCH to ControlPos(0.68f, 0.60f),
+            RaceControl.KICK to ControlPos(0.89f, 0.58f)
         )
     }
 
@@ -63,10 +56,24 @@ object RaceControlLayout {
         )
     }
 
-    fun halfFractions(control: RaceControl, widthPx: Float, heightPx: Float, density: Float): Pair<Float, Float> {
-        val radiusPx = sizeDp(control) * density * 0.5f
+    fun halfFractions(
+        control: RaceControl,
+        isLandscape: Boolean,
+        widthPx: Float,
+        heightPx: Float,
+        density: Float
+    ): Pair<Float, Float> {
+        val radiusPx = sizeDp(control, isLandscape) * density * 0.5f
         return (radiusPx / widthPx.coerceAtLeast(1f)) to (radiusPx / heightPx.coerceAtLeast(1f))
     }
+}
+
+internal fun RaceControl.testTag(): String = when (this) {
+    RaceControl.STEER_PAD -> "steer_pad"
+    RaceControl.GAS -> "throttle_button"
+    RaceControl.NITRO -> "nitro_button"
+    RaceControl.PUNCH -> "punch_button"
+    RaceControl.KICK -> "kick_button"
 }
 
 object RaceControlLayoutStore {

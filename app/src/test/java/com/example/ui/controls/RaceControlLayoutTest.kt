@@ -6,8 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RaceControlLayoutTest {
-    // Reference thumb areas: portrait phone playfield and landscape playfield above the dashboard.
-    private val portrait = 411f to 742f
+    // Reference playfields above the dashboard: portrait phone and landscape phone.
+    private val portrait = 411f to 588f
     private val landscape = 872f to 246f
 
     private fun container(isLandscape: Boolean) = if (isLandscape) landscape else portrait
@@ -17,7 +17,7 @@ class RaceControlLayoutTest {
         for (isLandscape in listOf(false, true)) {
             val (w, h) = container(isLandscape)
             RaceControlLayout.defaultPositions(isLandscape).forEach { (control, pos) ->
-                val radius = RaceControlLayout.sizeDp(control) / 2f
+                val radius = RaceControlLayout.sizeDp(control, isLandscape) / 2f
                 assertTrue("$control left edge", pos.x * w >= radius - 0.01f)
                 assertTrue("$control right edge", pos.x * w <= w - radius + 0.01f)
                 assertTrue("$control top edge", pos.y * h >= radius - 0.01f)
@@ -39,7 +39,8 @@ class RaceControlLayoutTest {
                     val pa = positions.getValue(a)
                     val pb = positions.getValue(b)
                     val distance = hypot((pa.x - pb.x) * w, (pa.y - pb.y) * h)
-                    val minDistance = (RaceControlLayout.sizeDp(a) + RaceControlLayout.sizeDp(b)) / 2f
+                    val minDistance =
+                        (RaceControlLayout.sizeDp(a, isLandscape) + RaceControlLayout.sizeDp(b, isLandscape)) / 2f
                     assertTrue(
                         "$a and $b overlap: distance=$distance min=$minDistance landscape=$isLandscape",
                         distance >= minDistance
@@ -50,19 +51,27 @@ class RaceControlLayoutTest {
     }
 
     @Test
-    fun default_layout_matches_requested_hands() {
+    fun defaults_match_thumb_ergonomics() {
         for (isLandscape in listOf(false, true)) {
             val p = RaceControlLayout.defaultPositions(isLandscape)
-            listOf(RaceControl.STEER_LEFT, RaceControl.STEER_RIGHT, RaceControl.BRAKE).forEach {
-                assertTrue("$it belongs to the left thumb", p.getValue(it).x < 0.5f)
-            }
+            assertTrue("the analog pad belongs to the left thumb", p.getValue(RaceControl.STEER_PAD).x < 0.5f)
             listOf(RaceControl.GAS, RaceControl.NITRO, RaceControl.PUNCH, RaceControl.KICK).forEach {
                 assertTrue("$it belongs to the right thumb", p.getValue(it).x > 0.5f)
             }
-            assertTrue("brake sits below the steering buttons", p.getValue(RaceControl.BRAKE).y > p.getValue(RaceControl.STEER_LEFT).y)
             assertTrue("punch sits above gas", p.getValue(RaceControl.PUNCH).y < p.getValue(RaceControl.GAS).y)
             assertTrue("kick sits above gas", p.getValue(RaceControl.KICK).y < p.getValue(RaceControl.GAS).y)
             assertTrue("nitro sits beside gas toward the centre", p.getValue(RaceControl.NITRO).x < p.getValue(RaceControl.GAS).x)
+        }
+    }
+
+    @Test
+    fun analog_pad_is_the_big_control() {
+        for (isLandscape in listOf(false, true)) {
+            val pad = RaceControlLayout.sizeDp(RaceControl.STEER_PAD, isLandscape)
+            assertTrue("pad=$pad", pad >= 140f)
+            listOf(RaceControl.GAS, RaceControl.NITRO, RaceControl.PUNCH, RaceControl.KICK).forEach {
+                assertTrue("pad must dwarf $it", pad >= RaceControlLayout.sizeDp(it, isLandscape) * 1.4f)
+            }
         }
     }
 
