@@ -616,11 +616,11 @@ private fun HelpModal(onDismiss: () -> Unit) {
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                HelpItem(title = "Kemudi & Gas", desc = "Lingkaran putih transparan adalah tombol berikon. Stik kiri: geser kiri/kanan untuk belok, tarik ke bawah untuk rem. Tahan ikon panah ganda di kanan untuk melaju.")
+                HelpItem(title = "Kemudi & Gas", desc = "Lingkaran putih transparan adalah tombol berikon. Stik kiri: geser kiri/kanan untuk belok, tarik ke bawah untuk rem. Tahan ikon panah ganda di kanan untuk melaju; ketuk 2x cepat tombol yang sama untuk NOS.")
                 HelpItem(title = "Pukulan & Tendangan", desc = "Ketuk ikon sarung tangan (PUKUL) atau ikon tendangan (TENDANG) saat sejajar dengan rival. Saat membawa senjata, PUKUL otomatis menebas senjata.")
                 HelpItem(title = "Spion Belakang Live", desc = "Pantau kaca spion kanan-kiri di dashboard bawah untuk melihat rival atau polisi yang menyusul.")
                 HelpItem(title = "Ketahanan Motor (BIKE)", desc = "Hindari tabrakan lalu lintas agar bar BIKE tetap hijau; upgrade Armor di Garasi untuk daya tahan ekstra.")
-                HelpItem(title = "Nitro NOS", desc = "Ketuk 2x ikon petir untuk nyala selama bahan bakar tersedia; ketuk 2x lagi untuk mati.")
+                HelpItem(title = "Nitro NOS", desc = "NOS ada di tombol gas yang sama: ketuk 2x cepat untuk nyala selama bahan bakar tersedia; ketuk 2x lagi untuk mati.")
                 HelpItem(title = "Atur Posisi Tombol", desc = "Pause atau Pengaturan > ATUR TOMBOL, lalu seret tombol sesuai jempol Anda.")
 
                 Spacer(modifier = Modifier.height(16.dp))

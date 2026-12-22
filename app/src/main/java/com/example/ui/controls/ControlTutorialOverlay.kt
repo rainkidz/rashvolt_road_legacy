@@ -108,8 +108,7 @@ fun ControlTutorialOverlay(
                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
             )
             TutorialLine("STIK KIRI", "geser kiri/kanan untuk belok, tarik ke bawah untuk rem; tahan rem sambil belok saat cepat untuk drift.")
-            TutorialLine("GAS", "ikon panah ganda di kanan, tahan untuk melaju.")
-            TutorialLine("NOS", "ikon petir, ketuk 2x untuk nyala dan ketuk 2x lagi untuk mati.")
+            TutorialLine("GAS / NOS", "ikon panah ganda di kanan, tahan untuk melaju; ketuk 2x cepat untuk NOS nyala, ketuk 2x lagi untuk mati.")
             TutorialLine("PUKUL / TENDANG", "ikon sarung tangan / tendangan di atas GAS. Saat bawa senjata, PUKUL otomatis menebas senjata.")
             TutorialLine("ATUR POSISI", "Pause atau Pengaturan > ATUR TOMBOL, lalu seret bebas.")
             Button(

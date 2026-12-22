@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowUp
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.SportsMartialArts
@@ -24,7 +23,6 @@ import androidx.compose.ui.unit.dp
 internal fun controlIcon(control: RaceControl): ImageVector = when (control) {
     RaceControl.STEER_PAD -> Icons.Default.OpenWith
     RaceControl.GAS -> Icons.Default.KeyboardDoubleArrowUp
-    RaceControl.NITRO -> Icons.Default.Bolt
     RaceControl.PUNCH -> Icons.Default.SportsMma
     RaceControl.KICK -> Icons.Default.SportsMartialArts
 }

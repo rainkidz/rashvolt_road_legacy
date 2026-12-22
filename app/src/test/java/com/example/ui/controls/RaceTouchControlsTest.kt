@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -75,7 +76,6 @@ class RaceTouchControlsTest {
         listOf(
             "steer_pad",
             "throttle_button",
-            "nitro_button",
             "punch_button",
             "kick_button"
         ).forEach {
@@ -84,6 +84,11 @@ class RaceTouchControlsTest {
                 compose.onAllNodesWithTag(it).fetchSemanticsNodes().size == 1
             )
         }
+        assertEquals(
+            "gas and nitro must share one button",
+            0,
+            compose.onAllNodesWithTag("nitro_button").fetchSemanticsNodes().size
+        )
     }
 
     @Test
@@ -195,15 +200,26 @@ class RaceTouchControlsTest {
     }
 
     @Test
-    fun nitro_double_tap_toggles_the_latch() {
+    fun gas_double_tap_toggles_the_nitro_latch() {
         val engine = startControls()
 
-        compose.onNodeWithTag("nitro_button").performTouchInput { doubleClick() }
+        compose.onNodeWithTag("throttle_button").performTouchInput { doubleClick() }
         compose.waitForIdle()
         assertTrue(engine.nitroInput)
 
-        compose.onNodeWithTag("nitro_button").performTouchInput { doubleClick() }
+        compose.onNodeWithTag("throttle_button").performTouchInput { doubleClick() }
         compose.waitForIdle()
         assertFalse(engine.nitroInput)
+    }
+
+    @Test
+    fun single_gas_tap_does_not_activate_nitro() {
+        val engine = startControls()
+
+        compose.onNodeWithTag("throttle_button").performTouchInput { click() }
+        compose.waitForIdle()
+
+        assertFalse(engine.nitroInput)
+        assertFalse(engine.throttleInput)
     }
 }

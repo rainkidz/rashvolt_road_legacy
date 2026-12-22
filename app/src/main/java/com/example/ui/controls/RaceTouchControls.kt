@@ -62,13 +62,9 @@ fun RaceTouchControls(
                 RaceControl.GAS -> HoldTarget(
                     modifier = target,
                     onPress = { gameEngine.throttleInput = true },
-                    onRelease = { gameEngine.throttleInput = false }
+                    onRelease = { gameEngine.throttleInput = false },
+                    onDoubleTap = { gameEngine.nitroInput = !gameEngine.nitroInput }
                 )
-                RaceControl.NITRO -> Box(
-                    modifier = target.pointerInput(Unit) {
-                        detectTapGestures(onDoubleTap = { gameEngine.nitroInput = !gameEngine.nitroInput })
-                    }
-                ) {}
                 RaceControl.PUNCH -> TapTarget(target) { gameEngine.triggerPunch() }
                 RaceControl.KICK -> TapTarget(target) { gameEngine.triggerSmartAttack(isKick = true) }
             }
@@ -123,29 +119,25 @@ private fun SteerPadTarget(gameEngine: RoadRashGameEngine, modifier: Modifier) {
 private fun HoldTarget(
     modifier: Modifier,
     onPress: () -> Unit,
-    onRelease: () -> Unit
+    onRelease: () -> Unit,
+    onDoubleTap: () -> Unit = {}
 ) {
     val currentOnPress by rememberUpdatedState(onPress)
     val currentOnRelease by rememberUpdatedState(onRelease)
+    val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
     DisposableEffect(Unit) {
         onDispose { currentOnRelease() }
     }
     Box(
         modifier = modifier.pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                currentOnPress()
-                try {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val pointer = event.changes.firstOrNull { it.id == down.id }
-                        if (pointer == null || !pointer.pressed) break
-                        pointer.consume()
-                    }
-                } finally {
+            detectTapGestures(
+                onPress = {
+                    currentOnPress()
+                    tryAwaitRelease()
                     currentOnRelease()
-                }
-            }
+                },
+                onDoubleTap = { currentOnDoubleTap() }
+            )
         }
     ) {}
 }

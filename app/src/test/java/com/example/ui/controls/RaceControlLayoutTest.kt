@@ -55,12 +55,11 @@ class RaceControlLayoutTest {
         for (isLandscape in listOf(false, true)) {
             val p = RaceControlLayout.defaultPositions(isLandscape)
             assertTrue("the analog pad belongs to the left thumb", p.getValue(RaceControl.STEER_PAD).x < 0.5f)
-            listOf(RaceControl.GAS, RaceControl.NITRO, RaceControl.PUNCH, RaceControl.KICK).forEach {
+            listOf(RaceControl.GAS, RaceControl.PUNCH, RaceControl.KICK).forEach {
                 assertTrue("$it belongs to the right thumb", p.getValue(it).x > 0.5f)
             }
             assertTrue("punch sits above gas", p.getValue(RaceControl.PUNCH).y < p.getValue(RaceControl.GAS).y)
             assertTrue("kick sits above gas", p.getValue(RaceControl.KICK).y < p.getValue(RaceControl.GAS).y)
-            assertTrue("nitro sits beside gas toward the centre", p.getValue(RaceControl.NITRO).x < p.getValue(RaceControl.GAS).x)
         }
     }
 
@@ -69,7 +68,7 @@ class RaceControlLayoutTest {
         for (isLandscape in listOf(false, true)) {
             val pad = RaceControlLayout.sizeDp(RaceControl.STEER_PAD, isLandscape)
             assertTrue("pad=$pad", pad >= 140f)
-            listOf(RaceControl.GAS, RaceControl.NITRO, RaceControl.PUNCH, RaceControl.KICK).forEach {
+            listOf(RaceControl.GAS, RaceControl.PUNCH, RaceControl.KICK).forEach {
                 assertTrue("pad must dwarf $it", pad >= RaceControlLayout.sizeDp(it, isLandscape) * 1.4f)
             }
         }

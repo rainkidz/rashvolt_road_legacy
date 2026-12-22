@@ -99,7 +99,7 @@ Larangan:
 ## 8. Kontrol & Playability
 
 - Saat race, kontrol **tidak terlihat**; wajah tombol hanya muncul di tutorial/editor.
-- Layout: joystick kiri, GAS kanan, PUNCH/KICK di atas, NOS double-tap.
+- Layout: joystick kiri, GAS kanan, PUNCH/KICK di atas; NOS berbagi tombol GAS (double-tap).
 - Target sentuh minimal 48dp; jarak antar tombol minimal 8dp.
 - Tidak ada kontrol di bawah dashboard atau di area notch.
 - Posisi disimpan sebagai fraksi per orientasi; clamp ke safe area.

@@ -5,7 +5,6 @@ import android.content.Context
 enum class RaceControl {
     STEER_PAD,
     GAS,
-    NITRO,
     PUNCH,
     KICK
 }
@@ -18,13 +17,11 @@ object RaceControlLayout {
         RaceControl.STEER_PAD -> if (isLandscape) 150f else 176f
         RaceControl.GAS -> 96f
         RaceControl.PUNCH, RaceControl.KICK -> 76f
-        RaceControl.NITRO -> 72f
     }
 
     fun name(control: RaceControl): String = when (control) {
         RaceControl.STEER_PAD -> "Stik kiri"
-        RaceControl.GAS -> "Gas"
-        RaceControl.NITRO -> "NOS"
+        RaceControl.GAS -> "Gas / NOS"
         RaceControl.PUNCH -> "Pukul"
         RaceControl.KICK -> "Tendang"
     }
@@ -33,7 +30,6 @@ object RaceControlLayout {
         mapOf(
             RaceControl.STEER_PAD to ControlPos(0.13f, 0.58f),
             RaceControl.GAS to ControlPos(0.86f, 0.62f),
-            RaceControl.NITRO to ControlPos(0.70f, 0.74f),
             RaceControl.PUNCH to ControlPos(0.76f, 0.36f),
             RaceControl.KICK to ControlPos(0.91f, 0.29f)
         )
@@ -41,7 +37,6 @@ object RaceControlLayout {
         mapOf(
             RaceControl.STEER_PAD to ControlPos(0.25f, 0.68f),
             RaceControl.GAS to ControlPos(0.84f, 0.85f),
-            RaceControl.NITRO to ControlPos(0.60f, 0.89f),
             RaceControl.PUNCH to ControlPos(0.68f, 0.60f),
             RaceControl.KICK to ControlPos(0.89f, 0.58f)
         )
@@ -84,7 +79,6 @@ object RaceControlLayout {
 internal fun RaceControl.testTag(): String = when (this) {
     RaceControl.STEER_PAD -> "steer_pad"
     RaceControl.GAS -> "throttle_button"
-    RaceControl.NITRO -> "nitro_button"
     RaceControl.PUNCH -> "punch_button"
     RaceControl.KICK -> "kick_button"
 }
