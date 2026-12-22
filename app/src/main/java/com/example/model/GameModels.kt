@@ -340,6 +340,7 @@ data class Biker(
     var turnHoldTimer: Float = 0f,
     var turnHoldDir: Float = 0f,
     var deepLean: Float = 0f,
+    var driftAmount: Float = 0f,
     var isOnGrassOrPlant: Boolean = false,
     var suspensionBounce: Float = 0f,
     var airborneHeight: Float = 0f,

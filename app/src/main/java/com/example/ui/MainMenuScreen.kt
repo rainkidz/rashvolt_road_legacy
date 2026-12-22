@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -111,9 +112,10 @@ fun MainMenuScreen(
         }
     }
     var selectedTrack by rememberSaveable { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
-    val timeAttackBest = remember(selectedTrack) {
-        TimeAttackRecordStore.load(context, selectedTrack)
-    }
+    val timeAttackStore = remember(context) { TimeAttackRecordStore(context) }
+    LaunchedEffect(timeAttackStore) { timeAttackStore.migrateLegacy() }
+    val timeAttackBest by timeAttackStore.bestFlow(selectedTrack).collectAsState(initial = null)
+    val timeAttackTop by timeAttackStore.topTimes(selectedTrack).collectAsState(initial = emptyList())
     val tracks = listOf(
         TrackTheme.ALPINE_VALLEY,
         TrackTheme.PACIFIC_COAST,
@@ -334,8 +336,8 @@ fun MainMenuScreen(
                     title = "TIME ATTACK",
                     sub = buildString {
                         append("${selectedTrack.title} - Kejar waktu, checkpoint +35 dtk")
-                        if (timeAttackBest != null) {
-                            append(" - BEST ${TimeAttackRecordStore.formatTime(timeAttackBest)}")
+                        timeAttackBest?.let {
+                            append(" - BEST ${TimeAttackRecordStore.formatTime(it)}")
                         }
                     },
                     icon = Icons.Default.Timer,
@@ -344,6 +346,18 @@ fun MainMenuScreen(
                     onClick = { onStartTimeAttack(selectedTrack) },
                     testTag = "start_time_attack_button"
                 )
+
+                if (timeAttackTop.size > 1) {
+                    Text(
+                        text = "TOP 3: " + timeAttackTop.joinToString("  ") {
+                            TimeAttackRecordStore.formatTime(it)
+                        },
+                        color = Color(0xFFA0A7B4),
+                        fontSize = 10.sp,
+                        fontFamily = ChakraPetchFontFamily,
+                        modifier = Modifier.padding(start = 6.dp).testTag("time_attack_leaderboard")
+                    )
+                }
 
                 MenuBigButton(
                     title = "GARASI, SENJATA & UPGRADE",

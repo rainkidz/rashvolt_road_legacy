@@ -1,28 +1,67 @@
 package com.example.data
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.room.withTransaction
 import com.example.model.TrackTheme
+import kotlinx.coroutines.flow.Flow
 import java.util.Locale
 
-object TimeAttackRecordStore {
-    internal const val PREFS_NAME = "rashvolt_time_attack"
-    private const val KEY_PREFIX = "best_"
+class TimeAttackRecordStore(
+    context: Context,
+    private val db: AppDatabase = AppDatabase.getDatabase(context),
+    private val legacyPrefs: SharedPreferences =
+        context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+) {
+    private val dao = db.timeAttackDao()
 
-    private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    fun bestFlow(theme: TrackTheme): Flow<Float?> = dao.bestFlow(theme.name)
 
-    private fun key(theme: TrackTheme) = "$KEY_PREFIX${theme.name}"
+    fun topTimes(theme: TrackTheme, limit: Int = 3): Flow<List<Float>> =
+        dao.topTimes(theme.name, limit.coerceAtLeast(1))
 
-    fun load(context: Context, theme: TrackTheme): Float? =
-        prefs(context).getFloat(key(theme), 0f).takeIf { it > 0f }
+    suspend fun load(theme: TrackTheme): Float? = dao.bestOnce(theme.name)
 
-    fun record(context: Context, theme: TrackTheme, timeSec: Float): Boolean {
+    suspend fun record(theme: TrackTheme, timeSec: Float): Boolean {
         if (!timeSec.isFinite() || timeSec <= 0f) return false
-        val current = load(context, theme)
-        if (current != null && timeSec >= current) return false
-        prefs(context).edit().putFloat(key(theme), timeSec).apply()
-        return true
+        migrateLegacy()
+        return db.withTransaction {
+            val previousBest = dao.bestOnce(theme.name)
+            dao.insertRun(
+                TimeAttackRunEntity(
+                    theme = theme.name,
+                    timeSec = timeSec,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+            previousBest == null || timeSec < previousBest
+        }
     }
 
-    fun formatTime(timeSec: Float): String = String.format(Locale.US, "%.1fs", timeSec)
+    suspend fun migrateLegacy() {
+        if (legacyPrefs.getBoolean(MIGRATED_KEY, false)) return
+        db.withTransaction {
+            val legacyRuns = mutableListOf<TimeAttackRunEntity>()
+            for (theme in TrackTheme.values()) {
+                val legacyBest = legacyPrefs.getFloat("$LEGACY_KEY_PREFIX${theme.name}", 0f)
+                if (legacyBest > 0f && dao.bestOnce(theme.name) == null) {
+                    legacyRuns += TimeAttackRunEntity(
+                        theme = theme.name,
+                        timeSec = legacyBest,
+                        createdAt = 0L
+                    )
+                }
+            }
+            if (legacyRuns.isNotEmpty()) dao.insertRuns(legacyRuns)
+        }
+        legacyPrefs.edit().putBoolean(MIGRATED_KEY, true).apply()
+    }
+
+    companion object {
+        internal const val LEGACY_PREFS_NAME = "rashvolt_time_attack"
+        private const val LEGACY_KEY_PREFIX = "best_"
+        private const val MIGRATED_KEY = "migrated_to_room_v1"
+
+        fun formatTime(timeSec: Float): String = String.format(Locale.US, "%.1fs", timeSec)
+    }
 }

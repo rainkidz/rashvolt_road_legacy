@@ -117,6 +117,7 @@ fun ActiveRaceScreen(
 
     val isFinished by gameEngine.raceFinished.collectAsState()
     val trackBackdrop = rememberTrackBackdrop(theme)
+    val timeAttackStore = remember(context) { TimeAttackRecordStore(context) }
 
     AutoPauseOnWindowLeave {
         if (!isFinished) {
@@ -206,8 +207,8 @@ fun ActiveRaceScreen(
             if (raceMode == RaceMode.TIME_ATTACK) {
                 if (gameEngine.dnfReason == null) {
                     timeAttackIsNewBest =
-                        TimeAttackRecordStore.record(context, theme, gameEngine.playerBiker.finishTimeSec)
-                    timeAttackBestSec = TimeAttackRecordStore.load(context, theme)
+                        timeAttackStore.record(theme, gameEngine.playerBiker.finishTimeSec)
+                    timeAttackBestSec = timeAttackStore.load(theme)
                 }
                 resultsRecorded = true
                 return@LaunchedEffect

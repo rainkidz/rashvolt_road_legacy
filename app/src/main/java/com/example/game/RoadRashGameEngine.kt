@@ -515,6 +515,7 @@ class RoadRashGameEngine(
             b.isAccelerating = false
             b.offRoadSlipRisk = max(0f, b.offRoadSlipRisk - 4f * dt)
             b.deepLean = max(0f, b.deepLean - 5f * dt)
+            b.driftAmount = max(0f, b.driftAmount - 6f * dt)
             b.staggerDir *= (1f - dt * 6f).coerceIn(0f, 1f)
             b.prevX = b.x
 
@@ -618,8 +619,14 @@ class RoadRashGameEngine(
             else -> 1.0f
         }
 
+        // Handbrake drift: brake + steer at speed keeps momentum while turning tighter
+        val isDrifting = activeBrake && !isOffRoad && b.speed > 55f && abs(activeSteer) > 0.25f &&
+            b.combatAction == CombatAction.NONE
+        b.driftAmount += ((if (isDrifting) 1f else 0f) - b.driftAmount) * min(1f, dt * 8f)
+
         if (activeBrake) {
-            b.speed = max(0f, b.speed - playerBrakeDecel * dt)
+            val brakeDecel = if (isDrifting) playerBrakeDecel * 0.35f else playerBrakeDecel
+            b.speed = max(0f, b.speed - brakeDecel * dt)
         } else if (activeThrottle || b.isNitroActive) {
             val torqueMult = if (b.speed < b.maxSpeed * 0.55f) {
                 1.12f + gearboxSteps * 0.055f
@@ -668,7 +675,11 @@ class RoadRashGameEngine(
             else -> 0f
         }
         val deepLeanTurnBonus = 1f + b.deepLean * 0.24f
-        val trailBrakeTurnBonus = if (b.isBraking && b.speed > 30f && abs(activeSteer) > 0.25f) 1.18f else 1.0f
+        val trailBrakeTurnBonus = when {
+            isDrifting -> 1.55f
+            b.isBraking && b.speed > 30f && abs(activeSteer) > 0.25f -> 1.18f
+            else -> 1.0f
+        }
         val puddleGrip = if (inPuddle) 0.55f else 1f
         b.x += activeSteer * steerSpeedScale * playerBaseHandling * puddleGrip * deepLeanTurnBonus * trailBrakeTurnBonus * dt
         if (b.combatAction == CombatAction.HIT_STAGGER || b.bumpWobbleTimer > 0f || abs(b.staggerDir) > 0.12f) {
@@ -717,12 +728,15 @@ class RoadRashGameEngine(
         val puddleWobble = if (b.inPuddleTimer > 0f && b.speed > 25f) {
             sin(raceTimeSec * 34f) * 0.28f * (b.inPuddleTimer / 0.28f).coerceIn(0.35f, 1f)
         } else 0f
+        val driftWobble = if (b.driftAmount > 0.05f) {
+            sin(raceTimeSec * 26f) * 0.08f * b.driftAmount
+        } else 0f
         val targetLean = if (b.speed < 1.5f && b.leftFootPlant > 0.5f) {
             -b.leftFootPlant * 0.06f
         } else {
             val steerDamp = if (b.combatAction == CombatAction.HIT_STAGGER || b.bumpWobbleTimer > 0f) 0.55f else 1f
-            val leanDrive = activeSteer * steerDamp * (0.90f + b.deepLean * 0.30f)
-            (leanDrive + b.staggerDir * 0.68f + slipWobble + puddleWobble).coerceIn(-1.25f, 1.25f)
+            val leanDrive = activeSteer * steerDamp * (0.90f + b.deepLean * 0.30f + b.driftAmount * 0.35f)
+            (leanDrive + b.staggerDir * 0.68f + slipWobble + puddleWobble + driftWobble).coerceIn(-1.25f, 1.25f)
         }
         val leanResponse = 8.5f + handlingSteps * 1.25f
         b.lean += (targetLean - b.lean) * min(1f, leanResponse * dt)

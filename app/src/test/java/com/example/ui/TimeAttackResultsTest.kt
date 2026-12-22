@@ -2,8 +2,10 @@ package com.example.ui
 
 import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.AppDatabase
 import com.example.data.GarageRepository
 import com.example.data.TimeAttackRecordStore
 import com.example.game.RoboEngineTest
@@ -12,6 +14,7 @@ import com.example.model.RaceMode
 import com.example.model.TrackTheme
 import com.example.ui.theme.RoadRashTheme
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,11 +76,17 @@ class TimeAttackResultsTest : RoboEngineTest() {
     @Test
     fun menu_shows_the_saved_time_attack_best() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        context.getSharedPreferences(TimeAttackRecordStore.PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .commit()
-        TimeAttackRecordStore.record(context, TrackTheme.ALPINE_VALLEY, 41.2f)
+        val field = AppDatabase::class.java.getDeclaredField("INSTANCE")
+        field.isAccessible = true
+        (field.get(null) as? AppDatabase)?.close()
+        field.set(null, null)
+        context.deleteDatabase("road_rash_database")
+        runBlocking {
+            val store = TimeAttackRecordStore(context)
+            store.record(TrackTheme.ALPINE_VALLEY, 41.2f)
+            store.record(TrackTheme.ALPINE_VALLEY, 44.8f)
+            store.record(TrackTheme.ALPINE_VALLEY, 47.1f)
+        }
         val repository = GarageRepository(context)
 
         compose.setContent {
@@ -93,6 +102,11 @@ class TimeAttackResultsTest : RoboEngineTest() {
             }
         }
 
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("BEST 41.2s", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("BEST 41.2s", substring = true).assertExists()
+        compose.onNodeWithText("TOP 3: 41.2s  44.8s  47.1s").assertExists()
     }
 }

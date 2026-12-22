@@ -1,19 +1,19 @@
 ﻿package com.example.data
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import android.widget.Toast
 import androidx.room.withTransaction
 import com.example.model.BikeModel
 import com.example.model.TrackTheme
 import com.example.model.WeaponType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -172,9 +172,11 @@ class GarageRepository(
         }
     }
 
-    private val appContext = context.applicationContext
     private val scope = CoroutineScope(Dispatchers.IO)
     private val writeQueue = SerializedTaskQueue(scope, onError = { handleWriteFailure(it) })
+
+    private val _saveErrors = Channel<String>(Channel.BUFFERED)
+    val saveErrors: Flow<String> = _saveErrors.receiveAsFlow()
 
     private val _profile = MutableStateFlow(getDefaultProfile())
     val profile = _profile.asStateFlow()
@@ -286,9 +288,7 @@ class GarageRepository(
                 _unlockedWeapons.value = setOf(WeaponType.FISTS.name) + dao.getUnlockedWeaponNamesOnce()
             }
         }
-        Handler(Looper.getMainLooper()).post {
-            Toast.makeText(appContext, "Gagal menyimpan data. Perubahan terakhir dibatalkan.", Toast.LENGTH_LONG).show()
-        }
+        _saveErrors.trySend("Gagal menyimpan data. Perubahan terakhir dibatalkan.")
     }
 
     fun savePlayerName(name: String) {

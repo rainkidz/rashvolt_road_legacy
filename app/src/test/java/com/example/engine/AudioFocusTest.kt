@@ -3,6 +3,7 @@ package com.example.engine
 import android.content.Context
 import android.media.AudioManager
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -56,6 +57,23 @@ class AudioFocusTest {
         engine.startEngineSound()
 
         assertTrue(engine.isAudioFocusPaused)
+        engine.release()
+    }
+
+    @Test
+    fun transient_duck_lowers_volume_without_stopping_audio() {
+        val engine = RetroSoundEngine(context)
+        engine.startEngineSound()
+        val listener = Shadows.shadowOf(audioManager).lastAudioFocusRequest.listener
+
+        listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+
+        assertFalse(engine.isAudioFocusPaused)
+        assertEquals(0.3f, engine.audioDuckGain, 0.001f)
+
+        listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+
+        assertEquals(1f, engine.audioDuckGain, 0.001f)
         engine.release()
     }
 

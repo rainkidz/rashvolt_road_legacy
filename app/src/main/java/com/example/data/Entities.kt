@@ -34,3 +34,11 @@ data class WeaponUnlockEntity(
     @PrimaryKey val weaponName: String,
     val unlocked: Boolean
 )
+
+@Entity(tableName = "time_attack_runs")
+data class TimeAttackRunEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val theme: String,
+    val timeSec: Float,
+    val createdAt: Long
+)

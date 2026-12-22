@@ -93,6 +93,10 @@ class RetroSoundEngine(private val context: Context) {
     internal var isAudioFocusPaused: Boolean = false
         private set
 
+    @Volatile
+    internal var audioDuckGain: Float = 1f
+        private set
+
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val audioFocusAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_GAME)
@@ -100,13 +104,20 @@ class RetroSoundEngine(private val context: Context) {
         .build()
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
-            AudioManager.AUDIOFOCUS_GAIN -> isAudioFocusPaused = false
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                isAudioFocusPaused = false
+                audioDuckGain = 1f
+            }
             AudioManager.AUDIOFOCUS_LOSS -> {
                 isAudioFocusPaused = true
+                audioDuckGain = 1f
                 abandonAudioFocus(keepPaused = true)
             }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> isAudioFocusPaused = true
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                isAudioFocusPaused = true
+                audioDuckGain = 1f
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> audioDuckGain = 0.3f
         }
     }
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -418,7 +429,7 @@ class RetroSoundEngine(private val context: Context) {
                     }
 
                     // Clamp to 16-bit PCM
-                    val clamped = sample.coerceIn(-1.0, 1.0)
+                    val clamped = (sample * audioDuckGain).coerceIn(-1.0, 1.0)
                     buffer[i] = (clamped * 32767.0).toInt().toShort()
                 }
 
@@ -526,6 +537,7 @@ class RetroSoundEngine(private val context: Context) {
 
     private fun requestAudioFocus() {
         val manager = audioManager ?: return
+        audioDuckGain = 1f
         try {
             val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val request = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)

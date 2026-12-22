@@ -4,8 +4,10 @@ import android.content.Context
 import android.os.Looper
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,7 +38,7 @@ class GarageRepositorySaveFailureTest {
     )
 
     @Test
-    fun failed_write_reverts_to_database_and_notifies_the_player() {
+    fun failed_write_reverts_to_database_and_emits_ui_error() {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -52,12 +54,11 @@ class GarageRepositorySaveFailureTest {
         assertFalse(repository.profile.value.crtFilterEnabled)
 
         awaitUntil { repository.profile.value.crtFilterEnabled }
+        val message = runBlocking { repository.saveErrors.first() }
 
+        assertTrue(message.contains("Gagal menyimpan"))
         Shadows.shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(
-            "player must be told the save failed",
-            ShadowToast.getTextOfLatestToast().orEmpty().contains("Gagal menyimpan")
-        )
+        assertNull(ShadowToast.getTextOfLatestToast())
     }
 
     private fun awaitUntil(timeoutMs: Long = 2_000, condition: () -> Boolean) {

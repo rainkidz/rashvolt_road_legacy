@@ -9,19 +9,42 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.GarageRepository
 import com.example.engine.RetroSoundEngine
 import com.example.game.RoadRashGameEngine
@@ -32,7 +55,10 @@ import com.example.ui.ActiveRaceScreen
 import com.example.ui.GarageScreen
 import com.example.ui.MainMenuScreen
 import com.example.ui.theme.DarkAsphalt
+import com.example.ui.theme.NeonOrange
 import com.example.ui.theme.RoadRashTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 
 enum class ScreenState {
     MAIN_MENU,
@@ -235,12 +261,23 @@ fun RoadRashApp(
     var selectedTrack by rememberSaveable { mutableStateOf(TrackTheme.ALPINE_VALLEY) }
     var selectedMode by rememberSaveable { mutableStateOf(RaceMode.CAREER) }
     val isSoundMuted by soundEngine.isMutedFlow.collectAsState()
+    var saveError by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(garageRepo) {
+        garageRepo.saveErrors.collect { saveError = it }
+    }
+    LaunchedEffect(saveError) {
+        val message = saveError ?: return@LaunchedEffect
+        delay(6_000)
+        if (saveError == message) saveError = null
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
     AnimatedContent(
         targetState = currentScreen,
         transitionSpec = { fadeIn() togetherWith fadeOut() },
         label = "ScreenTransition",
-        modifier = modifier
+        modifier = Modifier.fillMaxSize()
     ) { screen ->
         when (screen) {
             ScreenState.MAIN_MENU -> {
@@ -282,6 +319,51 @@ fun RoadRashApp(
                         currentScreen = ScreenState.MAIN_MENU
                     }
                 )
+            }
+        }
+    }
+
+    saveError?.let { message ->
+        SaveErrorBanner(
+            message = message,
+            onDismiss = { saveError = null },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+    }
+    }
+}
+
+@Composable
+private fun SaveErrorBanner(
+    message: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(12.dp)
+            .widthIn(max = 480.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xF01A1114))
+            .border(1.5.dp, NeonOrange, RoundedCornerShape(10.dp))
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .testTag("save_error_banner")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = message,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            TextButton(onClick = onDismiss) {
+                Text("TUTUP", color = NeonOrange, fontWeight = FontWeight.Black, fontSize = 12.sp)
             }
         }
     }

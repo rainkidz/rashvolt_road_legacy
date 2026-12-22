@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -72,5 +73,6 @@ class DatabaseMigrationTest {
         assertEquals(1, entity.tireGripLevel)
         assertEquals(1, entity.gearboxLevel)
         assertEquals(0, entity.unlockedThemeOrdinal)
+        assertNull(runBlocking { AppDatabase.getDatabase(context).timeAttackDao().bestOnce("ALPINE_VALLEY") })
     }
 }
