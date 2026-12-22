@@ -2,98 +2,105 @@
 
 Dokumen ini untuk agen berikutnya. Tulis tanggal, branch, dan status verifikasi secukupnya agar mudah dilanjutkan.
 
-- **Tanggal sesi:** 2026-12-20 s/d 2026-12-21
+- **Tanggal sesi:** 2026-12-22
 - **Repo:** `rainkidz/rashvolt_road_legacy` (lokal: `rashvolt_road_legacy`)
 - **Branch aktif:** `feat/2d-sprite-animations`
-- **Commit terakhir:** `daefd68` - merge `fix/p0-gameplay` ke `feat/2d-sprite-animations`
-- **Base kedua branch:** `main` @ `89b4f3e`
-- **PR aktif:** [#1 feat(sprites): upgrade 2D sprite animations](https://github.com/rainkidz/rashvolt_road_legacy/pull/1) - OPEN, MERGEABLE, head `daefd68`
-- **PR #2 (`fix/p0-gameplay`):** sudah ditutup karena seluruh isinya masuk lewat merge ke `feat/2d-sprite-animations`.
+- **Commit terakhir:** `d312079` - Stop traffic for downed bikes instead of driving through
+- **PR aktif:** [#1 feat(sprites): upgrade 2D sprite animations](https://github.com/rainkidz/rashvolt_road_legacy/pull/1) - OPEN, MERGEABLE, head `d312079`
 
 ## Status Saat Ini
 
-- Upgrade sprite 2D (feat) dan seluruh perbaikan P0/P1 (fix) sudah **digabung dalam satu branch**.
-- `:app:testDebugUnitTest` -> **62 tes lulus, 0 gagal**.
-- `:app:assembleDebug` -> **BUILD SUCCESSFUL**; APK di `app/build/outputs/apk/debug/app-debug.apk` (~68 MB).
-- Semua konflik merge sudah diselesaikan; tidak ada marker konflik tersisa di `app/src`.
-- Working tree bersih dan branch sudah di-push ke `origin/feat/2d-sprite-animations`.
-- CI `.github/workflows/build-debug-apk.yml` trigger pada `push` ke `feat/**` dan `pull_request` ke `main`; `.github/workflows/android-debug.yml` juga trigger pada PR ke `main`.
+- `:app:testDebugUnitTest` -> **157 tes lulus, 0 gagal**.
+- `:app:assembleDebug` -> **BUILD SUCCESSFUL**.
+- `:app:verifyRoborazziDebug` (RaceHudScreenshotTest) -> OK.
+- `git diff --check` bersih; working tree bersih setelah commit terakhir.
+- Branch sudah di-push ke `origin/feat/2d-sprite-animations`; CI Build Debug APK untuk setiap push hijau (lihat Riwayat CI).
 
-## Isi Merge (P0/P1 yang Dipertahankan)
+## Pekerjaan Sesi Ini
 
-### P0 - bug & aturan main
-- Multiplayer online palsu dihapus total (`OnlineMultiplayerManager`, `MultiplayerLobbyScreen`, `MultiplayerModels`, referensi websocket/network state).
-- Cooldown serangan pemain 0,44 dtk; `REMOUNTING` memblokir gas/setir/nitro.
-- Stat motor (`baseTopSpeed`, `baseAccel`, `baseArmor`, `baseHandling`, `baseGrip`) dipakai fisika lewat helper `GarageRepository`.
-- Lalu lintas searah didaur ulang setelah terlewati.
-- DNF jika motor hancur atau waktu habis; hadiah hanya 4 besar; biaya bengkel $300; kas minus -> bangkrut (upgrade di-reset, nama/unlock/tema dipertahankan).
-- AI scaling dari top speed pemain + rubber-band + nitro burst.
-- `TOTAL_RIDERS = 17` (15 rival + polisi + pemain), jarak trek konsisten, top speed HUD dari max `topSpeedReached`/`peakSpeedReached`.
+### 1. Penutupan P2 (`63d452b`)
 
-### P1 - kedalaman gameplay
-- **Time Attack:** 45 dtk awal, 2 checkpoint masing-masing +35 dtk, tanpa rival, DNF "TIME UP", tidak mencatat karier.
-- **Handling:** nitro hanya aktif di >=85% top speed efektif (latch sampai <75%); genangan air mengurangi grip setir (`puddleGrip = 0.55f`) di atas fisika puddle feat (wobble, spray, slip-out).
-- **Combat:** senjata rival bisa direbut saat `pendingAttackStrikeDelay > 0`; backhand 70% damage; hit memberi `staggerTimer` 0,25 dtk.
-- **Rival:** 3 arketipe deterministik (`AGGRESSIVE`, `DEFENSIVE`, `BULLY`) + taunt cooldown 8 dtk.
-- **Polisi:** denda $250 sekali per wipeout dalam radius 600; polisi tidak menyerang pemain `WIPEOUT`/`REMOUNTING`.
-- **Audio:** musik synth looping per tema (Alpine 128, Pacific 136, Desert 144, Tokyo 152 BPM), berhenti saat keluar balapan.
-- **Tema & progresi:** layout kurva/elevasi dan lalu lintas beda per tema; Room v2->v3 (`MIGRATION_2_3`, `unlockedThemeOrdinal`); unlock tema hanya jika finis 4 besar non-DNF; kartu trek terkunci di menu.
-- **Cleanup:** edit nama rider di Garasi (trim, maks 16 karakter, tolak kosong); `RoadSegment.scenery`/`sceneryX` dan `SoundEvent.CHEER` dihapus.
+- Leaderboard Time Attack disimpan di Room v4 (`TimeAttackRecordStore`, `TimeAttackDao`) dan ditampilkan di dialog hasil.
+- Drift mekanik + tes (`DriftTest`); audio ducking saat SFX penting; banner gagal simpan; workflow `release-apk.yml` untuk build release bertanda tangan.
+- Hasil verifikasi saat itu: 147-148 tes lulus.
 
-## Keputusan Resolusi Konflik Penting
+### 2. Tombol gas + nitro menyatu (`9a9d3a2`)
 
-- **`RoadRashGameEngine.kt`**: memakai tuning feat (`equippedBike`, `playerTopSpeed`, `playerBaseHandling`, dst.) tetapi perilaku fix dipertahankan: gating nitro, puddle grip, remount 0,95 dtk + denda polisi, combat stagger/steal/backhand, AI pacing/arketipe.
-- **`GarageRepository.kt`**: hanya satu roster. Top-level `val bikeRoster: List<BikeModel> = GarageRepository.BIKE_ROSTER`; `GarageRepository.BIKE_ROSTER` adalah sumber data tunggal (termasuk `baseHandling`/`baseGrip`).
-- **`GameModels.kt`**: `CrossingObstacle`/`CrossingObstacleType` (feat) dan `WRECK_REPAIR_COST`/`RacePayout`/`computePayout` (fix) hidup berdampingan.
-- **`TrackGenerator.kt`**: memakai `rawCurveAt`/`rawElevationAt` feat dengan scaling per tema (`themeScale = 1f + theme.ordinal * 0.09f`) agar `ThemeIdentityTest` tetap membedakan layout; scenery field feat yang dihapus tidak dikembalikan.
-- **`GarageScreen.kt`**: memakai `AlertDialog` edit nama dari feat; duplikat overlay dari fix dihapus; `items(bikeRoster)` dengan `isUnlocked` dari `unlockedBikes`.
-- **`MainActivity.kt`**: state `selectedMode` dari fix, `isSoundMuted` via `collectAsState()`; semua referensi multiplayer dihapus.
-- **Test:** `BikeStatsTest` dihitung dari helper `GarageRepository` (bukan angka hardcoded lama); `ExampleRobolectricTest` mengharapkan `"RashVolt: Road Legacy"` sesuai nama app feat.
+- Tombol NOS terpisah dihapus. Nitro dinyalakan/dimatikan dengan ketuk 2x cepat pada tombol gas yang sama; tap tunggal tetap gas biasa.
+- Layout, tutorial, bantuan menu, dan `docs/ATURAN_LAYOUT_VISUAL.md` diperbarui; `RaceTouchControlsTest` menguji double-tap.
+
+### 3. Rusa/pejalan kaki + mekanik terlindas (`e7693d0`)
+
+- **Bayangan** oval untuk rusa dan pejalan kaki di `Retro3DCanvas.kt`; bayangan mengecil dan memudar saat korban terlempar.
+- **Mobil menabrak rusa/pejalan kaki:** mobil berhenti permanen (`brakeStopTimer`/`hazardTimer` 999) dengan lampu hazard kiri-kanan berkedip; rusa rebahan mati; pejalan kaki terlempar lalu jatuh.
+- **Motor rival kini berinteraksi:** menabrak rusa ikut `WIPEOUT`; menabrak pejalan kaki meloncat dan orangnya terlempar.
+- **Dilindas:** motor aktif (pemain/rival) yang melindas rider `WIPEOUT` terbang, mendarat, lalu lanjut balapan; rider yang terlindas terpental lagi (`wipeoutFling*` di `Biker`, diintegrasikan di `updateWipeoutPhysics` dan dibaca `BikerSpriteRenderer`).
+- Pass baru `resolveRunOverDowned()` setelah `resolveBikeToBikeCollisions()`.
+- Tes: `CrossingObstacleTest` (10) dan `RunOverTest` (2).
+
+### 4. Mobil berhenti untuk motor jatuh (`d312079`)
+
+- **Akar masalah:** mobil lawan arah (lajur kanan) hanya mengawasi pemain aktif; biker `WIPEOUT`/`REMOUNTING` diabaikan sehingga mobil menembus motor/pengendara yang tergeletak.
+- `blockingDownedBiker()` mendeteksi motor/pengendara jatuh di lajur mobil (memakai `wipeoutBikeSlideX` dan `wipeoutRiderOffsetX`), untuk kedua arah.
+- Mobil mengerem bertahap, berhenti di garis aman (`trafficHalfLengthZ + 38f`), dan baru jalan lagi setelah rider selesai remount.
+- Tes baru `DownedBikerTrafficTest` (2): mobil lawan arah vs pemain di lajur kanan, dan mobil searah vs rival jatuh.
+
+## Keputusan Perilaku yang Disepakati
+
+- Mobil vs pejalan kaki diperlakukan sama seperti rusa: korban terlempar/mati, mobil berhenti dengan hazard.
+- "Lampu kuning dua-duanya" = lampu hazard kiri-kanan berkedip; mobil yang menabrak rusa/orang berhenti tetap (tidak jalan lagi).
+- Motor pelindas hanya meloncat lalu lanjut balapan; tidak ikut jatuh.
+- Mobil berhenti untuk motor jatuh bersifat sementara: berhenti selama jalur terhalang, jalan lagi setelah rider remount.
 
 ## Verifikasi yang Sudah Dijalankan
 
 ```powershell
-# dari root repo
-& "$env:TEMP\opencode\gradle-run.bat" :app:testDebugUnitTest --console=plain
-& "$env:TEMP\opencode\gradle-run.bat" :app:assembleDebug --console=plain
+# dari folder rashvolt_road_legacy
+& "$env:TEMP\opencode\gradle-run.bat" :app:testDebugUnitTest :app:assembleDebug --console=plain --quiet --no-daemon --no-watch-fs
+& "$env:TEMP\opencode\gradle-run.bat" :app:verifyRoborazziDebug --tests "com.example.ui.RaceHudScreenshotTest" --console=plain --quiet --no-daemon --no-watch-fs
+git diff --check
 ```
 
-Hasil: 62 tes lulus, `BUILD SUCCESSFUL`, APK debug terbentuk.
+Hasil: 157 tes lulus, `assembleDebug` sukses, golden HUD lolos, diff bersih.
 
-Suite test: `AiPacingTest`, `BikeStatsTest`, `CombatCooldownTest`, `CombatDepthTest`, `EngineSmokeTest`, `HandlingTest`, `MusicSynthTest`, `PoliceFineTest`, `ProfileNameTest`, `RaceOutcomeTest`, `RemountTest`, `RivalArchetypeTest`, `ThemeIdentityTest`, `ThemeProgressTest`, `TimeAttackTest`, `TopSpeedTest`, `TrafficRecycleTest`, plus `ExampleUnitTest`, `ExampleRobolectricTest`, `GreetingScreenshotTest`.
+## Riwayat CI (Build Debug APK)
+
+- `51014775309` - Time Attack leaderboard/drift/audio/release CI - sukses.
+- `51017318805` - gas/nitro double tap - sukses.
+- `51024975175` - crossing shadows + rusa/orang/terlindas - sukses.
+- `51084084630` - mobil berhenti untuk motor jatuh - sukses.
+
+Workflow `build-debug-apk.yml` otomatis jalan pada push ke `main`/`feat/**`; tidak perlu trigger manual.
 
 ## Catatan Lingkungan Lokal (Windows)
 
-- Gradle lokal: `%TEMP%\opencode\gradle-run.bat` (JDK Android Studio, `ANDROID_HOME` di `D:\Users\Tommy.Pradipta\AppData\Local\Android\Sdk`, Gradle 9.8.2). Wrapper repo memakai Gradle 9.3.1.
+- Gradle lokal: `%TEMP%\opencode\gradle-run.bat` (JDK Android Studio, `ANDROID_HOME` di `D:\Users\Tommy.Pradipta\AppData\Local\Android\Sdk`, Gradle 9.8.2).
 - `app/build` adalah junction ke `%TEMP%\opencode\rashvolt-build` agar tidak terkunci OneDrive.
-- Jika Gradle melaporkan task `UP-TO-DATE` padahal direktori build kosong / gagal menghapus file: jalankan `gradle-run.bat --stop` lalu build ulang. Ini pernah terjadi dan bukan masalah kode.
-- `debug.keystore` dibuat lokal (gitignored); CI membuatnya sendiri.
-- Output PowerShell untuk git/gh sering ditandai "exit code 1" karena pesan stderr, padahal operasi berhasil. Cek `git log`, `git status`, atau output GitHub.
+- **Jika Gradle menggantung lama:** hentikan proses `java` (daemon) lalu jalankan ulang dengan `--no-daemon --no-watch-fs`. Pada sesi ini build sempat menggantung 4+ jam karena daemon lama; setelah daemon dimatikan build normal (~1-2 menit). Cek juga `%GRADLE_USER_HOME%\daemon\9.8.2\` (di sini `D:\gradle-cache\.gradle`).
+- Output PowerShell untuk git/gh sering bertanda "exit code 1" karena pesan stderr, padahal operasi berhasil. Cek `git log`, `git status`, atau output GitHub.
+- Jangan commit `debug.keystore`, `.env`, `local.properties`, atau file scratch.
 
 ## Belum Dikerjakan / Tindak Lanjut
 
-1. **Playtest manual** di perangkat/emulator: menu, garasi, balapan karier, wipeout dekat polisi, unlock tema, Time Attack, musik, dan remount.
-2. **Cek migrasi Room v2->v3** di perangkat dengan database lama. `fallbackToDestructiveMigration()` masih aktif; jika migrasi gagal, data profil bisa terhapus.
-3. **Review & merge PR #1** ke `main` setelah CI hijau.
-4. **Catatan copy:** `TOTAL_RIDERS = 17` (15 rival + polisi + pemain); sesuaikan teks menu jika perlu.
-5. **Ditunda (P2):** backend multiplayer real-time, drift/gearbox/hill jump/ragdoll wipeout, perbaikan perspektif horizon, leaderboard Time Attack.
-6. **Release build** belum dikonfigurasi di CI (butuh keystore release + password, serta `google-services.json` bila Firebase dipakai).
+1. **Playtest manual** di perangkat/emulator: bayangan rusa/orang, tabrakan mobil vs rusa/orang, motor pelindas, mobil berhenti untuk motor jatuh, dan rasa lompatan/lemparan.
+2. **Review & merge PR #1** ke `main` setelah CI hijau.
+3. **Multiplayer real-time** tetap di luar scope.
+4. **Perspektif horizon P2** sengaja tidak diubah karena tidak ada defect yang bisa direproduksi.
+5. **Release build** butuh keystore release + password, serta `google-services.json` bila Firebase dipakai.
 
 ## File Penting
 
-- `app/src/main/java/com/example/game/RoadRashGameEngine.kt` - mesin utama (fisika, AI, combat, Time Attack, DNF/payout).
-- `app/src/main/java/com/example/model/GameModels.kt` - model biker, mode balapan, tema, arketipe, payout.
-- `app/src/main/java/com/example/engine/TrackGenerator.kt` - trek/lalu lintas per tema.
-- `app/src/main/java/com/example/engine/RetroSoundEngine.kt` - musik dan SFX synth.
-- `app/src/main/java/com/example/data/GarageRepository.kt` - roster motor, helper stat efektif, progres.
-- `app/src/main/java/com/example/data/AppDatabase.kt`, `Entities.kt` - Room v3 dan migrasi.
-- `app/src/main/java/com/example/ui/` - `MainMenuScreen.kt`, `ActiveRaceScreen.kt`, `GarageScreen.kt`, `RaceResultsDialog.kt`, `hud/ClassicDashboardConsole.kt`.
-- `app/src/test/java/com/example/game/` - test gameplay; harness di `EngineTestSupport.kt`.
-- `.github/workflows/build-debug-apk.yml`, `.github/workflows/android-debug.yml` - CI build debug APK.
+- `app/src/main/java/com/example/game/RoadRashGameEngine.kt` - mesin utama: `updateTraffic` (~1195), `blockingDownedBiker` (~1690), `updateCrossingObstacles` (~1745), `resolveRunOverDowned` (~2312), `triggerWipeout` (~2874), `updateWipeoutPhysics` (~3049).
+- `app/src/main/java/com/example/model/GameModels.kt` - `Biker` (field `wipeoutFling*`), `CrossingObstacle` (field `fallProgress`/`fling*`), `TrafficVehicle`.
+- `app/src/main/java/com/example/ui/Retro3DCanvas.kt` - render crossing + bayangan (~943-994).
+- `app/src/main/java/com/example/ui/renderer/BikerSpriteRenderer.kt` - render wipeout rider + offset fling (~1615, ~1790-1900).
+- `app/src/main/java/com/example/engine/TrackGenerator.kt` - lajur lalu lintas: searah `homeLaneX = -0.52`, lawan arah `+0.52`.
+- `app/src/test/java/com/example/game/` - `CrossingObstacleTest.kt`, `RunOverTest.kt`, `DownedBikerTrafficTest.kt`, harness `EngineTestSupport.kt`.
+- `.github/workflows/build-debug-apk.yml`, `.github/workflows/release-apk.yml` - CI build debug dan release.
 
 ## Riwayat Git Ringkas
 
-- `89b4f3e` - base `main` sebelum kedua branch.
-- `1fbe91f` - puncak `feat/2d-sprite-animations` sebelum merge (sprite upgrade).
-- `14ed6d3` - puncak `fix/p0-gameplay` (P0/P1 + `summary_session.md`).
-- `daefd68` - merge commit di `feat/2d-sprite-animations`, sudah di-push.
+- `63d452b` - P2: leaderboard Time Attack, drift, audio ducking, save banner, release CI.
+- `9a9d3a2` - nitro menyatu ke tombol gas (double tap).
+- `e7693d0` - bayangan crossing, aturan rusa/orang, mekanik terlindas.
+- `d312079` - mobil berhenti untuk motor/pengendara jatuh.
