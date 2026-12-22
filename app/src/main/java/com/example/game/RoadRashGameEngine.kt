@@ -1682,24 +1682,39 @@ class RoadRashGameEngine(
             val obs = crossingObstacles[i]
             val dz = obs.z - p.z
             if (dz in -120f..1500f) {
-                obs.x = (obs.x + obs.dirX * obs.speedX * dt).coerceIn(-1.6f, 1.6f)
-                obs.animPhase += dt * (if (obs.type == CrossingObstacleType.DEER) 11f else 9f)
-                if (!obs.hit && !p.finished && p.combatAction != CombatAction.WIPEOUT && p.combatAction != CombatAction.REMOUNTING) {
-                    if (abs(dz) < CROSSING_COLLISION_HALF_Z && abs(obs.x - p.x) < 0.22f && p.airborneHeight < 0.45f) {
-                        obs.hit = true
-                        p.health = max(0f, p.health - 18f * playerDamageTakenMult)
-                        p.bikeHealth = max(0f, p.bikeHealth - 22f * playerDamageTakenMult)
-                        cameraShake = max(cameraShake, 0.55f)
-                        triggerWipeout(
-                            biker = p,
-                            isPlayer = true,
-                            reason = if (obs.type == CrossingObstacleType.DEER) "HIT DEER!" else "HIT PEDESTRIAN!",
-                            impactX = obs.x,
-                            attackerName = "",
-                            crashType = CrashType.ENDO
-                        )
+                if (!obs.hit) {
+                    obs.x = (obs.x + obs.dirX * obs.speedX * dt).coerceIn(-1.6f, 1.6f)
+                    if (!p.finished && p.combatAction != CombatAction.WIPEOUT && p.combatAction != CombatAction.REMOUNTING) {
+                        if (abs(dz) < CROSSING_COLLISION_HALF_Z && abs(obs.x - p.x) < 0.22f && p.airborneHeight < 0.45f) {
+                            obs.hit = true
+                            if (obs.type == CrossingObstacleType.PEDESTRIAN) {
+                                // Road Rash classic: clipping a pedestrian is only a light bump;
+                                // the bike hops over and the pedestrian goes down
+                                p.health = max(0f, p.health - 4f * playerDamageTakenMult)
+                                p.bikeHealth = max(0f, p.bikeHealth - 5f * playerDamageTakenMult)
+                                p.airborneHeight = max(p.airborneHeight, 0.1f)
+                                p.airborneVelY = max(p.airborneVelY, 2.3f)
+                                cameraShake = max(cameraShake, 0.25f)
+                            } else {
+                                p.health = max(0f, p.health - 10f * playerDamageTakenMult)
+                                p.bikeHealth = max(0f, p.bikeHealth - 12f * playerDamageTakenMult)
+                                cameraShake = max(cameraShake, 0.55f)
+                                triggerWipeout(
+                                    biker = p,
+                                    isPlayer = true,
+                                    reason = "HIT DEER!",
+                                    impactX = obs.x,
+                                    attackerName = "",
+                                    crashType = CrashType.ENDO
+                                )
+                            }
+                        }
                     }
                 }
+                if (obs.hit && obs.type == CrossingObstacleType.PEDESTRIAN) {
+                    obs.fallProgress = (obs.fallProgress + dt * 6f).coerceAtMost(1f)
+                }
+                obs.animPhase += dt * (if (obs.type == CrossingObstacleType.DEER) 11f else 9f)
             }
         }
     }

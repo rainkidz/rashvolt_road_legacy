@@ -46,6 +46,27 @@ class ProjectionMathTest {
     }
 
     @Test
+    fun crossing_sprite_uses_player_metric_height_and_keeps_perspective() {
+        val baseProjScale = 185f / 220f
+        val playerSpriteScale = 1.5f
+        assertEquals(
+            CROSSING_SPRITE_HEIGHT * playerSpriteScale,
+            crossingSpriteHeight(playerSpriteScale, baseProjScale, baseProjScale),
+            0.001f
+        )
+        assertEquals(
+            CROSSING_SPRITE_HEIGHT * playerSpriteScale * 0.5f,
+            crossingSpriteHeight(playerSpriteScale, baseProjScale * 0.5f, baseProjScale),
+            0.001f
+        )
+        // Far more readable than the old raw 128 * projScale size
+        assertTrue(
+            crossingSpriteHeight(playerSpriteScale, baseProjScale * 0.5f, baseProjScale) >
+                128f * baseProjScale * 0.5f
+        )
+    }
+
+    @Test
     fun player_road_anchor_is_the_normalized_base_road_line() {
         val flatRoadY = baseRoadScreenY(818.2f, 185f / 220f, 900f, 1.6019f)
         assertEquals(2030.7f, flatRoadY, 1f)

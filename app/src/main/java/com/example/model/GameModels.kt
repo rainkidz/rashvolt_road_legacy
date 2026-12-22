@@ -421,7 +421,9 @@ data class CrossingObstacle(
     val dirX: Float,
     val speedX: Float,
     var animPhase: Float = 0f,
-    var hit: Boolean = false
+    var hit: Boolean = false,
+    /** Pedestrian knocked down after the bike hops them: 0 upright -> 1 flat. */
+    var fallProgress: Float = 0f
 )
 
 const val WRECK_REPAIR_COST = 300

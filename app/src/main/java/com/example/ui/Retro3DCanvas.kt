@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.IntOffset
@@ -28,6 +29,7 @@ import com.example.R
 import com.example.engine.TrackGenerator
 import com.example.game.RoadRashGameEngine
 import com.example.model.Biker
+import com.example.model.CrossingObstacleType
 import com.example.model.RoadSegment
 import com.example.model.SceneryType
 import com.example.model.TrackTheme
@@ -955,13 +957,16 @@ fun Retro3DCanvas(
                     val scale = lerpFloat(ptLow.scale, ptHigh.scale, frac)
                     val curveOff = lerpFloat(ptLow.curveOffset, ptHigh.curveOffset, frac)
                     val screenX = halfW + (obs.x + curveOff - player.x - cameraFocusOffsetX) * (halfW * roadWidthFactor) * scale
-                    val sheet = if (obs.type == com.example.model.CrossingObstacleType.DEER) sprites.deerCrossSheet else sprites.pedestrianCrossSheet
+                    val sheet = if (obs.type == CrossingObstacleType.DEER) sprites.deerCrossSheet else sprites.pedestrianCrossSheet
                     if (sheet != null && sheet.frameWidth > 0 && sheet.frameHeight > 0) {
                         val frame = ((obs.animPhase.toInt() % sheet.frameCount) + sheet.frameCount) % sheet.frameCount
-                        val dstH = (128f * scale).toInt().coerceAtLeast(1)
+                        val dstH = crossingSpriteHeight(playerSpriteScale, scale, baseProjScale).toInt().coerceAtLeast(1)
                         val dstW = (dstH * (sheet.frameWidth.toFloat() / sheet.frameHeight.toFloat())).toInt().coerceAtLeast(1)
+                        // fallProgress is the hook for the dedicated pedestrian fall sheet; topple the walk frame until then
+                        val fallDeg = if (obs.type == CrossingObstacleType.PEDESTRIAN && obs.hit) 80f * obs.fallProgress else 0f
                         withTransform({
                             translate(left = screenX, top = roadY)
+                            if (fallDeg > 0f) rotate(degrees = obs.dirX * fallDeg, pivot = Offset.Zero)
                             if (obs.dirX < 0f) scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
                         }) {
                             drawImage(
