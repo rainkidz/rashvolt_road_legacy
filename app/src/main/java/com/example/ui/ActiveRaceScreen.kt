@@ -39,6 +39,7 @@ import com.example.ui.controls.ControlTutorialOverlay
 import com.example.ui.controls.RaceControl
 import com.example.ui.controls.RaceControlLayoutStore
 import com.example.ui.controls.RaceTouchControls
+import com.example.ui.hud.raceDashboardContentHeightDp
 import kotlinx.coroutines.isActive
 
 @Composable
@@ -181,9 +182,9 @@ fun ActiveRaceScreen(
             .background(Color.Black)
     ) {
         val isLandscape = maxWidth > maxHeight
-        // Exact bottom dashboard reserve (console height + actual system navigation bar inset)
+        // Exact bottom dashboard reserve (compact console height + actual system navigation bar inset)
         val dashboardBottomPx = with(density) {
-            (if (isLandscape) 146.dp else 130.dp).toPx()
+            raceDashboardContentHeightDp(isLandscape).dp.toPx()
         } + navBarBottomPx
         // Controls, tutorial and layout editor share the playfield above the dashboard
         val controlLayerModifier = Modifier

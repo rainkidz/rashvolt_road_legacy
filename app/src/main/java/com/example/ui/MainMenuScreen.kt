@@ -72,6 +72,7 @@ import com.example.ui.controls.ControlPos
 import com.example.ui.controls.ControlTutorialOverlay
 import com.example.ui.controls.RaceControl
 import com.example.ui.controls.RaceControlLayoutStore
+import com.example.ui.hud.raceDashboardContentHeightDp
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DarkAsphalt
@@ -367,7 +368,7 @@ fun MainMenuScreen(
         if (showControlEditor) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isLandscape = maxWidth > maxHeight
-                val dashboardReserve = if (isLandscape) 146.dp else 130.dp
+                val dashboardReserve = raceDashboardContentHeightDp(isLandscape).dp
                 val positions = remember(isLandscape) {
                     mutableStateMapOf<RaceControl, ControlPos>().apply {
                         putAll(RaceControlLayoutStore.load(context, isLandscape))
@@ -392,7 +393,7 @@ fun MainMenuScreen(
         if (showControlTutorial) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isLandscape = maxWidth > maxHeight
-                val dashboardReserve = if (isLandscape) 146.dp else 130.dp
+                val dashboardReserve = raceDashboardContentHeightDp(isLandscape).dp
                 val positions = remember(isLandscape) {
                     RaceControlLayoutStore.load(context, isLandscape)
                 }

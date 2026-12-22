@@ -22,6 +22,8 @@ import com.example.model.CombatAction
 import com.example.model.CrashType
 import com.example.model.HitReactionType
 import com.example.model.WeaponType
+import com.example.ui.bikerAvailableLiftPx
+import com.example.ui.visualAirborneLiftPx
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
@@ -498,7 +500,9 @@ fun DrawScope.drawDetailedBikerSprite(
                 fogColor = fogColor,
                 isFarDistant = isFarDistant,
                 sheetKind = motion.sheetKind,
-                frameIndex = motion.frameIndex
+                frameIndex = motion.frameIndex,
+                groundY = y,
+                horizonY = horizonY
             )
             if (!isFarDistant || biker.combatAction != CombatAction.NONE) {
                 drawCombatActionFx(biker, pose, renderS)
@@ -801,7 +805,9 @@ private fun DrawScope.drawHdSpriteBiker(
     fogColor: Color = Color(0xFF9EB4CE),
     isFarDistant: Boolean = false,
     sheetKind: BikerSheetKind = BikerSheetKind.NONE,
-    frameIndex: Int = 0
+    frameIndex: Int = 0,
+    groundY: Float = 0f,
+    horizonY: Float = 0f
 ) {
     val sheet = when (sheetKind) {
         BikerSheetKind.LEAN -> resolveBikerLeanSheet(sprites, biker, isSelf)
@@ -886,7 +892,10 @@ private fun DrawScope.drawHdSpriteBiker(
     val relightHighlight = if (flipX) 0.24f else 0.14f
     val relightShadow = if (flipX) 0.28f else 0.16f
 
-    val airborneLiftY = if (biker.airborneHeight > 0.01f) -biker.airborneHeight * 62f * s else 0f
+    val availableLiftPx = bikerAvailableLiftPx(groundY, horizonY, (targetH - groundPinOffsetY).coerceAtLeast(0f))
+    val airborneLiftY = if (biker.airborneHeight > 0.01f) {
+        -visualAirborneLiftPx(biker.airborneHeight, 62f * s, availableLiftPx)
+    } else 0f
 
     // True motorcycle + rider silhouette shadow projected onto the asphalt (stays grounded during jumps)
     if (s >= 0.18f) {

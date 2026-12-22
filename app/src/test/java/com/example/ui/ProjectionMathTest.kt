@@ -66,6 +66,101 @@ class ProjectionMathTest {
         )
     }
 
+    private fun hopApex(speedKmh: Float): Float {
+        // Matches RoadRashGameEngine pedestrian hop: pop 1.69 units then ballistic arc with capped velocity.
+        val velY = 0.162f * minOf(speedKmh, 250f)
+        return 1.69f + (velY * velY) / (2f * 117.5f)
+    }
+
+    private fun assertHopStaysBelowHorizon(
+        label: String,
+        viewHeightDp: Float,
+        horizonFactor: Float,
+        targetMinDp: Float,
+        targetMaxDp: Float,
+        roadProportion: Float
+    ) {
+        val horizonY = viewHeightDp * horizonFactor
+        val playerAnchorY = viewHeightDp - 14f
+        val visibleRoadHeight = playerAnchorY - horizonY
+        val targetHeight = (visibleRoadHeight * roadProportion).coerceIn(targetMinDp, targetMaxDp)
+        val bikerScale = targetHeight / 166f * 0.86f
+        val spriteHeight = 176f * bikerScale
+        val pxPerUnit = 62f * bikerScale
+        val availableLift = bikerAvailableLiftPx(playerAnchorY, horizonY, spriteHeight)
+        val lifts = listOf(100f, 200f, 250f, 350f).map { speed ->
+            visualAirborneLiftPx(hopApex(speed), pxPerUnit, availableLift)
+        }
+        lifts.zipWithNext { low, high ->
+            assertTrue("$label hop lift must stay monotonic: $lifts", high >= low - 0.001f)
+        }
+        lifts.forEachIndexed { index, lift ->
+            val topAfterHop = playerAnchorY - lift - spriteHeight
+            assertTrue(
+                "$label speed=${listOf(100, 200, 250, 350)[index]} top=$topAfterHop horizon=$horizonY lift=$lift",
+                topAfterHop > horizonY
+            )
+        }
+    }
+
+    @Test
+    fun hop_stays_below_horizon_in_short_landscape_view() {
+        assertHopStaysBelowHorizon(
+            label = "landscape",
+            viewHeightDp = 278f,
+            horizonFactor = 0.44f,
+            targetMinDp = 60f,
+            targetMaxDp = 104f,
+            roadProportion = 0.48f
+        )
+    }
+
+    @Test
+    fun hop_stays_below_horizon_in_portrait_view() {
+        assertHopStaysBelowHorizon(
+            label = "portrait",
+            viewHeightDp = 779f,
+            horizonFactor = 0.41f,
+            targetMinDp = 54f,
+            targetMaxDp = 96f,
+            roadProportion = 0.25f
+        )
+    }
+
+    @Test
+    fun normal_hop_height_is_not_visually_changed() {
+        val availableLiftPx = 400f
+        val raw = 150f
+        assertEquals(raw, visualAirborneLiftPx(raw / 62f, 62f, availableLiftPx), 0.001f)
+    }
+
+    @Test
+    fun high_hop_lift_stays_under_soft_limit_and_keeps_scaling() {
+        val availableLiftPx = 240f
+        val limit = availableLiftPx * 0.94f
+        val low = visualAirborneLiftPx(6.157f, 30f, availableLiftPx)
+        val high = visualAirborneLiftPx(8.67f, 30f, availableLiftPx)
+        assertTrue("high-speed hop should still rise, got $high vs $low", high > low)
+        assertTrue("lift must stay under soft limit, got $high limit=$limit", high <= limit + 0.001f)
+        assertTrue("raw high-speed lift would exceed the limit", 8.67f * 30f > limit)
+    }
+
+    @Test
+    fun soft_lift_is_continuous_at_the_knee() {
+        val availableLiftPx = 400f
+        val kneeRaw = availableLiftPx * 0.78f
+        val before = visualAirborneLiftPx((kneeRaw - 0.01f) / 62f, 62f, availableLiftPx)
+        val after = visualAirborneLiftPx((kneeRaw + 0.01f) / 62f, 62f, availableLiftPx)
+        assertEquals(before, after, 0.05f)
+    }
+
+    @Test
+    fun zero_hop_or_no_headroom_has_no_lift() {
+        assertEquals(0f, visualAirborneLiftPx(0f, 62f, 400f), 0.001f)
+        assertEquals(0f, visualAirborneLiftPx(8f, 62f, 0f), 0.001f)
+        assertEquals(0f, bikerAvailableLiftPx(groundY = 200f, horizonY = 120f, spriteHeightPx = 90f), 0.001f)
+    }
+
     @Test
     fun player_road_anchor_is_the_normalized_base_road_line() {
         val flatRoadY = baseRoadScreenY(818.2f, 185f / 220f, 900f, 1.6019f)

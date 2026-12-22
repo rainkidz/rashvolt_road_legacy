@@ -41,15 +41,18 @@ import androidx.compose.ui.unit.sp
 import com.example.game.RoadRashGameEngine
 import com.example.ui.hud.ClassicDashboardConsole
 import com.example.ui.hud.chamferedHudShape
+import com.example.ui.hud.formatHudClock
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DashBezelMid
 import com.example.ui.theme.DashFaceplate
 import com.example.ui.theme.DashLedGreen
+import com.example.ui.theme.DashLedRed
 import com.example.ui.theme.NeonOrange
 import com.example.ui.theme.PressStart2PFontFamily
 import com.example.ui.theme.RetroYellow
 import com.example.ui.theme.TextLight
+import kotlin.math.roundToInt
 
 @Composable
 fun GameHud(
@@ -65,6 +68,10 @@ fun GameHud(
     val player = gameEngine.playerBiker
     val combatEvents by gameEngine.combatEvents.collectAsState()
     val raceProgress = (player.z / gameEngine.trackLengthZ).coerceIn(0f, 1f)
+    val rankText = "P${player.rank.coerceAtLeast(1)}/${RoadRashGameEngine.TOTAL_RIDERS}"
+    val clockText = formatHudClock(gameEngine.hudTimeSeconds())
+    val playerHpPct = ((player.health / player.maxHealth).coerceIn(0f, 1f) * 100f).roundToInt()
+    val bikeHpPct = ((player.bikeHealth / player.maxBikeHealth).coerceIn(0f, 1f) * 100f).roundToInt()
 
     // Matches exact height of ClassicDashboardConsole
     val topTelemetryShape = remember { chamferedHudShape(cutTopStart = 0.22f, cutTopEnd = 0.08f, cutBottomStart = 0.08f, cutBottomEnd = 0.22f) }
@@ -77,7 +84,7 @@ fun GameHud(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = if (isLandscape) 12.dp else 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -99,7 +106,7 @@ fun GameHud(
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .width(if (isLandscape) 124.dp else 74.dp)
+                        .width(if (isLandscape) 96.dp else 48.dp)
                         .height(6.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(Color.Black.copy(alpha = 0.55f))
@@ -119,6 +126,52 @@ fun GameHud(
                     fontFamily = ChakraPetchFontFamily,
                     fontWeight = FontWeight.Black
                 )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(topTelemetryShape)
+                    .background(DashFaceplate.copy(alpha = 0.72f))
+                    .border(1.2.dp, DashBezelMid.copy(alpha = 0.65f), topTelemetryShape)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = rankText,
+                    color = RetroYellow,
+                    fontSize = 12.sp,
+                    fontFamily = ChakraPetchFontFamily,
+                    fontWeight = FontWeight.Black
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(14.dp)
+                        .background(DashBezelMid.copy(alpha = 0.65f))
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = clockText,
+                    color = DashLedGreen,
+                    fontSize = 12.sp,
+                    fontFamily = ChakraPetchFontFamily,
+                    fontWeight = FontWeight.Bold
+                )
+                if (isLandscape) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    TopHealthMeter(
+                        text = "HP $playerHpPct%",
+                        ratio = (player.health / player.maxHealth).coerceIn(0f, 1f),
+                        color = if (playerHpPct > 25) DashLedGreen else DashLedRed
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    TopHealthMeter(
+                        text = "BIKE $bikeHpPct%",
+                        ratio = (player.bikeHealth / player.maxBikeHealth).coerceIn(0f, 1f),
+                        color = if (bikeHpPct > 40) DashLedGreen else DashLedRed
+                    )
+                }
             }
 
             IconButton(
@@ -158,7 +211,7 @@ fun GameHud(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = if (isLandscape) 44.dp else 64.dp)
+                    .padding(top = if (isLandscape) 58.dp else 64.dp)
                     .clip(gantryShape)
                     .background(DashFaceplate.copy(alpha = 0.88f))
                     .border(2.dp, accentColor, gantryShape)
@@ -229,18 +282,19 @@ fun GameHud(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = 58.dp)
+                    .padding(top = if (isLandscape) 78.dp else 66.dp)
                     .clip(tickerShape)
                     .background(DashFaceplate.copy(alpha = 0.88f))
                     .border(1.5.dp, if (latestEvent.wasKO) RetroYellow else NeonOrange, tickerShape)
-                    .padding(horizontal = 16.dp, vertical = 7.dp)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = if (latestEvent.wasKO) "KNOCKOUT! ${latestEvent.targetName.uppercase()} WIPED OUT!"
                     else "${latestEvent.attackerName.uppercase()} HIT ${latestEvent.targetName.uppercase()}!",
                     color = if (latestEvent.wasKO) RetroYellow else TextLight,
-                    fontSize = if (isLandscape) 11.sp else 9.sp,
-                    fontFamily = PressStart2PFontFamily
+                    fontSize = if (isLandscape) 12.sp else 10.sp,
+                    fontFamily = ChakraPetchFontFamily,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
@@ -259,6 +313,42 @@ fun GameHud(
                 .background(DashFaceplate.copy(alpha = 0.94f))
                 .windowInsetsPadding(WindowInsets.navigationBars)
         )
+    }
+}
+
+@Composable
+private fun TopHealthMeter(
+    text: String,
+    ratio: Float,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.width(68.dp)) {
+        Text(
+            text = text,
+            color = TextLight,
+            fontSize = 11.sp,
+            lineHeight = 12.sp,
+            fontFamily = ChakraPetchFontFamily,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color.Black.copy(alpha = 0.55f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(ratio.coerceIn(0f, 1f))
+                    .height(5.dp)
+                    .background(color)
+            )
+        }
     }
 }
 
