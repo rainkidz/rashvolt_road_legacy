@@ -344,6 +344,7 @@ data class Biker(
     var suspensionBounce: Float = 0f,
     var airborneHeight: Float = 0f,
     var airborneVelY: Float = 0f,
+    var airborneGravity: Float = 6.8f,
     var inPuddleSpray: Float = 0f,
     var inPuddleTimer: Float = 0f,
     var puddleSlipCooldown: Float = 0f,

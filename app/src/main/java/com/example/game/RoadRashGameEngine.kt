@@ -747,14 +747,16 @@ class RoadRashGameEngine(
             val nextSlope = nextSeg.elevation - seg.elevation
             if (prevSlope > 12f && nextSlope < -6f) {
                 b.airborneVelY = ((b.speed - 110f) / 70f).coerceIn(0.75f, 1.65f) * 2.5f
+                b.airborneGravity = 6.8f
             }
         }
         if (b.airborneHeight > 0f || b.airborneVelY > 0f) {
             b.airborneHeight += b.airborneVelY * dt
-            b.airborneVelY -= 6.8f * dt
+            b.airborneVelY -= b.airborneGravity * dt
             if (b.airborneHeight <= 0f) {
                 b.airborneHeight = 0f
                 b.airborneVelY = 0f
+                b.airborneGravity = 6.8f
                 cameraShake = max(cameraShake, 0.16f)
             }
         }
@@ -1692,8 +1694,12 @@ class RoadRashGameEngine(
                                 // the bike hops over and the pedestrian goes down
                                 p.health = max(0f, p.health - 4f * playerDamageTakenMult)
                                 p.bikeHealth = max(0f, p.bikeHealth - 5f * playerDamageTakenMult)
-                                p.airborneHeight = max(p.airborneHeight, 0.1f)
-                                p.airborneVelY = max(p.airborneVelY, 2.3f)
+                                // Road Rash ride-over: pop half a pedestrian height, kick scales with speed, snappy arc
+                                if (p.speed >= 30f) {
+                                    p.airborneHeight = max(p.airborneHeight, 1.69f)
+                                    p.airborneVelY = max(p.airborneVelY, 0.162f * min(p.speed, 250f))
+                                    p.airborneGravity = 117.5f
+                                }
                                 cameraShake = max(cameraShake, 0.25f)
                             } else {
                                 p.health = max(0f, p.health - 10f * playerDamageTakenMult)
