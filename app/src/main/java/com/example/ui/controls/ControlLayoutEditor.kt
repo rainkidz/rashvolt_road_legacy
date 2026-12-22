@@ -94,11 +94,12 @@ fun ControlLayoutEditor(
                 val widthPx = constraints.maxWidth.toFloat()
                 val heightPx = constraints.maxHeight.toFloat()
 
-                positions.forEach { (control, pos) ->
+                positions.forEach { (control, savedPos) ->
                     val sizeDp = RaceControlLayout.sizeDp(control, isLandscape)
                     val (halfWidth, halfHeight) = RaceControlLayout.halfFractions(
                         control, isLandscape, widthPx, heightPx, density.density
                     )
+                    val pos = RaceControlLayout.clamp(savedPos, halfWidth, halfHeight)
                     val active = dragging == control
                     Box(
                         modifier = Modifier
@@ -121,7 +122,9 @@ fun ControlLayoutEditor(
                                     },
                                     onDrag = { change, dragAmount ->
                                         change.consume()
-                                        val current = positions[control] ?: return@detectDragGestures
+                                        val current = positions[control]?.let {
+                                            RaceControlLayout.clamp(it, halfWidth, halfHeight)
+                                        } ?: return@detectDragGestures
                                         positions[control] = RaceControlLayout.clamp(
                                             ControlPos(
                                                 current.x + dragAmount.x / widthPx,

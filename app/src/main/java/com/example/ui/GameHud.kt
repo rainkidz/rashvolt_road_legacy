@@ -8,13 +8,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -25,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,8 +37,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.RoadRashGameEngine
@@ -64,6 +69,31 @@ fun GameHud(
     onPauseRace: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val density = LocalDensity.current
+    // Fixed-height HUD panels must not be clipped by the system font scale.
+    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+        GameHudContent(
+            gameEngine = gameEngine,
+            frameTickState = frameTickState,
+            hudRefreshTickState = hudRefreshTickState,
+            isLandscape = isLandscape,
+            isPaused = isPaused,
+            onPauseRace = onPauseRace,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
+private fun GameHudContent(
+    gameEngine: RoadRashGameEngine,
+    frameTickState: State<Float>,
+    hudRefreshTickState: State<Int>,
+    isLandscape: Boolean,
+    isPaused: Boolean,
+    onPauseRace: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val hudRefreshTick = hudRefreshTickState.value
     val player = gameEngine.playerBiker
     val combatEvents by gameEngine.combatEvents.collectAsState()
@@ -83,7 +113,7 @@ fun GameHud(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
                 .padding(horizontal = if (isLandscape) 12.dp else 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -210,7 +240,7 @@ fun GameHud(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
                     .padding(top = if (isLandscape) 58.dp else 64.dp)
                     .clip(gantryShape)
                     .background(DashFaceplate.copy(alpha = 0.88f))
@@ -281,7 +311,7 @@ fun GameHud(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
                     .padding(top = if (isLandscape) 78.dp else 66.dp)
                     .clip(tickerShape)
                     .background(DashFaceplate.copy(alpha = 0.88f))

@@ -4,9 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -26,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.example.data.GarageRepository
 import com.example.engine.RetroSoundEngine
@@ -174,6 +179,12 @@ fun ActiveRaceScreen(
 
     val density = LocalDensity.current
     val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val previousKeepScreenOn = view.keepScreenOn
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = previousKeepScreenOn }
+    }
 
     CompositionLocalProvider(LocalTrackBackdrop provides trackBackdrop) {
     BoxWithConstraints(
@@ -186,9 +197,10 @@ fun ActiveRaceScreen(
         val dashboardBottomPx = with(density) {
             raceDashboardContentHeightDp(isLandscape).dp.toPx()
         } + navBarBottomPx
-        // Controls, tutorial and layout editor share the playfield above the dashboard
+        // Controls, tutorial and layout editor share the safe playfield above the dashboard
         val controlLayerModifier = Modifier
             .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
             .padding(bottom = with(density) { dashboardBottomPx.toDp() })
         val controlPositions = remember(isLandscape) {
             mutableStateMapOf<RaceControl, ControlPos>().apply {

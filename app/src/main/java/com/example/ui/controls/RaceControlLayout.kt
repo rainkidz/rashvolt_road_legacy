@@ -35,7 +35,7 @@ object RaceControlLayout {
             RaceControl.GAS to ControlPos(0.86f, 0.62f),
             RaceControl.NITRO to ControlPos(0.70f, 0.74f),
             RaceControl.PUNCH to ControlPos(0.76f, 0.36f),
-            RaceControl.KICK to ControlPos(0.95f, 0.32f)
+            RaceControl.KICK to ControlPos(0.91f, 0.29f)
         )
     } else {
         mapOf(
@@ -65,6 +65,19 @@ object RaceControlLayout {
     ): Pair<Float, Float> {
         val radiusPx = sizeDp(control, isLandscape) * density * 0.5f
         return (radiusPx / widthPx.coerceAtLeast(1f)) to (radiusPx / heightPx.coerceAtLeast(1f))
+    }
+
+    /** Keeps a saved position fully inside the current playfield, even after an inset or size change. */
+    fun clampToPlayfield(
+        control: RaceControl,
+        pos: ControlPos,
+        isLandscape: Boolean,
+        widthPx: Float,
+        heightPx: Float,
+        density: Float
+    ): ControlPos {
+        val (halfWidth, halfHeight) = halfFractions(control, isLandscape, widthPx, heightPx, density)
+        return clamp(pos, halfWidth, halfHeight)
     }
 }
 

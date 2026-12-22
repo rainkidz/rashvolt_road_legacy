@@ -45,8 +45,11 @@ fun RaceTouchControls(
             }
         }
 
-        positions.forEach { (control, pos) ->
+        positions.forEach { (control, savedPos) ->
             val sizeDp = RaceControlLayout.sizeDp(control, isLandscape)
+            val pos = RaceControlLayout.clampToPlayfield(
+                control, savedPos, isLandscape, widthPx, heightPx, density.density
+            )
             val x = with(density) { (pos.x * widthPx).toDp() } - (sizeDp / 2f).dp
             val y = with(density) { (pos.y * heightPx).toDp() } - (sizeDp / 2f).dp
             val target = Modifier

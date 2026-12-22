@@ -85,4 +85,21 @@ class RaceControlLayoutTest {
         assertEquals(0.4f, centred.x, 0.0001f)
         assertEquals(0.5f, centred.y, 0.0001f)
     }
+
+    @Test
+    fun saved_position_is_clamped_inside_a_narrow_safe_playfield() {
+        val widthPx = 520f * 3f
+        val heightPx = 200f * 3f
+        val clamped = RaceControlLayout.clampToPlayfield(
+            RaceControl.KICK,
+            ControlPos(1f, 1f),
+            isLandscape = true,
+            widthPx = widthPx,
+            heightPx = heightPx,
+            density = 3f
+        )
+        val radiusPx = RaceControlLayout.sizeDp(RaceControl.KICK, isLandscape = true) / 2f * 3f
+        assertEquals((widthPx - radiusPx) / widthPx, clamped.x, 0.0001f)
+        assertEquals((heightPx - radiusPx) / heightPx, clamped.y, 0.0001f)
+    }
 }

@@ -59,8 +59,11 @@ fun ControlTutorialOverlay(
         val widthPx = constraints.maxWidth.toFloat()
         val heightPx = constraints.maxHeight.toFloat()
 
-        positions.forEach { (control, pos) ->
+        positions.forEach { (control, savedPos) ->
             val sizeDp = RaceControlLayout.sizeDp(control, isLandscape)
+            val pos = RaceControlLayout.clampToPlayfield(
+                control, savedPos, isLandscape, widthPx, heightPx, density.density
+            )
             Box(
                 modifier = Modifier
                     .offset(

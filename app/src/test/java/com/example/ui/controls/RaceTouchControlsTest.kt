@@ -3,13 +3,16 @@ package com.example.ui.controls
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.PlayerProfile
 import com.example.engine.RetroSoundEngine
@@ -80,6 +83,47 @@ class RaceTouchControlsTest {
                 "missing touch target $it",
                 compose.onAllNodesWithTag(it).fetchSemanticsNodes().size == 1
             )
+        }
+    }
+
+    @Test
+    fun saved_offscreen_positions_are_clamped_inside_the_touch_layer() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val engine = RoadRashGameEngine(
+            theme = TrackTheme.ALPINE_VALLEY,
+            playerProfile = PlayerProfile(
+                playerName = "TESTER",
+                cash = 0,
+                careerWins = 0,
+                careerKOs = 0,
+                selectedBikeId = "bike_rat_250",
+                selectedWeapon = WeaponType.FISTS,
+                engineLevel = 1,
+                handlingLevel = 1,
+                armorLevel = 1,
+                nitroLevel = 1
+            ),
+            soundEngine = RetroSoundEngine(context)
+        )
+        val positions = RaceControl.entries.associateWith { ControlPos(1f, 1f) }
+        compose.setContent {
+            Box(modifier = Modifier.size(300.dp, 180.dp).testTag("playfield")) {
+                RaceTouchControls(
+                    gameEngine = engine,
+                    positions = positions,
+                    isLandscape = true,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        val playfield = compose.onNodeWithTag("playfield").fetchSemanticsNode().boundsInRoot
+
+        RaceControl.entries.forEach { control ->
+            val bounds = compose.onNodeWithTag(control.testTag()).fetchSemanticsNode().boundsInRoot
+            assertTrue("$control left ${bounds.left} < ${playfield.left}", bounds.left >= playfield.left - 1f)
+            assertTrue("$control right ${bounds.right} > ${playfield.right}", bounds.right <= playfield.right + 1f)
+            assertTrue("$control top ${bounds.top} < ${playfield.top}", bounds.top >= playfield.top - 1f)
+            assertTrue("$control bottom ${bounds.bottom} > ${playfield.bottom}", bounds.bottom <= playfield.bottom + 1f)
         }
     }
 

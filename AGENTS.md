@@ -32,5 +32,6 @@ description: Compact repo map and token-efficient, high-precision coding rules f
 
 ## 4. Verification & Repo Hygiene
 - After Kotlin/resource edits, verify locally with `./gradlew :app:compileDebugKotlin --no-daemon` and `git diff --check`.
+- Race HUD screenshot goldens live in `app/src/test/screenshots/`; verify with `./gradlew :app:verifyRoborazziDebug` (update with `:app:recordRoborazziDebug` only for intentional visual changes).
 - Never commit `debug.keystore`, `.env`, `local.properties`, or temporary scratch files.
 - CI (`.github/workflows/build-debug-apk.yml`) builds `road-rash-debug.apk` via `./gradlew :app:assembleDebug` on pushes to `main` and `feat/**`.
