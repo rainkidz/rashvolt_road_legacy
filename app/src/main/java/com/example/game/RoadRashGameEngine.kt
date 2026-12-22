@@ -1236,6 +1236,15 @@ class RoadRashGameEngine(
                 continue
             }
 
+            val travelSign = if (car.isOncoming) -1f else 1f
+            val downedBlocker = blockingDownedBiker(car, travelSign)
+            val downedAheadDz = if (downedBlocker != null) {
+                (downedBlocker.z - car.z) * travelSign
+            } else {
+                Float.MAX_VALUE
+            }
+            val downedBlockingAhead = downedBlocker != null
+
             if (car.brakeStopTimer > 0f) {
                 car.brakeStopTimer = max(0f, car.brakeStopTimer - dt)
                 val decel = 340f * dt
@@ -1252,7 +1261,6 @@ class RoadRashGameEngine(
                 car.isAbortingOvertake = false
                 car.steerYaw += (0f - car.steerYaw) * min(1f, dt * 6f)
             } else {
-                val travelSign = if (car.isOncoming) -1f else 1f
                 val baseSpeedMag = abs(car.baseSpeed)
                 val curSpeedMag = abs(car.speed)
                 val passLaneX = if (car.isOncoming) -0.22f else 0.24f
@@ -1384,7 +1392,7 @@ class RoadRashGameEngine(
                     car.speed = travelSign * newMag
                     car.isTrafficBraking = true
                     car.brakeDive += (0.92f - car.brakeDive) * min(1f, dt * 10f)
-                } else if (blockingCar != null || playerBlockingAhead) {
+                } else if (blockingCar != null || playerBlockingAhead || downedBlockingAhead) {
                     var desiredSpeedMag = baseSpeedMag
                     var minBlockerDist = 520f
                     var isHoldingStopped = false
@@ -1429,6 +1437,25 @@ class RoadRashGameEngine(
                         }
                     }
 
+                    if (downedBlockingAhead) {
+                        val downedHoldGap = stopGapZ + 100f
+                        val downedDesired = if (downedAheadDz <= downedHoldGap) {
+                            0f
+                        } else {
+                            val t = ((downedAheadDz - downedHoldGap) / (520f - downedHoldGap)).coerceIn(0f, 1f)
+                            baseSpeedMag * t
+                        }
+                        if (downedDesired < desiredSpeedMag) {
+                            desiredSpeedMag = downedDesired
+                        }
+                        if (downedAheadDz < minBlockerDist) {
+                            minBlockerDist = downedAheadDz
+                        }
+                        if (downedAheadDz < stopGapZ + 55f) {
+                            isHoldingStopped = true
+                        }
+                    }
+
                     if (curSpeedMag > desiredSpeedMag + 1.5f) {
                         val urgency = (1f - ((minBlockerDist - stopGapZ) / (520f - stopGapZ)).coerceIn(0f, 1f))
                         val decel = (185f + urgency * 235f) * dt
@@ -1463,6 +1490,15 @@ class RoadRashGameEngine(
 
             val dist = (car.speed / 3.6f) * dt * 15f
             car.z += dist
+
+            // Solid stop line: never let a car roll through a fallen bike and rider
+            if (downedBlocker != null) {
+                val downedStopGap = trafficHalfLengthZ(car.type) + 38f
+                if ((downedBlocker.z - car.z) * travelSign < downedStopGap) {
+                    car.z = downedBlocker.z - travelSign * downedStopGap
+                    car.speed = 0f
+                }
+            }
 
             // Condition B: Solid rear-end collision / ram if a same-direction car reaches the player from behind
             resolveSameDirectionRearEndWithPlayer(car, i, prevCarZ)
@@ -1649,6 +1685,27 @@ class RoadRashGameEngine(
                 carPlayerHitCooldowns[i] = 0f
             }
         }
+    }
+
+    private fun blockingDownedBiker(car: TrafficVehicle, travelSign: Float): Biker? {
+        val laneHalfWidth = trafficHalfWidth(car.type) + 0.14f
+        var best: Biker? = null
+        var bestDist = Float.MAX_VALUE
+        for (k in 0..opponentBikers.size) {
+            val b = if (k == 0) playerBiker else opponentBikers[k - 1]
+            if (b.finished) continue
+            if (b.combatAction != CombatAction.WIPEOUT && b.combatAction != CombatAction.REMOUNTING) continue
+            val relAhead = (b.z - car.z) * travelSign
+            if (relAhead !in 1f..520f || relAhead >= bestDist) continue
+            // The bike slides and the rider tumbles offset from the engine position; either blocks the lane
+            val bikeX = b.x + b.wipeoutBikeSlideX
+            val riderX = b.x + b.wipeoutRiderOffsetX
+            if (abs(bikeX - car.x) < laneHalfWidth || abs(riderX - car.x) < laneHalfWidth) {
+                best = b
+                bestDist = relAhead
+            }
+        }
+        return best
     }
 
     private fun checkTrafficSpectatorCollision(car: TrafficVehicle, carSegIdx: Int) {
