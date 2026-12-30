@@ -159,6 +159,7 @@ private fun resolveBikeWreckSprite(
     isSelf: Boolean
 ): SpriteSheetStrip? {
     if (isSelf) return sprites.bikeWreckPlayer
+    if (biker.isPolice && sprites.bikeWreckPolice != null) return sprites.bikeWreckPolice
     val liveries = sprites.bikeWreckRivals
     if (liveries.isNotEmpty()) {
         val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
@@ -181,6 +182,7 @@ private fun resolveRiderTumbleSheet(
             CrashType.LOWSIDE -> sprites.riderTumbleLowsidePlayer ?: sprites.riderTumblePlayer
         }
     }
+    if (biker.isPolice && sprites.riderTumblePolice != null) return sprites.riderTumblePolice
     val liveries = sprites.riderTumbleRivals
     if (liveries.isNotEmpty()) {
         val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
@@ -196,6 +198,7 @@ private fun resolveRiderRemountSheet(
     isSelf: Boolean
 ): SpriteSheetStrip? {
     if (isSelf) return sprites.riderRemountPlayer
+    if (biker.isPolice && sprites.policeRemountSheet != null) return sprites.policeRemountSheet
     val liveries = sprites.riderRemountRivals
     if (liveries.isNotEmpty()) {
         val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
@@ -774,10 +777,10 @@ private fun resolveCombatAndLeanMotion(biker: Biker, s: Float): CombatMotionStat
     }
 
     val isDeep = biker.deepLean >= 0.45f && absLean > 0.35f
-    val leanCol = (absLean * 5f + if (isDeep) 0.5f else 0f).roundToInt().coerceIn(0, 5)
+    val leanCol = (absLean * 4f + if (isDeep) 0.4f else 0f).roundToInt().coerceIn(0, 4)
     val leanColFlipX = biker.lean < -0.06f && leanCol > 0
     val leanPose = when {
-        isDeep || leanCol >= 5 -> BikerPose.DEEP_LEAN
+        isDeep || leanCol >= 4 -> BikerPose.DEEP_LEAN
         absLean > 0.24f -> BikerPose.LEAN
         else -> BikerPose.BASE
     }
