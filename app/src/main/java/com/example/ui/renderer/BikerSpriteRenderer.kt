@@ -144,6 +144,7 @@ private fun resolveBikerHitSheet(
     isSelf: Boolean
 ): SpriteSheetStrip {
     if (isSelf) return sprites.riderHitPlayer ?: sprites.playerLeanSheet
+    if (biker.isPolice && sprites.policeLeanSheet != null) return sprites.policeLeanSheet
     val liveries = sprites.riderHitRivals
     if (liveries.isNotEmpty()) {
         val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
@@ -246,6 +247,7 @@ private fun resolveBikerTurnSlowSheet(
     isSelf: Boolean
 ): SpriteSheetStrip {
     if (isSelf) return sprites.riderTurnSlowPlayer ?: sprites.playerLeanSheet
+    if (biker.isPolice && sprites.policeLeanSheet != null) return sprites.policeLeanSheet
     val liveries = sprites.riderTurnSlowRivals
     if (liveries.isNotEmpty()) {
         val idx = if (biker.isPolice) 0 else resolveRivalLiveryIndex(biker.id, liveries.size)
@@ -329,10 +331,11 @@ fun DrawScope.drawDetailedBikerSprite(
         sin(biker.wheelPhase * 7.5f) * 5.8f * biker.offRoadSlipRisk
     } else 0f
 
-    // When using the pre-leaned 6-column symmetric 3D-to-2D sprite pose, apply only residual bank so it doesn't double-tilt
+    // When using the pre-leaned 6-column (player/rivals) or 5-column (police) 3D-to-2D sprite pose, apply only residual bank so it doesn't double-tilt
     val baseTiltDeg = when {
         motion.sheetKind == BikerSheetKind.LEAN -> {
-            val signedFrameLean = (if (motion.flipX) -motion.frameIndex else motion.frameIndex) * 0.20f
+            val leanStep = if (biker.isPolice) 0.25f else 0.20f
+            val signedFrameLean = (if (motion.flipX) -motion.frameIndex else motion.frameIndex) * leanStep
             val residualDeg = ((biker.lean - signedFrameLean) * 20f).coerceIn(-4f, 4f)
             (residualDeg + motion.extraTiltDeg + staggerExtraDeg + slipJitterDeg).coerceIn(-24f, 24f)
         }
@@ -702,14 +705,15 @@ private fun resolveCombatAndLeanMotion(biker: Biker, s: Float): CombatMotionStat
             HitReactionType.PUNCH_HEAD, HitReactionType.WEAPON_SMACK -> if (p < 0.52f) 0 else 1
             else -> 2
         }
+        val isPoliceHit = biker.isPolice
         return CombatMotionState(
             pose = BikerPose.BASE,
             flipX = hitFlipX,
             extraTiltDeg = 0f,
             extraShiftX = hitDir * (if (hitFrame == 2) 5.5f else 2.5f) * s * (1f - p * 0.5f),
             scaleMultiplier = 1f,
-            sheetKind = BikerSheetKind.HIT,
-            frameIndex = hitFrame
+            sheetKind = if (isPoliceHit) BikerSheetKind.LEAN else BikerSheetKind.HIT,
+            frameIndex = if (isPoliceHit) (if (hitFrame == 2) 2 else 1) else hitFrame
         )
     }
 
@@ -738,7 +742,8 @@ private fun resolveCombatAndLeanMotion(biker: Biker, s: Float): CombatMotionStat
     val leanDir = if (biker.lean < 0f) -1f else 1f
 
     // Low-speed turning animation (18/34/48 deg handlebar pivot + inner foot brace) once moving >= 1.8 km/h
-    if (biker.speed in 1.8f..40f && absLean >= 0.14f) {
+    // Police skips TURN_SLOW so its dedicated cruiser uses its own lean sheet instead of falling back to rival sportbikes
+    if (!biker.isPolice && biker.speed in 1.8f..40f && absLean >= 0.14f) {
         val slowCol = ((absLean - 0.14f) / 0.86f * 2f).roundToInt().coerceIn(0, 2)
         val slowPose = if (slowCol >= 2) BikerPose.DEEP_LEAN else BikerPose.LEAN
         return CombatMotionState(
@@ -777,10 +782,14 @@ private fun resolveCombatAndLeanMotion(biker: Biker, s: Float): CombatMotionStat
     }
 
     val isDeep = biker.deepLean >= 0.45f && absLean > 0.35f
-    val leanCol = (absLean * 4f + if (isDeep) 0.4f else 0f).roundToInt().coerceIn(0, 4)
+    val maxLeanCol = if (biker.isPolice) 4 else 5
+    val deepBias = if (biker.isPolice) 0.4f else 0.5f
+    val leanCol = (absLean * maxLeanCol.toFloat() + if (isDeep) deepBias else 0f)
+        .roundToInt()
+        .coerceIn(0, maxLeanCol)
     val leanColFlipX = biker.lean < -0.06f && leanCol > 0
     val leanPose = when {
-        isDeep || leanCol >= 4 -> BikerPose.DEEP_LEAN
+        isDeep || leanCol >= maxLeanCol -> BikerPose.DEEP_LEAN
         absLean > 0.24f -> BikerPose.LEAN
         else -> BikerPose.BASE
     }
@@ -833,7 +842,7 @@ private fun DrawScope.drawHdSpriteBiker(
     val bmp: ImageBitmap = sheet.bitmap
     val srcOffset = IntOffset(clampedFrame * sheet.frameWidth, rowIndex * sheet.frameHeight)
     val srcSize = IntSize(sheet.frameWidth, sheet.frameHeight)
-    val targetH = 176f * s
+    val targetH = (if (biker.isPolice) 204f else 176f) * s
     val groundPinOffsetY = if (sheet.hasBakedShadow) {
         val margins = sheet.frameBottomMarginNorm
         val marginNorm = if (margins != null && clampedFrame in margins.indices) margins[clampedFrame] else 0.025f
@@ -900,8 +909,10 @@ private fun DrawScope.drawHdSpriteBiker(
         -visualAirborneLiftPx(biker.airborneHeight, 62f * s, availableLiftPx)
     } else 0f
 
-    // True motorcycle + rider silhouette shadow projected onto the asphalt (stays grounded during jumps)
-    if (s >= 0.18f) {
+    // True motorcycle + rider silhouette shadow projected onto the asphalt (stays grounded during jumps).
+    // Dedicated police 3D sheets already include a soft baked ground shadow, so skip extra grounded silhouette smear.
+    val policeBakedGroundShadow = biker.isPolice && sheet.hasBakedShadow && biker.airborneHeight < 0.05f
+    if (s >= 0.18f && !policeBakedGroundShadow) {
         val airborneScale = (1f - biker.airborneHeight * 0.28f).coerceIn(0.45f, 1f)
         val airborneAlpha = (1f - biker.airborneHeight * 0.35f).coerceIn(0.30f, 1f)
         val shadowAlpha = (0.46f * spriteAlpha * airborneAlpha).coerceIn(0f, 0.55f)
@@ -971,9 +982,11 @@ private fun DrawScope.drawHdSpriteBiker(
     }
 
     // Road Rash weapon swing overlay (CHAIN, BATON, CROWBAR) attached to striking hand
+    // Police punch sheet already has a 3D baton rendered in hand, so skip duplicate procedural baton line.
     if (!isFarDistant &&
         biker.combatAction == CombatAction.WEAPON_ATTACK &&
         biker.weapon != WeaponType.FISTS &&
+        !(biker.isPolice && biker.weapon == WeaponType.BATON) &&
         clampedFrame in 1..2
     ) {
         val handX = 48f * s
@@ -1034,7 +1047,7 @@ private fun DrawScope.drawHdSpriteBiker(
         }
     }
 
-    if (sheetKind == BikerSheetKind.HIT &&
+    if ((sheetKind == BikerSheetKind.HIT || biker.isPolice) &&
         !isFarDistant &&
         biker.hitReactionTimer > 0f &&
         (biker.hitReactionType == HitReactionType.PUNCH_HEAD || biker.hitReactionType == HitReactionType.WEAPON_SMACK)
@@ -1896,7 +1909,7 @@ private fun DrawScope.drawDetailedWipeout(
     if (hasActiveRemountSheet && remountSheet != null) {
         val remountFrame = (biker.remountProgress * remountSheet.frameCount).toInt().coerceIn(0, remountSheet.frameCount - 1)
         val flipRemountX = dirSign < 0f
-        val cellH = 176f * s
+        val cellH = (if (biker.isPolice) 204f else 176f) * s
         val aspect = remountSheet.frameWidth.toFloat() / remountSheet.frameHeight.toFloat()
         val dstW = (cellH * aspect).roundToInt().coerceAtLeast(1)
         val dstH = cellH.roundToInt().coerceAtLeast(1)
@@ -2026,7 +2039,7 @@ private fun DrawScope.drawDetailedWipeout(
         if (liftPhase > 0.62f) {
             val mountU = ((liftPhase - 0.62f) / 0.38f).coerceIn(0f, 1f)
             val leanSheet = resolveBikerLeanSheet(sprites, biker, isSelf)
-            val standH = 176f * s * (0.96f + 0.04f * mountU)
+            val standH = (if (biker.isPolice) 204f else 176f) * s * (0.96f + 0.04f * mountU)
             val standW = standH * (leanSheet.frameWidth.toFloat() / leanSheet.frameHeight.toFloat())
             val dstW = standW.roundToInt().coerceAtLeast(1)
             val dstH = standH.roundToInt().coerceAtLeast(1)

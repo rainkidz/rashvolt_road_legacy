@@ -522,9 +522,9 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
     ) {
         val playerLeanSheet = buildCarTurnSheetStrip(
             bitmap = playerLeanSheetBmp,
-            frameCount = 5,
+            frameCount = 6,
             rowCount = 4,
-            maxAngleDeg = 36f,
+            maxAngleDeg = 46f,
             hasBakedShadow = true
         )
         val playerPunchSheet = buildCarTurnSheetStrip(
@@ -544,30 +544,30 @@ fun rememberWorldSpriteBundle(): WorldSpriteBundle {
         val rivalLeanSheets: List<SpriteSheetStrip?> = listOf(
             buildCarTurnSheetStrip(
                 bitmap = rivalLeanBlueSheetBmp,
-                frameCount = 5,
+                frameCount = 6,
                 rowCount = 4,
-                maxAngleDeg = 36f,
+                maxAngleDeg = 46f,
                 hasBakedShadow = true
             ),
             buildCarTurnSheetStrip(
                 bitmap = rivalLeanGreenSheetBmp,
-                frameCount = 5,
+                frameCount = 6,
                 rowCount = 4,
-                maxAngleDeg = 36f,
+                maxAngleDeg = 46f,
                 hasBakedShadow = true
             ),
             buildCarTurnSheetStrip(
                 bitmap = rivalLeanOrangeSheetBmp,
-                frameCount = 5,
+                frameCount = 6,
                 rowCount = 4,
-                maxAngleDeg = 36f,
+                maxAngleDeg = 46f,
                 hasBakedShadow = true
             ),
             buildCarTurnSheetStrip(
                 bitmap = rivalLeanPurpleSheetBmp,
-                frameCount = 5,
+                frameCount = 6,
                 rowCount = 4,
-                maxAngleDeg = 36f,
+                maxAngleDeg = 46f,
                 hasBakedShadow = true
             )
         )
