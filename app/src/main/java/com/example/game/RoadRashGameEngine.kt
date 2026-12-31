@@ -1,4 +1,4 @@
-﻿package com.example.game
+package com.example.game
 
 import com.example.data.GarageRepository
 import com.example.data.PlayerProfile
@@ -153,6 +153,7 @@ class RoadRashGameEngine(
 
     var targetedOpponent: Biker? = null
     var cameraShake: Float = 0f
+    var cameraShakeDir: Float = 0f
     var skyParallaxOffset: Float = 0f
     var hitStopTimer: Float = 0f
     var fatalFlashAlpha: Float = 0f
@@ -211,6 +212,9 @@ class RoadRashGameEngine(
     }
 
     init {
+        soundEngine.engineCc = equippedBike.engineCc
+        soundEngine.policeProximity = 0f
+        soundEngine.policeDopplerRatio = 1f
         if (raceMode != RaceMode.TIME_ATTACK) setupOpponents()
         aiBurstTimer = FloatArray(opponentBikers.size)
         aiBurstCooldown = FloatArray(opponentBikers.size)
@@ -220,6 +224,9 @@ class RoadRashGameEngine(
 
     /** Releases engine resources. Safe to call multiple times. */
     fun dispose() {
+        soundEngine.isPoliceNear = false
+        soundEngine.policeProximity = 0f
+        soundEngine.policeDopplerRatio = 1f
     }
 
 
@@ -327,7 +334,8 @@ class RoadRashGameEngine(
 
     fun update(dt: Float) {
         if (_raceFinished.value) return
-        cameraShake = max(0f, cameraShake - dt * 2.5f)
+        cameraShake = max(0f, min(1f, cameraShake) - dt * 8.5f)
+        if (cameraShake <= 0.01f) cameraShakeDir = 0f
         fatalFlashAlpha = max(0f, fatalFlashAlpha - dt * 4.8f)
         fatalVignetteAlpha = max(0f, fatalVignetteAlpha - dt * 0.62f)
         cameraZoomPunch = max(0f, cameraZoomPunch - dt * 2.1f)
@@ -462,7 +470,20 @@ class RoadRashGameEngine(
         }
 
         val police = opponentBikers.find { it.isPolice }
-        soundEngine.isPoliceNear = police != null && abs(police.z - playerBiker.z) < 600f
+        if (police != null && police.combatAction != CombatAction.WIPEOUT) {
+            val dz = police.z - playerBiker.z
+            val absDz = abs(dz)
+            val prox = (1f - (absDz / 950f)).coerceIn(0f, 1f)
+            soundEngine.isPoliceNear = absDz < 600f
+            soundEngine.policeProximity = prox * prox
+            // Positive closing speed raises pitch (approaching); negative drops pitch (receding)
+            val closingSpeed = if (dz >= 0f) (playerBiker.speed - police.speed) else (police.speed - playerBiker.speed)
+            soundEngine.policeDopplerRatio = (1f + (closingSpeed / 420f)).coerceIn(0.86f, 1.16f)
+        } else {
+            soundEngine.isPoliceNear = false
+            soundEngine.policeProximity = 0f
+            soundEngine.policeDopplerRatio = 1f
+        }
 
         findTargetOpponent()
         updateRankings()
@@ -2670,6 +2691,7 @@ class RoadRashGameEngine(
             playerBiker.weapon = target.weapon
             target.weapon = WeaponType.FISTS
             target.pendingAttackStrikeDelay = 0f
+            soundEngine.playChainClang()
         }
 
         target.health -= effectiveDamage
@@ -2696,7 +2718,8 @@ class RoadRashGameEngine(
         target.combatAction = CombatAction.HIT_STAGGER
         target.combatDuration = reactDur
         target.combatTimer = reactDur
-        cameraShake = max(cameraShake, if (isKick) 0.48f else 0.36f)
+        cameraShake = max(cameraShake, if (isKick) 0.56f else 0.40f)
+        cameraShakeDir = hitDir
 
         val isKO = target.health <= 0f
         if (isKO) {

@@ -1,8 +1,11 @@
-﻿package com.example.ui
+package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,7 +13,10 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -34,7 +40,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -52,6 +60,9 @@ import com.example.ui.controls.RaceControl
 import com.example.ui.controls.RaceControlLayoutStore
 import com.example.ui.controls.RaceTouchControls
 import com.example.ui.hud.raceDashboardContentHeightDp
+import com.example.ui.renderer.rememberWorldSpriteBundle
+import com.example.ui.theme.ChakraPetchFontFamily
+import com.example.ui.theme.DashLedGreen
 import kotlinx.coroutines.isActive
 
 @Composable
@@ -117,6 +128,8 @@ fun ActiveRaceScreen(
 
     val isFinished by gameEngine.raceFinished.collectAsState()
     val trackBackdrop = rememberTrackBackdrop(theme)
+    val sprites = rememberWorldSpriteBundle(selectedBikeId = profile.selectedBikeId)
+    val isLoadingSprites = sprites == null
     val timeAttackStore = remember(context) { TimeAttackRecordStore(context) }
 
     AutoPauseOnWindowLeave {
@@ -165,13 +178,13 @@ fun ActiveRaceScreen(
         onDispose { soundEngine.stopMusic() }
     }
 
-    LaunchedEffect(gameEngine, isPaused, isFinished, showControlTutorial) {
-        soundEngine.isPaused = isPaused || isFinished || showControlTutorial
+    LaunchedEffect(gameEngine, isPaused, isFinished, showControlTutorial, isLoadingSprites) {
+        soundEngine.isPaused = isPaused || isFinished || showControlTutorial || isLoadingSprites
     }
 
     // 60 FPS Game Loop (Canvas reads frameTickState in draw phase; text HUD updates at ~10 Hz + instant countdown steps)
-    LaunchedEffect(gameEngine, isPaused, showControlTutorial) {
-        if (isPaused || showControlTutorial) return@LaunchedEffect
+    LaunchedEffect(gameEngine, isPaused, showControlTutorial, isLoadingSprites) {
+        if (isPaused || showControlTutorial || isLoadingSprites) return@LaunchedEffect
         var lastTimeNano = 0L
         var smoothedDt = 1f / 60f
         var hudAccumulator = 0f
@@ -264,6 +277,7 @@ fun ActiveRaceScreen(
                 crtFilterEnabled = profile.crtFilterEnabled,
                 dashboardBottomPx = dashboardBottomPx,
                 isLandscape = isLandscape,
+                sprites = sprites,
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -283,7 +297,7 @@ fun ActiveRaceScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            if (!isPaused && !isFinished && !showControlTutorial && !showControlEditor) {
+            if (!isLoadingSprites && !isPaused && !isFinished && !showControlTutorial && !showControlEditor) {
                 RaceTouchControls(
                     gameEngine = gameEngine,
                     positions = controlPositions,
@@ -293,7 +307,37 @@ fun ActiveRaceScreen(
             }
         }
 
-        if (showControlTutorial) {
+        if (isLoadingSprites) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xDD080B10)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = DashLedGreen,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Text(
+                        text = "LOADING ${theme.shortName.uppercase()}...",
+                        fontFamily = ChakraPetchFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        letterSpacing = 1.5.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+
+        if (showControlTutorial && !isLoadingSprites) {
             ControlTutorialOverlay(
                 positions = controlPositions,
                 isLandscape = isLandscape,

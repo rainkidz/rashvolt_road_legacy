@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Matrix as ComposeMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -91,18 +92,20 @@ fun Retro3DCanvas(
     crtFilterEnabled: Boolean,
     dashboardBottomPx: Float,
     isLandscape: Boolean,
+    sprites: com.example.ui.renderer.WorldSpriteBundle? = rememberWorldSpriteBundle(),
     modifier: Modifier = Modifier
 ) {
     val backdrop = rememberTrackBackdrop(gameEngine.theme)
-    val sprites = rememberWorldSpriteBundle()
-    val asphaltShader = remember(sprites.asphaltTexture) {
-        ImageShader(
-            image = sprites.asphaltTexture,
-            tileModeX = TileMode.Repeated,
-            tileModeY = TileMode.Repeated
-        )
+    val asphaltShader = remember(sprites?.asphaltTexture) {
+        sprites?.asphaltTexture?.let { tex ->
+            ImageShader(
+                image = tex,
+                tileModeX = TileMode.Repeated,
+                tileModeY = TileMode.Repeated
+            )
+        }
     }
-    val asphaltTextureBrush = remember(asphaltShader) { ShaderBrush(asphaltShader) }
+    val asphaltTextureBrush = remember(asphaltShader) { asphaltShader?.let { ShaderBrush(it) } }
     val asphaltMatrix = remember { Matrix() }
 
     val drawDistance = 64
@@ -139,6 +142,14 @@ fun Retro3DCanvas(
         val horizonY = viewHeight * (if (isLandscape) 0.44f else 0.41f)
         val roadSpanY = (viewHeight - horizonY).coerceAtLeast(100f)
 
+        val loadedSprites = sprites
+        val loadedAsphaltBrush = asphaltTextureBrush
+        val loadedAsphaltShader = asphaltShader
+        if (loadedSprites == null || loadedAsphaltBrush == null || loadedAsphaltShader == null) {
+            drawRect(color = Color(0xFF0A0D12), topLeft = Offset.Zero, size = Size(width, height))
+            return@Canvas
+        }
+
         val player = gameEngine.playerBiker
         val segLength = TrackGenerator.SEGMENT_LENGTH
         val segments = gameEngine.segments
@@ -147,11 +158,11 @@ fun Retro3DCanvas(
         val fogColor = Color(theme.fogColor)
 
         // Scroll seamless granular asphalt texture toward the viewer in sync with bike speed
-        val texScrollY = (player.z * 0.55f) % sprites.asphaltTexture.height.toFloat()
+        val texScrollY = (player.z * 0.55f) % loadedSprites.asphaltTexture.height.toFloat()
         asphaltMatrix.reset()
         asphaltMatrix.setScale(0.42f, 0.34f)
         asphaltMatrix.postTranslate(-player.x * 90f, texScrollY)
-        asphaltShader.setLocalMatrix(asphaltMatrix)
+        loadedAsphaltShader.setLocalMatrix(asphaltMatrix)
 
         val cameraOffsetZ = 220f
         val cameraZ = player.z - cameraOffsetZ
@@ -190,12 +201,15 @@ fun Retro3DCanvas(
         val baseElev = lerpFloat(baseSegment.elevation, nextSegment.elevation, baseFrac)
 
         val shakeMag = gameEngine.cameraShake * 10.5f
-        val shakeX = if (shakeMag > 0.2f) sin(animTime * 68f) * shakeMag else 0f
-        val shakeY = if (shakeMag > 0.2f) sin(animTime * 53f + 1.4f) * shakeMag * 0.65f else 0f
+        val shakeX = if (shakeMag > 0.2f) {
+            sin(animTime * 68f) * shakeMag * 0.72f + gameEngine.cameraShakeDir * shakeMag * 0.52f
+        } else 0f
+        val shakeY = if (shakeMag > 0.2f) sin(animTime * 53f + 1.4f) * shakeMag * 0.58f else 0f
         val shakeRollDeg = if (gameEngine.cameraShake > 0.22f) {
             sin(animTime * 47f) * (gameEngine.cameraShake * 1.45f)
         } else 0f
-        val zoomPunchScale = 1f + gameEngine.cameraZoomPunch * 0.095f
+        val nitroFovKick = if (player.isNitroActive && player.speed > 60f) 0.026f else 0f
+        val zoomPunchScale = 1f + gameEngine.cameraZoomPunch * 0.095f + nitroFovKick
 
         withTransform({
             translate(left = shakeX, top = shakeY)
@@ -338,7 +352,7 @@ fun Retro3DCanvas(
                 if (n < 46) {
                     val texAlpha = (0.36f * (1f - fogRatio * 1.25f)).coerceIn(0f, 0.38f)
                     if (texAlpha > 0.02f) {
-                        drawPath(scratchPath, brush = asphaltTextureBrush, alpha = texAlpha)
+                        drawPath(scratchPath, brush = loadedAsphaltBrush, alpha = texAlpha)
                     }
                 }
 
@@ -443,11 +457,11 @@ fun Retro3DCanvas(
             if (theme.hasPuddles) {
                 val puddleSky = Color(theme.puddleSkyColor)
                 val themePuddleBmp = when (theme) {
-                    TrackTheme.ALPINE_VALLEY -> sprites.puddleAlpine
-                    TrackTheme.PACIFIC_COAST -> sprites.puddlePacific
-                    TrackTheme.DESERT_CANYON -> sprites.puddleMojave
-                    TrackTheme.NEON_TOKYO -> sprites.puddleTokyo
-                } ?: sprites.puddleSprite
+                    TrackTheme.ALPINE_VALLEY -> loadedSprites.puddleAlpine
+                    TrackTheme.PACIFIC_COAST -> loadedSprites.puddlePacific
+                    TrackTheme.DESERT_CANYON -> loadedSprites.puddleMojave
+                    TrackTheme.NEON_TOKYO -> loadedSprites.puddleTokyo
+                } ?: loadedSprites.puddleSprite
                 val elevScaleFactor = roadSpanY / 735f
                 val baseWorldZ = (baseSegmentIndex - 1) * segLength
                 val maxWorldZ = (baseSegmentIndex - 1 + drawDistance) * segLength
@@ -957,7 +971,7 @@ fun Retro3DCanvas(
                     val scale = lerpFloat(ptLow.scale, ptHigh.scale, frac)
                     val curveOff = lerpFloat(ptLow.curveOffset, ptHigh.curveOffset, frac)
                     val screenX = halfW + (obs.x + curveOff - player.x - cameraFocusOffsetX) * (halfW * roadWidthFactor) * scale
-                    val sheet = if (obs.type == CrossingObstacleType.DEER) sprites.deerCrossSheet else sprites.pedestrianCrossSheet
+                    val sheet = if (obs.type == CrossingObstacleType.DEER) loadedSprites.deerCrossSheet else loadedSprites.pedestrianCrossSheet
                     if (sheet != null && sheet.frameWidth > 0 && sheet.frameHeight > 0) {
                         val frame = ((obs.animPhase.toInt() % sheet.frameCount) + sheet.frameCount) % sheet.frameCount
                         val dstH = crossingSpriteHeight(playerSpriteScale, scale, baseProjScale).toInt().coerceAtLeast(1)
@@ -1009,6 +1023,34 @@ fun Retro3DCanvas(
                 roadCurve = playerSegCurve,
                 isNight = theme.isNight
             )
+
+            // 7.5 Subtle edge speed streaks when Nitro boost is active (strictly inside playfield)
+            if (player.isNitroActive && player.speed > 70f) {
+                val speedAlpha = ((player.speed / player.maxSpeed.coerceAtLeast(1f)) * 0.36f).coerceIn(0.14f, 0.38f)
+                val vpX = horizonVpX
+                val vpY = horizonY
+                for (i in 0 until 10) {
+                    val side = if (i % 2 == 0) -1f else 1f
+                    val idx = i / 2
+                    val phase = (animTime * 4.2f + idx * 0.21f + (if (side > 0f) 0.11f else 0f)) % 1f
+                    val yRatio = 0.12f + (idx * 0.19f)
+                    val targetY = (horizonY * 0.35f + (viewHeight - horizonY * 0.35f) * yRatio).coerceAtMost(viewHeight - 6f)
+                    val targetX = if (side < 0f) 0f else width
+                    val innerT = 0.62f + phase * 0.22f
+                    val outerT = (innerT + 0.18f).coerceAtMost(1f)
+                    val sx = lerpFloat(vpX, targetX, innerT)
+                    val sy = lerpFloat(vpY, targetY, innerT)
+                    val ex = lerpFloat(vpX, targetX, outerT)
+                    val ey = lerpFloat(vpY, targetY, outerT)
+                    drawLine(
+                        color = Color(0xFF80D8FF).copy(alpha = speedAlpha * (1f - phase * 0.55f)),
+                        start = Offset(sx, sy),
+                        end = Offset(ex, ey),
+                        strokeWidth = (1.6f + idx * 0.22f) * density,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
 
             // 8. Rain Streaks Atmosphere on Tokyo Midnight Expressway
             if (theme == TrackTheme.NEON_TOKYO) {
@@ -1788,6 +1830,66 @@ private fun DrawScope.drawRoadActor(
                 roadCurve = actorSegCurve,
                 isNight = theme.isNight
             )
+
+            // Crisp in-world melee range cue & golden weapon-steal windup spark (no HUD clutter)
+            if (!op.finished &&
+                op.combatAction != com.example.model.CombatAction.WIPEOUT &&
+                player.combatAction != com.example.model.CombatAction.WIPEOUT &&
+                abs(relZ) < 115f &&
+                abs(op.x - player.x) < 0.44f &&
+                opScale > 0.35f
+            ) {
+                val canSteal = op.pendingAttackStrikeDelay > 0f &&
+                    op.weapon.damage > player.weapon.damage &&
+                    op.z >= player.z
+                val sideTowardPlayer = if (op.x >= player.x) -1f else 1f
+                val cueX = opScreenX + sideTowardPlayer * 38f * opScale
+                val cueY = opScreenY - 108f * opScale
+                if (canSteal) {
+                    // Golden 4-point spark ring signaling the brief weapon-steal parry window
+                    val r = 13f * opScale
+                    drawCircle(
+                        color = Color(0xFFFFD600).copy(alpha = 0.88f * flankAlpha),
+                        radius = r,
+                        center = Offset(cueX, cueY),
+                        style = Stroke(width = 2.4f * opScale)
+                    )
+                    drawLine(
+                        color = Color(0xFFFFF59D).copy(alpha = 0.95f * flankAlpha),
+                        start = Offset(cueX - r * 1.35f, cueY),
+                        end = Offset(cueX + r * 1.35f, cueY),
+                        strokeWidth = 2.2f * opScale,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = Color(0xFFFFF59D).copy(alpha = 0.95f * flankAlpha),
+                        start = Offset(cueX, cueY - r * 1.35f),
+                        end = Offset(cueX, cueY + r * 1.35f),
+                        strokeWidth = 2.2f * opScale,
+                        cap = StrokeCap.Round
+                    )
+                } else {
+                    // Subtle high-contrast strike-range chevron pointing toward the rival
+                    val ch = 7.5f * opScale
+                    val tipX = cueX - sideTowardPlayer * ch
+                    val baseX = cueX + sideTowardPlayer * ch * 0.4f
+                    val col = if (op.isPolice) Color(0xFFFF5252) else Color(0xFFFFAB00)
+                    drawLine(
+                        color = col.copy(alpha = 0.82f * flankAlpha),
+                        start = Offset(baseX, cueY - ch),
+                        end = Offset(tipX, cueY),
+                        strokeWidth = 2.4f * opScale,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = col.copy(alpha = 0.82f * flankAlpha),
+                        start = Offset(baseX, cueY + ch),
+                        end = Offset(tipX, cueY),
+                        strokeWidth = 2.4f * opScale,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
         }
     }
 }

@@ -144,6 +144,12 @@ class RetroSoundEngine(private val context: Context) {
     var isNitroOn: Boolean = false
     @Volatile
     var isPoliceNear: Boolean = false
+    @Volatile
+    var engineCc: Int = 250
+    @Volatile
+    var policeProximity: Float = 0f
+    @Volatile
+    var policeDopplerRatio: Float = 1f
 
     private val eventQueue = ConcurrentLinkedQueue<SoundEvent>()
     @Volatile
@@ -289,32 +295,65 @@ class RetroSoundEngine(private val context: Context) {
                     pendingCountdownSamples = 0
                 }
 
-                // Base engine RPM frequency
-                // Gear shifts simulation
-                val speed = currentSpeedRatio.coerceIn(0f, 1.2f)
-                val gearFactor = (speed * 4f) % 1f
-                val baseFreq = if (isThrottlePressed) {
-                    75.0 + (gearFactor * 130.0) + (if (isNitroOn) 60.0 else 0.0)
-                } else {
-                    55.0 + (gearFactor * 40.0)
+                // Per-CC engine character (250cc thumper, 500cc 2-stroke, 750cc V-twin muscle, 1000cc inline-4 howl)
+                val speed = currentSpeedRatio.coerceIn(0f, 1.25f)
+                val cc = engineCc
+                val gearCount: Float
+                val freqScale: Double
+                val subWeight: Double
+                val harmWeight: Double
+                val twinPulse: Boolean
+                when {
+                    cc >= 950 -> { // Corsair Superbike 1000 (inline-4 high-rev scream)
+                        gearCount = 6f; freqScale = 1.36; subWeight = 0.16; harmWeight = 0.38; twinPulse = false
+                    }
+                    cc >= 700 -> { // Diablo Muscle 750 (deep V-twin growl)
+                        gearCount = 5f; freqScale = 0.78; subWeight = 0.50; harmWeight = 0.18; twinPulse = true
+                    }
+                    cc >= 450 -> { // Kamikaze 500 (crisp 2-stroke cafe racer zing)
+                        gearCount = 5f; freqScale = 1.18; subWeight = 0.18; harmWeight = 0.32; twinPulse = false
+                    }
+                    else -> { // Rat Scrambler 250 (street single thumper)
+                        gearCount = 4f; freqScale = 0.94; subWeight = 0.38; harmWeight = 0.12; twinPulse = false
+                    }
                 }
+                val gearFactor = (speed * gearCount) % 1f
+                val baseFreq = if (isThrottlePressed) {
+                    (74.0 + gearFactor * 128.0 + (if (isNitroOn) 58.0 else 0.0)) * freqScale
+                } else {
+                    (54.0 + gearFactor * 38.0) * freqScale
+                }
+
+                val effPoliceProx = when {
+                    policeProximity > 0.01f -> policeProximity.coerceIn(0f, 1f)
+                    isPoliceNear -> 0.65f
+                    else -> 0f
+                }
+                val doppler = policeDopplerRatio.coerceIn(0.84f, 1.18f).toDouble()
 
                 for (i in 0 until chunkSize) {
                     var sample = 0.0
 
-                    // 1. Engine sound (buzzing retro sawtooth + square wave)
+                    // 1. Per-CC Engine sound (sawtooth + sub + harmonic shimmer / V-twin lope)
                     phase += (baseFreq / sampleRate) * 2.0 * PI
                     if (phase > 2.0 * PI) phase -= 2.0 * PI
                     val engineSaw = (phase / PI) - 1.0
                     val engineSub = sin(phase * 0.5)
-                    val engineAmp = if (isThrottlePressed) 0.22 else 0.10
-                    sample += (engineSaw * 0.7 + engineSub * 0.3) * engineAmp
+                    val engineHarm = sin(phase * 2.0)
+                    val vTwinLope = if (twinPulse) (0.82 + 0.18 * sin(phase * 0.25)) else 1.0
+                    val sawWeight = (1.0 - subWeight - harmWeight).coerceAtLeast(0.25)
+                    val engineAmp = (if (isThrottlePressed) 0.22 else 0.10) * vTwinLope
+                    sample += (engineSaw * sawWeight + engineSub * subWeight + engineHarm * harmWeight) * engineAmp
 
-                    // 2. Police siren if active
-                    if (isPoliceNear) {
+                    // 2. Proximity + Doppler Police Wail Siren (phase-continuous sweep)
+                    if (effPoliceProx > 0.01f) {
                         sirenPhase += 1.0 / sampleRate
-                        val sirenFreq = if ((sirenPhase % 0.6) < 0.3) 720.0 else 920.0
-                        sample += sin(sirenPhase * sirenFreq * 2.0 * PI) * 0.15
+                        val wailCycle = 0.5 - 0.5 * kotlin.math.cos((sirenPhase % 0.85) / 0.85 * 2.0 * PI)
+                        val sirenFreq = (650.0 + wailCycle * 340.0) * doppler
+                        val sirenGain = (0.04 + effPoliceProx * 0.20)
+                        val sirenTone = sin(sirenPhase * sirenFreq * 2.0 * PI) * 0.78 +
+                            sin(sirenPhase * sirenFreq * 4.0 * PI) * 0.22
+                        sample += sirenTone * sirenGain
                     }
 
                     // 3. Sound events synthesis
