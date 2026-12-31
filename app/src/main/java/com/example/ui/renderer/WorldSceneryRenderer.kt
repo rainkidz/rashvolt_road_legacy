@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -340,7 +341,8 @@ internal fun DrawScope.drawDirectionalLitSprite(
     highlightStrength: Float,
     shadowStrength: Float,
     srcOffset: IntOffset = IntOffset.Zero,
-    srcSize: IntSize = IntSize(image.width, image.height)
+    srcSize: IntSize = IntSize(image.width, image.height),
+    rimTintColor: Color? = null
 ) {
     if (!enableRelight || dstW < 8 || dstH < 8) {
         drawImage(
@@ -350,14 +352,15 @@ internal fun DrawScope.drawDirectionalLitSprite(
             dstOffset = IntOffset(-(dstW / 2), -dstH),
             dstSize = IntSize(dstW, dstH),
             alpha = alpha,
-            colorFilter = colorFilter
+            colorFilter = colorFilter,
+            filterQuality = FilterQuality.Medium
         )
         return
     }
 
     val w = dstW.toFloat()
     val h = dstH.toFloat()
-    val sunTint = if (isNight) Color(0xFFB8D8FF) else Color(0xFFFFF1C9)
+    val sunTint = rimTintColor ?: if (isNight) Color(0xFFB8D8FF) else Color(0xFFFFF1C9)
     val shadeTint = if (isNight) Color(0xFF040814) else Color(0xFF0C1422)
 
     drawIntoCanvas { canvas ->
@@ -370,7 +373,8 @@ internal fun DrawScope.drawDirectionalLitSprite(
             dstOffset = IntOffset(-(dstW / 2), -dstH),
             dstSize = IntSize(dstW, dstH),
             alpha = alpha,
-            colorFilter = colorFilter
+            colorFilter = colorFilter,
+            filterQuality = FilterQuality.Medium
         )
         drawRect(
             brush = Brush.linearGradient(
@@ -425,7 +429,8 @@ fun DrawScope.drawPhotorealisticBackdrop(
             srcOffset = IntOffset.Zero,
             srcSize = IntSize(backdrop.width, backdrop.height),
             dstOffset = IntOffset(offsetX.roundToInt(), 0),
-            dstSize = IntSize(destWidth, destHeight)
+            dstSize = IntSize(destWidth, destHeight),
+            filterQuality = FilterQuality.Medium
         )
     }
 
@@ -435,39 +440,42 @@ fun DrawScope.drawPhotorealisticBackdrop(
         drawRect(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0x42FFFDE7),
-                    Color(0x1EFFE082),
-                    Color(0x06FFF8E1),
+                    Color(0x52FFFDE7),
+                    Color(0x28FFE082),
+                    Color(0x0AFFF8E1),
                     Color.Transparent
                 ),
                 center = Offset(sunCenterX, sunCenterY),
-                radius = width * 0.48f
+                radius = width * 0.50f
             ),
             topLeft = Offset.Zero,
-            size = Size(width, horizonY + 20f)
+            size = Size(width, horizonY + 20f),
+            blendMode = BlendMode.Screen
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0xAAFFFFFF), Color(0x44FFF59D), Color.Transparent),
+                colors = listOf(Color(0xCCFFFFFF), Color(0x55FFF59D), Color.Transparent),
                 center = Offset(sunCenterX, sunCenterY),
-                radius = horizonY * 0.22f
+                radius = horizonY * 0.24f
             ),
-            radius = horizonY * 0.22f,
-            center = Offset(sunCenterX, sunCenterY)
+            radius = horizonY * 0.24f,
+            center = Offset(sunCenterX, sunCenterY),
+            blendMode = BlendMode.Screen
         )
     } else {
         drawRect(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0x1ACFE4FF),
-                    Color(0x0890CAF9),
+                    Color(0x28CFE4FF),
+                    Color(0x1090CAF9),
                     Color.Transparent
                 ),
                 center = Offset(sunCenterX, sunCenterY),
-                radius = width * 0.42f
+                radius = width * 0.44f
             ),
             topLeft = Offset.Zero,
-            size = Size(width, horizonY + 20f)
+            size = Size(width, horizonY + 20f),
+            blendMode = BlendMode.Screen
         )
     }
 
@@ -485,6 +493,94 @@ fun DrawScope.drawPhotorealisticBackdrop(
         topLeft = Offset(0f, horizonY - 46f),
         size = Size(width, 64f)
     )
+}
+
+/**
+ * Renders subtle additive Volumetric Lighting:
+ *  - Daytime biomes (Alpine, Pacific, Mojave): diagonal crepuscular god rays pouring from the
+ *    upper-right sun with gentle parallax sway.
+ *  - Neon Tokyo night: sweeping overhead volumetric expressway neon/rain mist shafts.
+ * Strictly zero per-frame allocations (reuses scratchSceneryPath).
+ */
+fun DrawScope.drawVolumetricLightingPass(
+    theme: TrackTheme,
+    width: Float,
+    viewHeight: Float,
+    horizonY: Float,
+    parallaxOffset: Float,
+    animTime: Float
+) {
+    if (!theme.isNight) {
+        val sunX = width * 0.80f
+        val sunY = horizonY * 0.21f
+        val rayColor = when (theme) {
+            TrackTheme.ALPINE_VALLEY -> Color(0xFFFFF8E1)
+            TrackTheme.PACIFIC_COAST -> Color(0xFFFFFDE7)
+            TrackTheme.DESERT_CANYON -> Color(0xFFFFCC80)
+            TrackTheme.NEON_TOKYO -> Color(0xFF80D8FF)
+        }
+        val baseAlpha = when (theme) {
+            TrackTheme.DESERT_CANYON -> 0.115f
+            TrackTheme.ALPINE_VALLEY -> 0.095f
+            else -> 0.085f
+        }
+        val sway = sin(animTime * 0.45f + parallaxOffset * 4.5f) * width * 0.03f
+        val reachY = (horizonY + (viewHeight - horizonY) * 0.58f).coerceAtMost(viewHeight)
+        for (i in 0 until 4) {
+            val spreadT = i / 3f
+            val endX = width * (0.04f + spreadT * 0.62f) + sway * (0.7f + spreadT * 0.5f)
+            val halfBaseW = width * (0.055f + (i % 2) * 0.025f)
+            val topW = width * 0.018f
+            val rayAlpha = baseAlpha * (0.82f + 0.18f * sin(animTime * 0.9f + i * 1.7f))
+            scratchSceneryPath.rewind()
+            scratchSceneryPath.moveTo(sunX - topW, sunY)
+            scratchSceneryPath.lineTo(sunX + topW, sunY)
+            scratchSceneryPath.lineTo(endX + halfBaseW, reachY)
+            scratchSceneryPath.lineTo(endX - halfBaseW, reachY)
+            scratchSceneryPath.close()
+            drawPath(
+                path = scratchSceneryPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        rayColor.copy(alpha = rayAlpha),
+                        rayColor.copy(alpha = rayAlpha * 0.38f),
+                        Color.Transparent
+                    ),
+                    startY = sunY,
+                    endY = reachY
+                ),
+                blendMode = BlendMode.Screen
+            )
+        }
+    } else {
+        // Tokyo midnight atmospheric volumetric neon shafts cutting diagonally across wet rain mist
+        val reachY = (horizonY + (viewHeight - horizonY) * 0.48f).coerceAtMost(viewHeight)
+        for (i in 0 until 3) {
+            val phase = ((animTime * 0.28f + i * 0.33f) % 1f)
+            val anchorX = width * (0.14f + i * 0.36f) + sin(animTime * 0.7f + i) * width * 0.03f
+            val col = if (i % 2 == 0) Color(0xFF00E5FF) else Color(0xFFFF1E8A)
+            val a = (0.08f * sin(phase * Math.PI).toFloat()).coerceIn(0.015f, 0.085f)
+            scratchSceneryPath.rewind()
+            scratchSceneryPath.moveTo(anchorX - width * 0.02f, 0f)
+            scratchSceneryPath.lineTo(anchorX + width * 0.035f, 0f)
+            scratchSceneryPath.lineTo(anchorX + width * 0.14f, reachY)
+            scratchSceneryPath.lineTo(anchorX - width * 0.09f, reachY)
+            scratchSceneryPath.close()
+            drawPath(
+                path = scratchSceneryPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        col.copy(alpha = a),
+                        col.copy(alpha = a * 0.4f),
+                        Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = reachY
+                ),
+                blendMode = BlendMode.Screen
+            )
+        }
+    }
 }
 
 /**
@@ -631,7 +727,8 @@ private fun DrawScope.drawHdPineTree(
             dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 3f * s).roundToInt()),
             dstSize = IntSize(dstW, dstH),
             alpha = distFade,
-            colorFilter = filter
+            colorFilter = filter,
+            filterQuality = FilterQuality.Medium
         )
     } else {
         drawRect(Color(0xFF3E2723).copy(alpha = distFade), Offset(x - 6f * s, y - totalH * 0.25f), Size(12f * s, totalH * 0.25f))
@@ -677,7 +774,8 @@ private fun DrawScope.drawHdBoulder(
             dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 3f * s).roundToInt()),
             dstSize = IntSize(dstW, dstH),
             alpha = distFade,
-            colorFilter = filter
+            colorFilter = filter,
+            filterQuality = FilterQuality.Medium
         )
     } else {
         drawOval(Color(0xFF6B7073).copy(alpha = distFade), Offset(x - w * 0.5f, y - h), Size(w, h))
@@ -763,7 +861,8 @@ private fun DrawScope.drawWoodenRoadPost(
             dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 2f * s).roundToInt()),
             dstSize = IntSize(dstW, dstH),
             alpha = distFade,
-            colorFilter = filter
+            colorFilter = filter,
+            filterQuality = FilterQuality.Medium
         )
         return
     }
@@ -902,7 +1001,8 @@ private fun DrawScope.drawDetailedPalm(
                     dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 6f * s).roundToInt()),
                     dstSize = IntSize(dstW, dstH),
                     alpha = distFade,
-                    colorFilter = filter
+                    colorFilter = filter,
+                    filterQuality = FilterQuality.Medium
                 )
             }
         } else {
@@ -996,7 +1096,8 @@ private fun DrawScope.drawDetailedCactus(
             dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 4f * s).roundToInt()),
             dstSize = IntSize(dstW, dstH),
             alpha = distFade,
-            colorFilter = filter
+            colorFilter = filter,
+            filterQuality = FilterQuality.Medium
         )
         return
     }
@@ -1039,16 +1140,17 @@ private fun DrawScope.drawNeonGantry(
     val accent = if (seed % 2 == 0) Color(0xFF00E5FF) else Color(0xFFFF1E8A)
     val secondaryAccent = if (seed % 2 == 0) Color(0xFFFF1E8A) else Color(0xFF00E5FF)
 
-    // Soft wet-asphalt reflection bloom cast across the highway beneath the neon gantry
+    // Soft additive wet-asphalt reflection bloom cast across the highway beneath the neon gantry
     if (s >= 0.09f) {
         drawOval(
             brush = Brush.radialGradient(
-                colors = listOf(accent.copy(alpha = 0.24f * fade), accent.copy(alpha = 0.06f * fade), Color.Transparent),
+                colors = listOf(accent.copy(alpha = 0.34f * fade), accent.copy(alpha = 0.10f * fade), Color.Transparent),
                 center = Offset(x, y - 4f * s),
-                radius = halfSpan * 0.85f
+                radius = halfSpan * 0.90f
             ),
-            topLeft = Offset(x - halfSpan * 0.85f, y - 24f * s),
-            size = Size(halfSpan * 1.70f, 44f * s)
+            topLeft = Offset(x - halfSpan * 0.90f, y - 26f * s),
+            size = Size(halfSpan * 1.80f, 48f * s),
+            blendMode = BlendMode.Screen
         )
     }
 
@@ -1091,19 +1193,20 @@ private fun DrawScope.drawNeonGantry(
         }
     }
 
-    // Glowing overhead Tokyo Expressway neon display box with soft outer aura
+    // Glowing overhead Tokyo Expressway neon display box with additive outer aura
     val signW = halfSpan * 1.18f
     val signH = beamH + 22f * s
     val signLeft = x - signW * 0.5f
     val signTop = topY - 12f * s
     drawRect(
         brush = Brush.radialGradient(
-            colors = listOf(accent.copy(alpha = 0.38f * fade), accent.copy(alpha = 0.10f * fade), Color.Transparent),
+            colors = listOf(accent.copy(alpha = 0.48f * fade), accent.copy(alpha = 0.14f * fade), Color.Transparent),
             center = Offset(x, signTop + signH * 0.5f),
-            radius = signW * 0.72f
+            radius = signW * 0.78f
         ),
-        topLeft = Offset(signLeft - 24f * s, signTop - 22f * s),
-        size = Size(signW + 48f * s, signH + 44f * s)
+        topLeft = Offset(signLeft - 28f * s, signTop - 24f * s),
+        size = Size(signW + 56f * s, signH + 48f * s),
+        blendMode = BlendMode.Screen
     )
     drawRect(Color(0xFF070E18).copy(alpha = fade), Offset(signLeft, signTop), Size(signW, signH))
     drawRect(accent.copy(alpha = fade), Offset(signLeft, signTop), Size(signW, 5.5f * s))
@@ -1145,12 +1248,13 @@ private fun DrawScope.drawDetailedBillboard(
             val accent = if (isNitro) Color(0xFF00E5FF) else Color(0xFFFF6D00)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(accent.copy(alpha = 0.28f * distFade), accent.copy(alpha = 0.06f * distFade), Color.Transparent),
+                    colors = listOf(accent.copy(alpha = 0.36f * distFade), accent.copy(alpha = 0.08f * distFade), Color.Transparent),
                     center = Offset(x, y - totalH * 0.66f),
-                    radius = totalW * 0.68f
+                    radius = totalW * 0.72f
                 ),
-                radius = totalW * 0.68f,
-                center = Offset(x, y - totalH * 0.66f)
+                radius = totalW * 0.72f,
+                center = Offset(x, y - totalH * 0.66f),
+                blendMode = BlendMode.Screen
             )
         }
         val filter = if (fogFactor > 0.05f) {
@@ -1164,7 +1268,8 @@ private fun DrawScope.drawDetailedBillboard(
             dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 4f * s).roundToInt()),
             dstSize = IntSize(dstW, dstH),
             alpha = distFade,
-            colorFilter = filter
+            colorFilter = filter,
+            filterQuality = FilterQuality.Medium
         )
         return
     }
@@ -1213,25 +1318,49 @@ private fun DrawScope.drawDetailedStreetLamp(
 
         if (isNight) {
             val glowAlpha = ((1f - fogFactor * 0.5f) * distFade).coerceIn(0f, 1f)
-            // Soft luminaire halo + warm downward light pool on wet asphalt
+            // Volumetric rain-mist light cone descending from luminaire head onto wet highway
+            if (s >= 0.13f) {
+                scratchSceneryPath.rewind()
+                scratchSceneryPath.moveTo(x + headOffsetX - 18f * s, headY + 4f * s)
+                scratchSceneryPath.lineTo(x + headOffsetX + 18f * s, headY + 4f * s)
+                scratchSceneryPath.lineTo(x + headOffsetX + 118f * s, y)
+                scratchSceneryPath.lineTo(x + headOffsetX - 118f * s, y)
+                scratchSceneryPath.close()
+                drawPath(
+                    path = scratchSceneryPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0x28FFF59D).copy(alpha = 0.22f * glowAlpha),
+                            Color(0x10FFD54F).copy(alpha = 0.10f * glowAlpha),
+                            Color.Transparent
+                        ),
+                        startY = headY,
+                        endY = y
+                    ),
+                    blendMode = BlendMode.Screen
+                )
+            }
+            // Additive luminaire halo + warm downward light pool on wet asphalt
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xCCFFF8C4).copy(alpha = glowAlpha), Color(0x44FFD54F).copy(alpha = glowAlpha), Color.Transparent),
+                    colors = listOf(Color(0xDDFFF8C4).copy(alpha = glowAlpha), Color(0x55FFD54F).copy(alpha = glowAlpha), Color.Transparent),
                     center = Offset(x + headOffsetX, headY),
-                    radius = 128f * s
+                    radius = 136f * s
                 ),
-                radius = 128f * s,
-                center = Offset(x + headOffsetX, headY)
+                radius = 136f * s,
+                center = Offset(x + headOffsetX, headY),
+                blendMode = BlendMode.Screen
             )
             if (s >= 0.11f) {
                 drawOval(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0x38FFE082).copy(alpha = glowAlpha), Color.Transparent),
+                        colors = listOf(Color(0x48FFE082).copy(alpha = glowAlpha), Color.Transparent),
                         center = Offset(x + headOffsetX, y - 4f * s),
-                        radius = 140f * s
+                        radius = 148f * s
                     ),
-                    topLeft = Offset(x + headOffsetX - 140f * s, y - 24f * s),
-                    size = Size(280f * s, 44f * s)
+                    topLeft = Offset(x + headOffsetX - 148f * s, y - 24f * s),
+                    size = Size(296f * s, 46f * s),
+                    blendMode = BlendMode.Screen
                 )
             }
         } else if (s >= 0.08f) {
@@ -1258,7 +1387,8 @@ private fun DrawScope.drawDetailedStreetLamp(
                     dstOffset = IntOffset((x - baseOffsetX).roundToInt(), (y - dstH + 4f * s).roundToInt()),
                     dstSize = IntSize(dstW, dstH),
                     alpha = distFade,
-                    colorFilter = filter
+                    colorFilter = filter,
+                    filterQuality = FilterQuality.Medium
                 )
             }
         } else {
@@ -1269,7 +1399,8 @@ private fun DrawScope.drawDetailedStreetLamp(
                 dstOffset = IntOffset((x - baseOffsetX).roundToInt(), (y - dstH + 4f * s).roundToInt()),
                 dstSize = IntSize(dstW, dstH),
                 alpha = distFade,
-                colorFilter = filter
+                colorFilter = filter,
+                filterQuality = FilterQuality.Medium
             )
         }
         return

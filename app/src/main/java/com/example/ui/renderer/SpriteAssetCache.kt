@@ -258,6 +258,7 @@ internal object WorldSpriteCache {
         }
         val bmp = BitmapFactory.decodeResource(res, resId, opts)
             ?: throw IllegalStateException("Failed to decode drawable resource $resId")
+        bmp.setHasMipMap(true)
         return bmp.asImageBitmap()
     }
 
@@ -619,6 +620,7 @@ internal object WorldSpriteCache {
 
         val dst = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         dst.setPixels(pixels, 0, w, 0, 0, w, h)
+        dst.setHasMipMap(true)
         return dst.asImageBitmap()
     }
 }

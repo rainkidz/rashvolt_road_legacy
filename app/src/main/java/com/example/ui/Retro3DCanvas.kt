@@ -9,8 +9,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Matrix as ComposeMatrix
@@ -23,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -36,11 +39,14 @@ import com.example.model.RoadSegment
 import com.example.model.SceneryType
 import com.example.model.TrackTheme
 import com.example.model.TrafficVehicle
+import com.example.ui.renderer.PlayfieldPostProcessShader
+import com.example.ui.renderer.WorldParticlePool
 import com.example.ui.renderer.WorldSpriteBundle
 import com.example.ui.renderer.drawDetailedBikerSprite
 import com.example.ui.renderer.drawDetailedSceneryProp
 import com.example.ui.renderer.drawDetailedTrafficCar
 import com.example.ui.renderer.drawPhotorealisticBackdrop
+import com.example.ui.renderer.drawVolumetricLightingPass
 import com.example.ui.renderer.rememberWorldSpriteBundle
 import kotlin.math.PI
 import kotlin.math.abs
@@ -151,8 +157,33 @@ fun Retro3DCanvas(
     val activeActors = remember { ArrayList<MutableRoadActor>(96) }
     val crtScanlinePath = remember { Path() }
     val crtCachedDims = remember { floatArrayOf(-1f, -1f) }
+    val particlePool = remember(gameEngine) { WorldParticlePool(128) }
+    val postProcessShader = remember { PlayfieldPostProcessShader() }
+    val dynamicFovState = remember(gameEngine) { floatArrayOf(192f, 0.5f) } // [0]=cameraDepth, [1]=vpXNorm
 
-    Canvas(modifier = modifier.fillMaxSize()) {
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                // Read frameTickState strictly in draw/layer phase so Compose never recomposes at 60 FPS
+                @Suppress("UNUSED_VARIABLE")
+                val tick = frameTickState.value
+                val p = gameEngine.playerBiker
+                val spdNorm = ((p.speed - 115f) / 145f).coerceIn(0f, 1f)
+                val nitroBoost = if (p.isNitroActive && p.speed > 70f) 0.48f else 0f
+                val blurStrength = (spdNorm * 0.52f + nitroBoost).coerceIn(0f, 1f)
+                val chromaStrength = ((if (p.isNitroActive && p.speed > 70f) 0.55f else 0f) + gameEngine.cameraShake * 0.75f).coerceIn(0f, 1f)
+                val vpYNorm = ((size.height - dashboardBottomPx).coerceAtLeast(size.height * 0.5f) * (if (isLandscape) 0.44f else 0.41f)) / size.height.coerceAtLeast(1f)
+                renderEffect = postProcessShader.buildRenderEffect(
+                    widthPx = size.width,
+                    heightPx = size.height,
+                    vpXNorm = dynamicFovState[1],
+                    vpYNorm = vpYNorm,
+                    blurStrength = blurStrength,
+                    chromaStrength = chromaStrength
+                )
+            }
+    ) {
         // Read animation tick strictly inside draw phase so Compose skips 60 FPS recomposition
         val animTime = frameTickState.value
 
@@ -221,9 +252,14 @@ fun Retro3DCanvas(
             skidState[1] = player.z
         }
 
+        // True Spring-Damped Dynamic Perspective FOV: cameraDepth widens smoothly with speed & Nitro
+        // (192f idle -> 162f top speed -> 146f Nitro) stretching peripheral road velocity while player stays anchored.
+        val speedFovT = ((player.speed - 45f) / 215f).coerceIn(0f, 1f)
+        val targetCamDepth = (192f - speedFovT * 30f - (if (player.isNitroActive && player.speed > 60f) 16f else 0f)).coerceIn(144f, 194f)
+        dynamicFovState[0] += (targetCamDepth - dynamicFovState[0]) * 0.14f
         val cameraOffsetZ = 220f
         val cameraZ = player.z - cameraOffsetZ
-        val cameraDepth = 185f
+        val cameraDepth = dynamicFovState[0]
         val cameraHeight = 900f
         val baseProjScale = cameraDepth / cameraOffsetZ
 
@@ -257,6 +293,26 @@ fun Retro3DCanvas(
         val nextSegment = segments[nextSegmentIndex]
         val baseElev = lerpFloat(baseSegment.elevation, nextSegment.elevation, baseFrac)
 
+        // Step zero-allocation 3D world-space particle physics & emitters
+        var playerInPuddle = false
+        if (theme.hasPuddles) {
+            val segPuddles = baseSegment.puddles
+            for (pi in segPuddles.indices) {
+                val pud = segPuddles[pi]
+                if (abs(player.x - pud.offsetX) < pud.widthRatio * 0.85f) {
+                    playerInPuddle = true
+                    break
+                }
+            }
+        }
+        particlePool.stepAndEmit(
+            animTime = animTime,
+            player = player,
+            opponents = gameEngine.opponentBikers,
+            theme = theme,
+            inPuddle = playerInPuddle
+        )
+
         val shakeMag = gameEngine.cameraShake * 10.5f
         val shakeX = if (shakeMag > 0.2f) {
             sin(animTime * 68f) * shakeMag * 0.72f + gameEngine.cameraShakeDir * shakeMag * 0.52f
@@ -271,8 +327,7 @@ fun Retro3DCanvas(
             ((-player.lean * 1.35f) - (baseSegment.curve * 0.36f)).coerceIn(-2.2f, 2.2f) * speedBankWeight
         } else 0f
         val totalRollDeg = shakeRollDeg + cornerBankDeg
-        val nitroFovKick = if (player.isNitroActive && player.speed > 60f) 0.026f else 0f
-        val zoomPunchScale = 1f + gameEngine.cameraZoomPunch * 0.095f + nitroFovKick
+        val zoomPunchScale = 1f + gameEngine.cameraZoomPunch * 0.095f
 
         withTransform({
             translate(left = shakeX, top = shakeY)
@@ -408,6 +463,188 @@ fun Retro3DCanvas(
                 // Natural dirt/gravel embankment shoulder
                 val dirtW1 = w1 * 1.38f
                 val dirtW2 = w2 * 1.38f
+
+                // Procedural 3D Biome Architecture flanking the highway (zero per-frame heap allocations)
+                when (theme) {
+                    TrackTheme.PACIFIC_COAST -> {
+                        // Left flank: Sparkling Turquoise Pacific Ocean + sunlit wave shimmer + white coastal surf foam
+                        val shoreX1 = (x1 - dirtW1 * 1.06f).coerceAtLeast(0f)
+                        val shoreX2 = (x2 - dirtW2 * 1.06f).coerceAtLeast(0f)
+                        if (shoreX1 > 2f || shoreX2 > 2f) {
+                            val oceanBase = lerpColor(Color(0xFF0E6C8D), Color(0xFF1899B5), bandWave * 0.55f)
+                            val oceanCol = lerpColor(oceanBase, fogColor, fogRatio * 0.52f)
+                            drawTrapezoid(
+                                scratchPath,
+                                0f, bottomY + 1.2f,
+                                0f, topY - 0.5f,
+                                shoreX2, topY - 0.5f,
+                                shoreX1, bottomY + 1.2f,
+                                oceanCol
+                            )
+                            // Animated white coastal surf foam ribbon hugging the shoreline
+                            val foamW1 = (w1 * 0.14f).coerceAtLeast(2f)
+                            val foamW2 = (w2 * 0.14f).coerceAtLeast(1f)
+                            val surfPulse = 0.55f + 0.45f * sin(segIdx * 0.65f + animTime * 2.6f)
+                            val foamCol = lerpColor(Color(0xFFE0F7FA), fogColor, fogRatio * 0.55f)
+                                .copy(alpha = (0.68f * surfPulse * (1f - fogRatio * 0.7f)).coerceIn(0f, 0.72f))
+                            drawTrapezoid(
+                                scratchPath,
+                                shoreX1 - foamW1, bottomY + 1.0f,
+                                shoreX2 - foamW2, topY - 0.4f,
+                                shoreX2, topY - 0.4f,
+                                shoreX1, bottomY + 1.0f,
+                                foamCol
+                            )
+                            // Sunlit wave glint streak offshore
+                            if (n in 2..36 && (segIdx % 2 == 0)) {
+                                val glintAlpha = (0.28f * (1f - fogRatio * 1.3f)).coerceIn(0f, 0.30f)
+                                if (glintAlpha > 0.03f) {
+                                    drawRect(
+                                        color = Color(0xFFFFFDE7).copy(alpha = glintAlpha),
+                                        topLeft = Offset((shoreX1 * 0.38f).coerceAtLeast(4f), topY),
+                                        size = Size((shoreX1 * 0.24f).coerceAtLeast(6f), (bottomY - topY).coerceAtLeast(1.2f)),
+                                        blendMode = BlendMode.Screen
+                                    )
+                                }
+                            }
+                        }
+                        // Right flank: Sunlit coastal sandstone embankment rising past shoulder
+                        val bluffX1 = x1 + dirtW1 * 1.12f
+                        val bluffX2 = x2 + dirtW2 * 1.12f
+                        if (bluffX1 < width || bluffX2 < width) {
+                            val bluffCol = lerpColor(
+                                lerpColor(Color(0xFF8C7352), Color(0xFFA88B64), bandWave * 0.45f),
+                                fogColor,
+                                fogRatio * 0.52f
+                            )
+                            drawTrapezoid(
+                                scratchPath,
+                                bluffX1, bottomY + 1.1f,
+                                bluffX2, topY - 0.4f,
+                                width, topY - 0.4f,
+                                width, bottomY + 1.1f,
+                                bluffCol
+                            )
+                        }
+                    }
+                    TrackTheme.DESERT_CANYON -> {
+                        // Stepped Mojave red-rock sandstone canyon walls rising along outer flanks
+                        val canyonOut1 = dirtW1 * 1.24f
+                        val canyonOut2 = dirtW2 * 1.24f
+                        val wallH1 = (w1 * 0.46f * (0.65f + 0.35f * sin(segIdx * 0.14f))).coerceAtLeast(6f)
+                        val wallH2 = (w2 * 0.46f * (0.65f + 0.35f * sin((segIdx + 1) * 0.14f))).coerceAtLeast(4f)
+                        val leftWallCol = lerpColor(
+                            lerpColor(Color(0xFF8D4026), Color(0xFFA9502E), bandWave * 0.45f),
+                            fogColor,
+                            fogRatio * 0.56f
+                        )
+                        val rightWallCol = lerpColor(
+                            lerpColor(Color(0xFFB55D37), Color(0xFFD07447), bandWave * 0.45f),
+                            fogColor,
+                            fogRatio * 0.56f
+                        )
+                        val lxBase1 = x1 - canyonOut1
+                        val lxBase2 = x2 - canyonOut2
+                        if (lxBase1 > 0f || lxBase2 > 0f) {
+                            drawTrapezoid(
+                                scratchPath,
+                                0f, bottomY + 1.1f,
+                                0f, (topY - wallH2).coerceAtLeast(horizonY - 2f),
+                                lxBase2, topY - 0.4f,
+                                lxBase1, bottomY + 1.1f,
+                                leftWallCol
+                            )
+                        }
+                        val rxBase1 = x1 + canyonOut1
+                        val rxBase2 = x2 + canyonOut2
+                        if (rxBase1 < width || rxBase2 < width) {
+                            drawTrapezoid(
+                                scratchPath,
+                                rxBase1, bottomY + 1.1f,
+                                rxBase2, topY - 0.4f,
+                                width, (topY - wallH2).coerceAtLeast(horizonY - 2f),
+                                width, bottomY + 1.1f,
+                                rightWallCol
+                            )
+                        }
+                    }
+                    TrackTheme.NEON_TOKYO -> {
+                        // Elevated Tokyo Expressway concrete parapet walls + glowing neon safety rail
+                        val wallIn1 = dirtW1 * 0.96f
+                        val wallIn2 = dirtW2 * 0.96f
+                        val wallOut1 = dirtW1 * 1.14f
+                        val wallOut2 = dirtW2 * 1.14f
+                        val wallCol = lerpColor(
+                            lerpColor(Color(0xFF222C38), Color(0xFF2E3C4B), bandWave * 0.4f),
+                            fogColor,
+                            fogRatio * 0.55f
+                        )
+                        val railAccent = (if ((segIdx / 4) % 2 == 0) Color(0xFF00E5FF) else Color(0xFFFF1E8A))
+                            .copy(alpha = (0.72f * (1f - fogRatio * 0.85f)).coerceIn(0f, 0.78f))
+                        // Left parapet + top neon strip
+                        drawTrapezoid(
+                            scratchPath,
+                            x1 - wallOut1, bottomY + 1.0f,
+                            x2 - wallOut2, topY - 0.4f,
+                            x2 - wallIn2, topY - 0.4f,
+                            x1 - wallIn1, bottomY + 1.0f,
+                            wallCol
+                        )
+                        // Right parapet + top neon strip
+                        drawTrapezoid(
+                            scratchPath,
+                            x1 + wallIn1, bottomY + 1.0f,
+                            x2 + wallIn2, topY - 0.4f,
+                            x2 + wallOut2, topY - 0.4f,
+                            x1 + wallOut1, bottomY + 1.0f,
+                            wallCol
+                        )
+                        if (n < 38 && railAccent.alpha > 0.05f) {
+                            val rw1 = w1 * 0.032f
+                            val rw2 = w2 * 0.032f
+                            drawTrapezoid(
+                                scratchPath,
+                                x1 - wallIn1 - rw1, bottomY + 0.8f,
+                                x2 - wallIn2 - rw2, topY - 0.3f,
+                                x2 - wallIn2, topY - 0.3f,
+                                x1 - wallIn1, bottomY + 0.8f,
+                                railAccent
+                            )
+                            drawTrapezoid(
+                                scratchPath,
+                                x1 + wallIn1, bottomY + 0.8f,
+                                x2 + wallIn2, topY - 0.3f,
+                                x2 + wallIn2 + rw2, topY - 0.3f,
+                                x1 + wallIn1 + rw1, bottomY + 0.8f,
+                                railAccent
+                            )
+                        }
+                    }
+                    TrackTheme.ALPINE_VALLEY -> {
+                        // Subtle shaded alpine verge trough beside sunlit meadow slopes
+                        val vergeOut1 = dirtW1 * 1.24f
+                        val vergeOut2 = dirtW2 * 1.24f
+                        val vergeCol = lerpColor(Color(0xFF284220), fogColor, fogRatio * 0.54f)
+                            .copy(alpha = (0.32f * (1f - fogRatio * 0.7f)).coerceIn(0f, 0.34f))
+                        drawTrapezoid(
+                            scratchPath,
+                            x1 - vergeOut1, bottomY + 1.0f,
+                            x2 - vergeOut2, topY - 0.4f,
+                            x2 - dirtW2, topY - 0.4f,
+                            x1 - dirtW1, bottomY + 1.0f,
+                            vergeCol
+                        )
+                        drawTrapezoid(
+                            scratchPath,
+                            x1 + dirtW1, bottomY + 1.0f,
+                            x2 + dirtW2, topY - 0.4f,
+                            x2 + vergeOut2, topY - 0.4f,
+                            x1 + vergeOut1, bottomY + 1.0f,
+                            vergeCol
+                        )
+                    }
+                }
+
                 drawTrapezoid(
                     scratchPath,
                     x1 - dirtW1, bottomY + 1.1f,
@@ -1138,12 +1375,30 @@ fun Retro3DCanvas(
                                 srcOffset = IntOffset(frame * sheet.frameWidth, 0),
                                 srcSize = IntSize(sheet.frameWidth, sheet.frameHeight),
                                 dstOffset = IntOffset(-dstW / 2, -dstH),
-                                dstSize = IntSize(dstW, dstH)
+                                dstSize = IntSize(dstW, dstH),
+                                filterQuality = FilterQuality.Medium
                             )
                         }
                     }
                 }
             }
+
+            // 6.75 Render Zero-Allocation 3D World-Space Particle System (off-road roost, bouncing sparks, trailing smoke, wet spray, biome motes)
+            dynamicFovState[1] = (horizonVpX / width.coerceAtLeast(1f)).coerceIn(0.25f, 0.75f)
+            particlePool.render(
+                drawScope = this,
+                baseWorldZ = baseWorldZ,
+                segLength = segLength,
+                drawDistance = drawDistance,
+                horizonY = horizonY,
+                roadSpanY = roadSpanY,
+                projectedX = { projectedPoints[it].x },
+                projectedY = { projectedPoints[it].y },
+                projectedW = { projectedPoints[it].w },
+                projectedScale = { projectedPoints[it].scale },
+                projectedValid = { projectedPoints[it].valid },
+                segClipY = segClipY
+            )
 
             // 7. Render Foreground HD Player Superbike & Leathered Rider
             val playerFocusShift = gameEngine.cameraFocusOffsetX * (baseProjScale * halfW * roadWidthFactor)
@@ -1162,30 +1417,39 @@ fun Retro3DCanvas(
                 isNight = theme.isNight
             )
 
-            // 7.5 Subtle edge speed streaks when Nitro boost is active (strictly inside playfield)
-            if (player.isNitroActive && player.speed > 70f) {
-                val speedAlpha = ((player.speed / player.maxSpeed.coerceAtLeast(1f)) * 0.36f).coerceIn(0.14f, 0.38f)
+            // 7.5 Peripheral velocity motion streaks (smoothly active at high speed > 145 km/h & surging on Nitro)
+            val highSpeedStreakT = ((player.speed - 145f) / 115f).coerceIn(0f, 1f)
+            val isNitroStreaking = player.isNitroActive && player.speed > 70f
+            if (isNitroStreaking || highSpeedStreakT > 0.04f) {
+                val baseAlpha = if (isNitroStreaking) {
+                    ((player.speed / player.maxSpeed.coerceAtLeast(1f)) * 0.42f).coerceIn(0.18f, 0.44f)
+                } else {
+                    highSpeedStreakT * 0.22f
+                }
+                val streakCol = if (isNitroStreaking) Color(0xFF80D8FF) else Color(0xFFE0F2FE)
+                val streakCount = if (isNitroStreaking) 12 else 8
                 val vpX = horizonVpX
                 val vpY = horizonY
-                for (i in 0 until 10) {
+                for (i in 0 until streakCount) {
                     val side = if (i % 2 == 0) -1f else 1f
                     val idx = i / 2
-                    val phase = (animTime * 4.2f + idx * 0.21f + (if (side > 0f) 0.11f else 0f)) % 1f
-                    val yRatio = 0.12f + (idx * 0.19f)
+                    val phase = (animTime * (if (isNitroStreaking) 4.6f else 3.4f) + idx * 0.19f + (if (side > 0f) 0.11f else 0f)) % 1f
+                    val yRatio = 0.10f + (idx * 0.17f)
                     val targetY = (horizonY * 0.35f + (viewHeight - horizonY * 0.35f) * yRatio).coerceAtMost(viewHeight - 6f)
                     val targetX = if (side < 0f) 0f else width
-                    val innerT = 0.62f + phase * 0.22f
-                    val outerT = (innerT + 0.18f).coerceAtMost(1f)
+                    val innerT = 0.64f + phase * 0.20f
+                    val outerT = (innerT + (if (isNitroStreaking) 0.20f else 0.14f)).coerceAtMost(1f)
                     val sx = lerpFloat(vpX, targetX, innerT)
                     val sy = lerpFloat(vpY, targetY, innerT)
                     val ex = lerpFloat(vpX, targetX, outerT)
                     val ey = lerpFloat(vpY, targetY, outerT)
                     drawLine(
-                        color = Color(0xFF80D8FF).copy(alpha = speedAlpha * (1f - phase * 0.55f)),
+                        color = streakCol.copy(alpha = baseAlpha * (1f - phase * 0.55f)),
                         start = Offset(sx, sy),
                         end = Offset(ex, ey),
-                        strokeWidth = (1.6f + idx * 0.22f) * density,
-                        cap = StrokeCap.Round
+                        strokeWidth = (1.5f + idx * 0.20f) * density,
+                        cap = StrokeCap.Round,
+                        blendMode = BlendMode.Screen
                     )
                 }
             }
@@ -1194,6 +1458,16 @@ fun Retro3DCanvas(
             if (theme == TrackTheme.NEON_TOKYO) {
                 drawRainOverlay(width, viewHeight, horizonY, animTime)
             }
+
+            // 8.25 Volumetric Lighting Pass (Crepuscular daytime God Rays / Tokyo volumetric neon mist shafts)
+            drawVolumetricLightingPass(
+                theme = theme,
+                width = width,
+                viewHeight = viewHeight,
+                horizonY = horizonY,
+                parallaxOffset = gameEngine.skyParallaxOffset,
+                animTime = animTime
+            )
 
             // 8.5 Subtle Biome Atmospheric Color-Grading Veil unifying sky, props, cars & bikes
             val gradeTop = when (theme) {
