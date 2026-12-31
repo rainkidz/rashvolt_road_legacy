@@ -1,4 +1,4 @@
-﻿package com.example.ui.hud
+package com.example.ui.hud
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -72,6 +72,7 @@ fun ClassicDashboardConsole(
     frameTickState: State<Float>,
     hudRefreshTick: Int,
     isLandscape: Boolean,
+    sprites: com.example.ui.renderer.WorldSpriteBundle? = null,
     modifier: Modifier = Modifier
 ) {
     @Suppress("UNUSED_VARIABLE")
@@ -124,6 +125,7 @@ fun ClassicDashboardConsole(
                 backdrop = backdrop,
                 frameTickState = frameTickState,
                 isLeftMirror = true,
+                sprites = sprites,
                 modifier = Modifier
                     .weight(if (isLandscape) 0.25f else 0.26f)
                     .height(mirrorHeight)
@@ -142,6 +144,7 @@ fun ClassicDashboardConsole(
                 backdrop = backdrop,
                 frameTickState = frameTickState,
                 isLeftMirror = false,
+                sprites = sprites,
                 modifier = Modifier
                     .weight(if (isLandscape) 0.25f else 0.26f)
                     .height(mirrorHeight)
@@ -529,6 +532,7 @@ private fun LiveRearViewMirror(
     backdrop: ImageBitmap,
     frameTickState: State<Float>,
     isLeftMirror: Boolean,
+    sprites: com.example.ui.renderer.WorldSpriteBundle? = null,
     modifier: Modifier = Modifier
 ) {
     val roadPath = remember { Path() }
@@ -632,7 +636,8 @@ private fun LiveRearViewMirror(
                     biker = op,
                     x = bikeX,
                     y = bikeY,
-                    scale = bikeScale
+                    scale = bikeScale,
+                    sprites = sprites
                 )
             }
 

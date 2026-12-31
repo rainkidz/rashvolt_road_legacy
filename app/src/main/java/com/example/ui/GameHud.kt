@@ -67,6 +67,7 @@ fun GameHud(
     isLandscape: Boolean,
     isPaused: Boolean,
     onPauseRace: () -> Unit,
+    sprites: com.example.ui.renderer.WorldSpriteBundle? = null,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -79,6 +80,7 @@ fun GameHud(
             isLandscape = isLandscape,
             isPaused = isPaused,
             onPauseRace = onPauseRace,
+            sprites = sprites,
             modifier = modifier
         )
     }
@@ -92,6 +94,7 @@ private fun GameHudContent(
     isLandscape: Boolean,
     isPaused: Boolean,
     onPauseRace: () -> Unit,
+    sprites: com.example.ui.renderer.WorldSpriteBundle? = null,
     modifier: Modifier = Modifier
 ) {
     val hudRefreshTick = hudRefreshTickState.value
@@ -337,6 +340,7 @@ private fun GameHudContent(
             frameTickState = frameTickState,
             hudRefreshTick = hudRefreshTick,
             isLandscape = isLandscape,
+            sprites = sprites,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()

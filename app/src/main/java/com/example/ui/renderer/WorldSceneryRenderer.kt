@@ -475,20 +475,21 @@ fun DrawScope.drawPhotorealisticBackdrop(
         brush = Brush.verticalGradient(
             colors = listOf(
                 Color.Transparent,
-                Color(theme.fogColor).copy(alpha = 0.42f),
-                Color(theme.groundColor).copy(alpha = 0.85f)
+                Color(theme.fogColor).copy(alpha = if (theme.isNight) 0.36f else 0.50f),
+                Color(theme.fogColor).copy(alpha = if (theme.isNight) 0.62f else 0.78f),
+                Color(theme.groundColor).copy(alpha = 0.94f)
             ),
-            startY = horizonY - 30f,
-            endY = horizonY + 16f
+            startY = horizonY - 46f,
+            endY = horizonY + 18f
         ),
-        topLeft = Offset(0f, horizonY - 30f),
-        size = Size(width, 46f)
+        topLeft = Offset(0f, horizonY - 46f),
+        size = Size(width, 64f)
     )
 }
 
 /**
- * Draws roadside scenery using generated HD transparent PNGs for Alpine Pine Trees & Granite Boulders
- * plus layered sunlit props with distance atmospheric fog blending.
+ * Draws roadside scenery using generated HD transparent WebP sprites for trees, cacti, boulders,
+ * billboards, streetlights, and delineator posts with unified sun-angle shadows & distance fog.
  */
 fun DrawScope.drawDetailedSceneryProp(
     prop: SceneryProp,
@@ -521,18 +522,18 @@ fun DrawScope.drawDetailedSceneryProp(
         SceneryType.ALPINE_BOULDER -> drawHdBoulder(x, y, s, fogFactor = fogFactor, distFade = distFade, theme = theme, desertTint = false, sprites = sprites)
         SceneryType.GRASS_TUFT -> drawGrassTuft(x, y, s, withFlowers = false, seed = prop.shadeSeed, alpha = fogAlpha)
         SceneryType.WILDFLOWERS -> drawGrassTuft(x, y, s, withFlowers = true, seed = prop.shadeSeed, alpha = fogAlpha)
-        SceneryType.WOODEN_POST -> drawWoodenRoadPost(x, y, s, alpha = fogAlpha)
+        SceneryType.WOODEN_POST -> drawWoodenRoadPost(x, y, s, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites, alpha = fogAlpha)
         SceneryType.CURVE_CHEVRON_LEFT -> drawCurveChevronSign(x, y, s, pointRight = false, isNight = theme.isNight, alpha = fogAlpha)
         SceneryType.CURVE_CHEVRON_RIGHT -> drawCurveChevronSign(x, y, s, pointRight = true, isNight = theme.isNight, alpha = fogAlpha)
-        SceneryType.PALM_TREE -> drawDetailedPalm(x, y, s, seed = prop.shadeSeed, alpha = fogAlpha)
+        SceneryType.PALM_TREE -> drawDetailedPalm(x, y, s, seed = prop.shadeSeed, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites, alpha = fogAlpha)
         SceneryType.COASTAL_CYPRESS -> drawHdPineTree(x, y, s * 1.08f, tall = false, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites)
-        SceneryType.CACTUS -> drawDetailedCactus(x, y, s, alpha = fogAlpha)
+        SceneryType.CACTUS -> drawDetailedCactus(x, y, s, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites, alpha = fogAlpha)
         SceneryType.DESERT_MESA_ROCK -> drawHdBoulder(x, y, s * 1.85f, fogFactor = fogFactor, distFade = distFade, theme = theme, desertTint = true, sprites = sprites)
         SceneryType.ROCK_BOULDER -> drawHdBoulder(x, y, s * 1.12f, fogFactor = fogFactor, distFade = distFade, theme = theme, desertTint = theme == TrackTheme.DESERT_CANYON, sprites = sprites)
-        SceneryType.NEON_GANTRY -> drawNeonGantry(x, y, baseScale, roadHalfW = roadHalfW, seed = prop.shadeSeed)
-        SceneryType.BILLBOARD_RASH -> drawDetailedBillboard(x, y, s, isNitro = false, isNight = theme.isNight)
-        SceneryType.BILLBOARD_NITRO -> drawDetailedBillboard(x, y, s, isNitro = true, isNight = theme.isNight)
-        SceneryType.STREET_LAMP -> drawDetailedStreetLamp(x, y, s, isNight = theme.isNight)
+        SceneryType.NEON_GANTRY -> drawNeonGantry(x, y, baseScale, roadHalfW = roadHalfW, seed = prop.shadeSeed, fogFactor = fogFactor, distFade = distFade)
+        SceneryType.BILLBOARD_RASH -> drawDetailedBillboard(x, y, s, isNitro = false, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites)
+        SceneryType.BILLBOARD_NITRO -> drawDetailedBillboard(x, y, s, isNitro = true, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites)
+        SceneryType.STREET_LAMP -> drawDetailedStreetLamp(x, y, s, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites, onRightSide = prop.offsetX > 0f)
         SceneryType.POLICE_CAR -> drawParkedPatrolCar(
             x = x,
             y = y,
@@ -728,15 +729,45 @@ private fun DrawScope.drawGrassTuft(
     }
 }
 
-private fun DrawScope.drawWoodenRoadPost(x: Float, y: Float, s: Float, alpha: Float) {
+private fun DrawScope.drawWoodenRoadPost(
+    x: Float,
+    y: Float,
+    s: Float,
+    fogFactor: Float,
+    distFade: Float,
+    theme: TrackTheme,
+    sprites: WorldSpriteBundle?,
+    alpha: Float
+) {
     // Highway delineator post ~0.95m tall
-    val w = 15f * s
-    val h = 108f * s
+    val h = 112f * s
     drawOval(
-        color = Color(0x55000000).copy(alpha = 0.45f * alpha),
-        topLeft = Offset(x - 28f * s, y - 4f * s),
-        size = Size(32f * s, 9f * s)
+        color = Color(0x55000000).copy(alpha = (0.45f * distFade * (1f - fogFactor * 0.5f)).coerceIn(0f, 0.45f)),
+        topLeft = Offset(x - 30f * s, y - 4.5f * s),
+        size = Size(36f * s, 9.5f * s)
     )
+    val postBmp = sprites?.roadPost
+    if (postBmp != null) {
+        val aspect = postBmp.width.toFloat() / postBmp.height.toFloat().coerceAtLeast(1f)
+        val w = h * aspect
+        val dstW = w.roundToInt().coerceAtLeast(1)
+        val dstH = h.roundToInt().coerceAtLeast(1)
+        val filter = if (fogFactor > 0.05f) {
+            val tintCol = lerpColor(Color.White, Color(theme.fogColor), (fogFactor * 0.52f).coerceIn(0f, 0.55f))
+            ColorFilter.tint(tintCol, BlendMode.Modulate)
+        } else null
+        drawImage(
+            image = postBmp,
+            srcOffset = IntOffset.Zero,
+            srcSize = IntSize(postBmp.width, postBmp.height),
+            dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 2f * s).roundToInt()),
+            dstSize = IntSize(dstW, dstH),
+            alpha = distFade,
+            colorFilter = filter
+        )
+        return
+    }
+    val w = 15f * s
     drawRect(
         brush = Brush.horizontalGradient(
             colors = listOf(Color(0xFF5D4632), Color(0xFFA68B6B)),
@@ -828,8 +859,66 @@ private fun DrawScope.drawCurveChevronSign(
     )
 }
 
-private fun DrawScope.drawDetailedPalm(x: Float, y: Float, s: Float, seed: Int, alpha: Float) {
-    // Towering coastal palm ~7.2m crown height (~2.6x box truck height)
+private fun DrawScope.drawDetailedPalm(
+    x: Float,
+    y: Float,
+    s: Float,
+    seed: Int,
+    fogFactor: Float,
+    distFade: Float,
+    theme: TrackTheme,
+    sprites: WorldSpriteBundle?,
+    alpha: Float
+) {
+    // Towering coastal palm ~8.6m crown height
+    val totalH = 1040f * s
+    val palmBmp = sprites?.palmTree
+    if (palmBmp != null) {
+        val aspect = palmBmp.width.toFloat() / palmBmp.height.toFloat().coerceAtLeast(1f)
+        val totalW = totalH * aspect
+        val dstW = totalW.roundToInt().coerceAtLeast(1)
+        val dstH = totalH.roundToInt().coerceAtLeast(1)
+
+        if (s >= 0.08f) {
+            drawOval(
+                color = Color(0x660B140B).copy(alpha = ((1f - fogFactor * 0.6f) * distFade).coerceIn(0f, 0.50f)),
+                topLeft = Offset(x - totalW * 0.58f, y - 13f * s),
+                size = Size(totalW * 0.92f, 26f * s)
+            )
+        }
+        val filter = if (fogFactor > 0.05f) {
+            val tintCol = lerpColor(Color.White, Color(theme.fogColor), (fogFactor * 0.50f).coerceIn(0f, 0.54f))
+            ColorFilter.tint(tintCol, BlendMode.Modulate)
+        } else null
+        val flipX = (seed % 2 != 0)
+        if (flipX) {
+            withTransform({
+                scale(scaleX = -1f, scaleY = 1f, pivot = Offset(x, y))
+            }) {
+                drawImage(
+                    image = palmBmp,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(palmBmp.width, palmBmp.height),
+                    dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 6f * s).roundToInt()),
+                    dstSize = IntSize(dstW, dstH),
+                    alpha = distFade,
+                    colorFilter = filter
+                )
+            }
+        } else {
+            drawImage(
+                image = palmBmp,
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(palmBmp.width, palmBmp.height),
+                dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 6f * s).roundToInt()),
+                dstSize = IntSize(dstW, dstH),
+                alpha = distFade,
+                colorFilter = filter
+            )
+        }
+        return
+    }
+
     val trunkH = 820f * s
     val curveDir = if (seed % 2 == 0) 1f else -1f
     val crownX = x + curveDir * 78f * s
@@ -871,10 +960,48 @@ private fun DrawScope.drawDetailedPalm(x: Float, y: Float, s: Float, seed: Int, 
     }
 }
 
-private fun DrawScope.drawDetailedCactus(x: Float, y: Float, s: Float, alpha: Float) {
-    // Giant saguaro desert cactus ~3.8m tall (~2.6x rider height, taller than SUVs/vans)
+private fun DrawScope.drawDetailedCactus(
+    x: Float,
+    y: Float,
+    s: Float,
+    fogFactor: Float,
+    distFade: Float,
+    theme: TrackTheme,
+    sprites: WorldSpriteBundle?,
+    alpha: Float
+) {
+    // Giant saguaro desert cactus ~4.2m tall
+    val cH = 465f * s
+    val cactusBmp = sprites?.cactus
+    if (cactusBmp != null) {
+        val aspect = cactusBmp.width.toFloat() / cactusBmp.height.toFloat().coerceAtLeast(1f)
+        val cW = cH * aspect
+        val dstW = cW.roundToInt().coerceAtLeast(1)
+        val dstH = cH.roundToInt().coerceAtLeast(1)
+        if (s >= 0.08f) {
+            drawOval(
+                color = Color(0x5A2A1508).copy(alpha = ((1f - fogFactor * 0.6f) * distFade).coerceIn(0f, 0.50f)),
+                topLeft = Offset(x - cW * 0.72f, y - 10f * s),
+                size = Size(cW * 1.05f, 22f * s)
+            )
+        }
+        val filter = if (fogFactor > 0.05f) {
+            val tintCol = lerpColor(Color.White, Color(theme.fogColor), (fogFactor * 0.50f).coerceIn(0f, 0.54f))
+            ColorFilter.tint(tintCol, BlendMode.Modulate)
+        } else null
+        drawImage(
+            image = cactusBmp,
+            srcOffset = IntOffset.Zero,
+            srcSize = IntSize(cactusBmp.width, cactusBmp.height),
+            dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 4f * s).roundToInt()),
+            dstSize = IntSize(dstW, dstH),
+            alpha = distFade,
+            colorFilter = filter
+        )
+        return
+    }
+
     val cW = 54f * s
-    val cH = 430f * s
     drawOval(Color(0x44000000), Offset(x - 94f * s, y - 11f * s), Size(132f * s, 24f * s))
     val brush = Brush.horizontalGradient(
         colors = listOf(Color(0xFF2C4D27).copy(alpha = alpha), Color(0xFF5D8A47).copy(alpha = alpha)),
@@ -888,25 +1015,160 @@ private fun DrawScope.drawDetailedCactus(x: Float, y: Float, s: Float, alpha: Fl
     drawRoundRect(Color(0xFF527F3F).copy(alpha = alpha), Offset(x + 52f * s, y - cH * 0.74f), Size(38f * s, 92f * s), CornerRadius(18f * s, 18f * s))
 }
 
-private fun DrawScope.drawNeonGantry(x: Float, y: Float, s: Float, roadHalfW: Float, seed: Int) {
-    // Pillars anchored right outside the gravel shoulder (±1.44 * roadHalfW) matching engine colliders
+private fun DrawScope.drawNeonGantry(
+    x: Float,
+    y: Float,
+    s: Float,
+    roadHalfW: Float,
+    seed: Int,
+    fogFactor: Float,
+    distFade: Float
+) {
+    // Express highway steel truss gantry with dual pillars outside the shoulder (±1.44 * roadHalfW)
     val halfSpan = (roadHalfW * 1.44f).coerceAtLeast(180f * s)
-    val postW = 24f * s
-    val postH = 440f * s
-    val beamH = 48f * s
+    val postW = 26f * s
+    val postH = 445f * s
+    val beamH = 54f * s
+    val topY = y - postH
+    val fade = ((1f - fogFactor * 0.42f) * distFade).coerceIn(0f, 1f)
+    if (fade <= 0.03f) return
 
-    drawRect(Color(0xFF263238), Offset(x - halfSpan - postW * 0.5f, y - postH), Size(postW, postH))
-    drawRect(Color(0xFF263238), Offset(x + halfSpan - postW * 0.5f, y - postH), Size(postW, postH))
-    drawRect(Color(0xFF1C262B), Offset(x - halfSpan - postW * 0.5f, y - postH), Size(halfSpan * 2f + postW, beamH))
+    val steelDark = Color(0xFF1A232B).copy(alpha = fade)
+    val steelMid = Color(0xFF33434E).copy(alpha = fade)
+    val steelHighlight = Color(0xFF5C7280).copy(alpha = fade * 0.75f)
+    val accent = if (seed % 2 == 0) Color(0xFF00E5FF) else Color(0xFFFF1E8A)
+    val secondaryAccent = if (seed % 2 == 0) Color(0xFFFF1E8A) else Color(0xFF00E5FF)
 
-    val accent = if (seed % 2 == 0) Color(0xFF00E5FF) else Color(0xFFFF007F)
-    drawRect(accent.copy(alpha = 0.25f), Offset(x - halfSpan * 0.65f, y - postH - 18f * s), Size(halfSpan * 1.3f, beamH + 30f * s))
-    drawRect(Color(0xFF0B1420), Offset(x - halfSpan * 0.55f, y - postH - 9f * s), Size(halfSpan * 1.1f, beamH + 14f * s))
-    drawRect(accent, Offset(x - halfSpan * 0.55f, y - postH - 9f * s), Size(halfSpan * 1.1f, 6f * s))
-    drawRect(accent, Offset(x - halfSpan * 0.55f, y - postH + beamH), Size(halfSpan * 1.1f, 6f * s))
+    // Soft wet-asphalt reflection bloom cast across the highway beneath the neon gantry
+    if (s >= 0.09f) {
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(accent.copy(alpha = 0.24f * fade), accent.copy(alpha = 0.06f * fade), Color.Transparent),
+                center = Offset(x, y - 4f * s),
+                radius = halfSpan * 0.85f
+            ),
+            topLeft = Offset(x - halfSpan * 0.85f, y - 24f * s),
+            size = Size(halfSpan * 1.70f, 44f * s)
+        )
+    }
+
+    // Twin vertical steel truss columns with concrete footings & metallic sheen
+    val leftColX = x - halfSpan
+    val rightColX = x + halfSpan
+    for (colX in floatArrayOf(leftColX, rightColX)) {
+        drawRect(Color(0xFF10161C).copy(alpha = fade), Offset(colX - postW * 0.72f, y - 22f * s), Size(postW * 1.44f, 22f * s))
+        drawRect(steelDark, Offset(colX - postW * 0.5f, topY), Size(postW, postH))
+        drawRect(steelHighlight, Offset(colX - postW * 0.36f, topY), Size(postW * 0.22f, postH))
+        // Diagonal lattice braces on columns when close enough
+        if (s >= 0.14f) {
+            val strutW = (2.2f * s).coerceAtLeast(1f)
+            val segs = 6
+            val stepH = postH / segs
+            for (i in 0 until segs) {
+                val y0 = topY + i * stepH
+                val y1 = y0 + stepH
+                drawLine(steelMid, Offset(colX - postW * 0.45f, y0), Offset(colX + postW * 0.45f, y1), strokeWidth = strutW)
+                drawLine(steelMid, Offset(colX + postW * 0.45f, y0), Offset(colX - postW * 0.45f, y1), strokeWidth = strutW)
+            }
+        }
+    }
+
+    // Overhead horizontal steel truss bridge (top & bottom chords + cross-bracing)
+    val spanW = halfSpan * 2f + postW
+    val spanLeft = leftColX - postW * 0.5f
+    drawRect(steelDark, Offset(spanLeft, topY), Size(spanW, 9f * s))
+    drawRect(steelDark, Offset(spanLeft, topY + beamH - 9f * s), Size(spanW, 9f * s))
+    drawRect(steelHighlight, Offset(spanLeft, topY + 2f * s), Size(spanW, 3f * s))
+    if (s >= 0.12f) {
+        val trussCount = 10
+        val cellW = spanW / trussCount
+        val strutW = (2.0f * s).coerceAtLeast(1f)
+        for (i in 0 until trussCount) {
+            val cx0 = spanLeft + i * cellW
+            val cx1 = cx0 + cellW
+            drawLine(steelMid, Offset(cx0, topY + 6f * s), Offset(cx1, topY + beamH - 6f * s), strokeWidth = strutW)
+            drawLine(steelMid, Offset(cx1, topY + 6f * s), Offset(cx0, topY + beamH - 6f * s), strokeWidth = strutW)
+        }
+    }
+
+    // Glowing overhead Tokyo Expressway neon display box with soft outer aura
+    val signW = halfSpan * 1.18f
+    val signH = beamH + 22f * s
+    val signLeft = x - signW * 0.5f
+    val signTop = topY - 12f * s
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(accent.copy(alpha = 0.38f * fade), accent.copy(alpha = 0.10f * fade), Color.Transparent),
+            center = Offset(x, signTop + signH * 0.5f),
+            radius = signW * 0.72f
+        ),
+        topLeft = Offset(signLeft - 24f * s, signTop - 22f * s),
+        size = Size(signW + 48f * s, signH + 44f * s)
+    )
+    drawRect(Color(0xFF070E18).copy(alpha = fade), Offset(signLeft, signTop), Size(signW, signH))
+    drawRect(accent.copy(alpha = fade), Offset(signLeft, signTop), Size(signW, 5.5f * s))
+    drawRect(accent.copy(alpha = fade), Offset(signLeft, signTop + signH - 5.5f * s), Size(signW, 5.5f * s))
+    // Express lane glowing indicator chevrons / bars inside the sign panel
+    val barY = signTop + signH * 0.34f
+    drawRect(Color(0xFFE0F7FA).copy(alpha = 0.90f * fade), Offset(signLeft + signW * 0.12f, barY), Size(signW * 0.42f, 9f * s))
+    drawRect(secondaryAccent.copy(alpha = 0.92f * fade), Offset(signLeft + signW * 0.62f, barY), Size(signW * 0.26f, 9f * s))
+    drawRect(accent.copy(alpha = 0.55f * fade), Offset(signLeft + signW * 0.12f, barY + 16f * s), Size(signW * 0.76f, 5f * s))
 }
 
-private fun DrawScope.drawDetailedBillboard(x: Float, y: Float, s: Float, isNitro: Boolean, isNight: Boolean) {
+private fun DrawScope.drawDetailedBillboard(
+    x: Float,
+    y: Float,
+    s: Float,
+    isNitro: Boolean,
+    fogFactor: Float,
+    distFade: Float,
+    theme: TrackTheme,
+    sprites: WorldSpriteBundle?
+) {
+    val bmp = if (isNitro) sprites?.billboardNitro else sprites?.billboardRash
+    val isNight = theme.isNight
+    if (bmp != null) {
+        val totalW = 420f * s
+        val aspect = bmp.height.toFloat() / bmp.width.toFloat().coerceAtLeast(1f)
+        val totalH = totalW * aspect
+        val dstW = totalW.roundToInt().coerceAtLeast(1)
+        val dstH = totalH.roundToInt().coerceAtLeast(1)
+
+        if (s >= 0.08f) {
+            drawOval(
+                color = Color(0x5A0A0D10).copy(alpha = ((1f - fogFactor * 0.6f) * distFade).coerceIn(0f, 0.48f)),
+                topLeft = Offset(x - totalW * 0.55f, y - 9f * s),
+                size = Size(totalW * 0.96f, 19f * s)
+            )
+        }
+        if (isNight) {
+            val accent = if (isNitro) Color(0xFF00E5FF) else Color(0xFFFF6D00)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(accent.copy(alpha = 0.28f * distFade), accent.copy(alpha = 0.06f * distFade), Color.Transparent),
+                    center = Offset(x, y - totalH * 0.66f),
+                    radius = totalW * 0.68f
+                ),
+                radius = totalW * 0.68f,
+                center = Offset(x, y - totalH * 0.66f)
+            )
+        }
+        val filter = if (fogFactor > 0.05f) {
+            val tintCol = lerpColor(Color.White, Color(theme.fogColor), (fogFactor * 0.48f).coerceIn(0f, 0.52f))
+            ColorFilter.tint(tintCol, BlendMode.Modulate)
+        } else null
+        drawImage(
+            image = bmp,
+            srcOffset = IntOffset.Zero,
+            srcSize = IntSize(bmp.width, bmp.height),
+            dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 4f * s).roundToInt()),
+            dstSize = IntSize(dstW, dstH),
+            alpha = distFade,
+            colorFilter = filter
+        )
+        return
+    }
+
     val bW = 300f * s
     val bH = 150f * s
     val poleH = 155f * s
@@ -925,10 +1187,95 @@ private fun DrawScope.drawDetailedBillboard(x: Float, y: Float, s: Float, isNitr
     drawRect(Color(0xFFE0E0E0), Offset(x - bW * 0.24f, y - poleH - bH * 0.34f), Size(bW * 0.48f, 12f * s))
 }
 
-private fun DrawScope.drawDetailedStreetLamp(x: Float, y: Float, s: Float, isNight: Boolean) {
-    // Highway streetlight ~4.3m tall (~3.0x rider)
+private fun DrawScope.drawDetailedStreetLamp(
+    x: Float,
+    y: Float,
+    s: Float,
+    fogFactor: Float,
+    distFade: Float,
+    theme: TrackTheme,
+    sprites: WorldSpriteBundle?,
+    onRightSide: Boolean = false
+) {
+    // Highway cobra-head streetlight ~4.6m tall; overhangs toward road from both sides
+    val lH = 515f * s
+    val isNight = theme.isNight
+    val lampBmp = sprites?.streetLamp
+    if (lampBmp != null) {
+        val aspect = lampBmp.width.toFloat() / lampBmp.height.toFloat().coerceAtLeast(1f)
+        val lW = lH * aspect
+        val dstW = lW.roundToInt().coerceAtLeast(1)
+        val dstH = lH.roundToInt().coerceAtLeast(1)
+        // Base of pole in sprite is at ~26% from left edge -> anchor pole base right at x
+        val baseOffsetX = lW * 0.26f
+        val headOffsetX = if (onRightSide) -(lW * 0.56f) else (lW * 0.56f)
+        val headY = y - lH * 0.94f
+
+        if (isNight) {
+            val glowAlpha = ((1f - fogFactor * 0.5f) * distFade).coerceIn(0f, 1f)
+            // Soft luminaire halo + warm downward light pool on wet asphalt
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xCCFFF8C4).copy(alpha = glowAlpha), Color(0x44FFD54F).copy(alpha = glowAlpha), Color.Transparent),
+                    center = Offset(x + headOffsetX, headY),
+                    radius = 128f * s
+                ),
+                radius = 128f * s,
+                center = Offset(x + headOffsetX, headY)
+            )
+            if (s >= 0.11f) {
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x38FFE082).copy(alpha = glowAlpha), Color.Transparent),
+                        center = Offset(x + headOffsetX, y - 4f * s),
+                        radius = 140f * s
+                    ),
+                    topLeft = Offset(x + headOffsetX - 140f * s, y - 24f * s),
+                    size = Size(280f * s, 44f * s)
+                )
+            }
+        } else if (s >= 0.08f) {
+            drawOval(
+                color = Color(0x520B0E12).copy(alpha = ((1f - fogFactor * 0.6f) * distFade).coerceIn(0f, 0.45f)),
+                topLeft = Offset(x - 62f * s, y - 5f * s),
+                size = Size(72f * s, 11f * s)
+            )
+        }
+
+        val filter = if (fogFactor > 0.05f) {
+            val tintCol = lerpColor(Color.White, Color(theme.fogColor), (fogFactor * 0.50f).coerceIn(0f, 0.54f))
+            ColorFilter.tint(tintCol, BlendMode.Modulate)
+        } else null
+
+        if (onRightSide) {
+            withTransform({
+                scale(scaleX = -1f, scaleY = 1f, pivot = Offset(x, y))
+            }) {
+                drawImage(
+                    image = lampBmp,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(lampBmp.width, lampBmp.height),
+                    dstOffset = IntOffset((x - baseOffsetX).roundToInt(), (y - dstH + 4f * s).roundToInt()),
+                    dstSize = IntSize(dstW, dstH),
+                    alpha = distFade,
+                    colorFilter = filter
+                )
+            }
+        } else {
+            drawImage(
+                image = lampBmp,
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(lampBmp.width, lampBmp.height),
+                dstOffset = IntOffset((x - baseOffsetX).roundToInt(), (y - dstH + 4f * s).roundToInt()),
+                dstSize = IntSize(dstW, dstH),
+                alpha = distFade,
+                colorFilter = filter
+            )
+        }
+        return
+    }
+
     val lW = 14f * s
-    val lH = 490f * s
     drawRect(Color(0xFF546E7A), Offset(x - lW * 0.5f, y - lH), Size(lW, lH))
     drawLine(
         color = Color(0xFF78909C),

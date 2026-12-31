@@ -179,7 +179,20 @@ data class WorldSpriteBundle(
     val carTaxiRearMidNearSheet: SpriteSheetStrip? = null,
     val carTaxiFrontMidNearSheet: SpriteSheetStrip? = null,
     val carPoliceRearMidNearSheet: SpriteSheetStrip? = null,
-    val carPoliceFrontMidNearSheet: SpriteSheetStrip? = null
+    val carPoliceFrontMidNearSheet: SpriteSheetStrip? = null,
+    // Tier 1 & Tier 2 HD scenery props, front-facing mirror bikers, ground textures & animated VFX sheets
+    val palmTree: ImageBitmap? = null,
+    val cactus: ImageBitmap? = null,
+    val billboardRash: ImageBitmap? = null,
+    val billboardNitro: ImageBitmap? = null,
+    val streetLamp: ImageBitmap? = null,
+    val roadPost: ImageBitmap? = null,
+    val mirrorBikerRival: ImageBitmap? = null,
+    val mirrorBikerPolice: ImageBitmap? = null,
+    val grassTexture: ImageBitmap? = null,
+    val sandTexture: ImageBitmap? = null,
+    val nitroFlameSheet: SpriteSheetStrip? = null,
+    val sparkBurstSheet: SpriteSheetStrip? = null
 )
 
 /**
@@ -501,7 +514,23 @@ internal object WorldSpriteCache {
         carTaxiRearMidNearSheet = loadStrip(res, R.drawable.img_sheet_car_taxi_rear_midnear, 6, 4, 35f, true),
         carTaxiFrontMidNearSheet = loadStrip(res, R.drawable.img_sheet_car_taxi_front_midnear, 6, 4, 35f, true),
         carPoliceRearMidNearSheet = loadStrip(res, R.drawable.img_sheet_car_police_rear_midnear, 6, 4, 35f, true),
-        carPoliceFrontMidNearSheet = loadStrip(res, R.drawable.img_sheet_car_police_front_midnear, 6, 4, 35f, true)
+        carPoliceFrontMidNearSheet = loadStrip(res, R.drawable.img_sheet_car_police_front_midnear, 6, 4, 35f, true),
+        palmTree = decodeNodpi(res, R.drawable.img_sprite_palm_tree),
+        cactus = decodeNodpi(res, R.drawable.img_sprite_cactus),
+        billboardRash = decodeNodpi(res, R.drawable.img_sprite_billboard_rash),
+        billboardNitro = decodeNodpi(res, R.drawable.img_sprite_billboard_nitro),
+        streetLamp = decodeNodpi(res, R.drawable.img_sprite_street_lamp),
+        roadPost = decodeNodpi(res, R.drawable.img_sprite_road_post),
+        mirrorBikerRival = decodeNodpi(res, R.drawable.img_sprite_mirror_biker_rival),
+        mirrorBikerPolice = decodeNodpi(res, R.drawable.img_sprite_mirror_biker_police),
+        grassTexture = decodeNodpi(res, R.drawable.img_tex_grass),
+        sandTexture = decodeNodpi(res, R.drawable.img_tex_sand),
+        nitroFlameSheet = decodeNodpi(res, R.drawable.img_sheet_nitro_flame).let { bmp ->
+            SpriteSheetStrip(bitmap = bmp, frameCount = 4, frameWidth = bmp.width / 4, frameHeight = bmp.height)
+        },
+        sparkBurstSheet = decodeNodpi(res, R.drawable.img_sheet_spark_burst).let { bmp ->
+            SpriteSheetStrip(bitmap = bmp, frameCount = 4, frameWidth = bmp.width / 4, frameHeight = bmp.height)
+        }
     )
 
     /**

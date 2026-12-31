@@ -30,6 +30,7 @@ import com.example.R
 import com.example.engine.TrackGenerator
 import com.example.game.RoadRashGameEngine
 import com.example.model.Biker
+import com.example.model.CombatAction
 import com.example.model.CrossingObstacleType
 import com.example.model.RoadSegment
 import com.example.model.SceneryType
@@ -107,6 +108,26 @@ fun Retro3DCanvas(
     }
     val asphaltTextureBrush = remember(asphaltShader) { asphaltShader?.let { ShaderBrush(it) } }
     val asphaltMatrix = remember { Matrix() }
+    val grassShader = remember(sprites?.grassTexture) {
+        sprites?.grassTexture?.let { tex ->
+            ImageShader(image = tex, tileModeX = TileMode.Repeated, tileModeY = TileMode.Repeated)
+        }
+    }
+    val grassTextureBrush = remember(grassShader) { grassShader?.let { ShaderBrush(it) } }
+    val sandShader = remember(sprites?.sandTexture) {
+        sprites?.sandTexture?.let { tex ->
+            ImageShader(image = tex, tileModeX = TileMode.Repeated, tileModeY = TileMode.Repeated)
+        }
+    }
+    val sandTextureBrush = remember(sandShader) { sandShader?.let { ShaderBrush(it) } }
+    val groundMatrix = remember { Matrix() }
+
+    // Zero-allocation persistent tire skidmarks ring buffer (world Z, road X, alpha strength)
+    val maxSkidMarks = 48
+    val skidZ = remember(gameEngine) { FloatArray(maxSkidMarks) { -1f } }
+    val skidX = remember(gameEngine) { FloatArray(maxSkidMarks) }
+    val skidStrength = remember(gameEngine) { FloatArray(maxSkidMarks) }
+    val skidState = remember(gameEngine) { floatArrayOf(0f, -999f) } // [0]=headIdx, [1]=lastRecordedZ
 
     val drawDistance = 64
     val actorMaxSegs = 50
@@ -157,12 +178,48 @@ fun Retro3DCanvas(
         val theme = gameEngine.theme
         val fogColor = Color(theme.fogColor)
 
-        // Scroll seamless granular asphalt texture toward the viewer in sync with bike speed
+        // Scroll seamless granular asphalt & biome off-road ground textures in sync with bike speed
         val texScrollY = (player.z * 0.55f) % loadedSprites.asphaltTexture.height.toFloat()
         asphaltMatrix.reset()
         asphaltMatrix.setScale(0.42f, 0.34f)
         asphaltMatrix.postTranslate(-player.x * 90f, texScrollY)
         loadedAsphaltShader.setLocalMatrix(asphaltMatrix)
+
+        val activeGroundShader = when (theme) {
+            TrackTheme.ALPINE_VALLEY, TrackTheme.PACIFIC_COAST -> grassShader
+            TrackTheme.DESERT_CANYON -> sandShader
+            TrackTheme.NEON_TOKYO -> null
+        }
+        val activeGroundBrush = when (theme) {
+            TrackTheme.ALPINE_VALLEY, TrackTheme.PACIFIC_COAST -> grassTextureBrush
+            TrackTheme.DESERT_CANYON -> sandTextureBrush
+            TrackTheme.NEON_TOKYO -> loadedAsphaltBrush
+        }
+        if (activeGroundShader != null) {
+            val groundTexH = (if (theme == TrackTheme.DESERT_CANYON) loadedSprites.sandTexture?.height else loadedSprites.grassTexture?.height)
+                ?.toFloat()?.coerceAtLeast(64f) ?: 512f
+            val groundScrollY = (player.z * 0.48f) % groundTexH
+            groundMatrix.reset()
+            groundMatrix.setScale(0.56f, 0.40f)
+            groundMatrix.postTranslate(-player.x * 78f, groundScrollY)
+            activeGroundShader.setLocalMatrix(groundMatrix)
+        }
+
+        // Record persistent rubber skidmarks on hard braking, extreme cornering, or combat shove
+        val isHardSkid = player.combatAction != CombatAction.WIPEOUT &&
+            player.airborneHeight < 0.05f &&
+            abs(player.x) < 0.96f &&
+            ((player.isBraking && player.speed > 55f) ||
+                (abs(player.lean) > 0.86f && player.speed > 135f) ||
+                (player.combatAction == CombatAction.HIT_STAGGER && player.speed > 45f))
+        if (isHardSkid && (player.z - skidState[1] >= 12f || player.z < skidState[1])) {
+            val idx = skidState[0].toInt() % maxSkidMarks
+            skidZ[idx] = player.z
+            skidX[idx] = player.x
+            skidStrength[idx] = if (player.isBraking) 0.56f else 0.42f
+            skidState[0] = ((idx + 1) % maxSkidMarks).toFloat()
+            skidState[1] = player.z
+        }
 
         val cameraOffsetZ = 220f
         val cameraZ = player.z - cameraOffsetZ
@@ -208,6 +265,12 @@ fun Retro3DCanvas(
         val shakeRollDeg = if (gameEngine.cameraShake > 0.22f) {
             sin(animTime * 47f) * (gameEngine.cameraShake * 1.45f)
         } else 0f
+        // Smooth OutRun-style subtle horizon corner banking synced to speed, lean, and road curvature
+        val speedBankWeight = ((player.speed - 25f) / 140f).coerceIn(0f, 1f)
+        val cornerBankDeg = if (player.combatAction != CombatAction.WIPEOUT) {
+            ((-player.lean * 1.35f) - (baseSegment.curve * 0.36f)).coerceIn(-2.2f, 2.2f) * speedBankWeight
+        } else 0f
+        val totalRollDeg = shakeRollDeg + cornerBankDeg
         val nitroFovKick = if (player.isNitroActive && player.speed > 60f) 0.026f else 0f
         val zoomPunchScale = 1f + gameEngine.cameraZoomPunch * 0.095f + nitroFovKick
 
@@ -216,8 +279,8 @@ fun Retro3DCanvas(
             if (zoomPunchScale > 1.001f) {
                 scale(scaleX = zoomPunchScale, scaleY = zoomPunchScale, pivot = Offset(halfW, viewHeight * 0.62f))
             }
-            if (shakeRollDeg != 0f) {
-                rotate(degrees = shakeRollDeg, pivot = Offset(halfW, viewHeight * 0.55f))
+            if (abs(totalRollDeg) > 0.04f) {
+                rotate(degrees = totalRollDeg, pivot = Offset(halfW, viewHeight * 0.55f))
             }
         }) {
             // 1. Photorealistic Parallax Mountain/Skyline Backdrop
@@ -322,12 +385,25 @@ fun Retro3DCanvas(
                     fogRatio * 0.42f
                 )
 
-                // Rolling meadow / terrain band
+                // Rolling meadow / desert / urban terrain band + seamless ground texture shader
+                val bandH = (bottomY - topY) + 1.8f
                 drawRect(
                     color = groundCol,
                     topLeft = Offset(0f, topY - 0.5f),
-                    size = Size(width, (bottomY - topY) + 1.8f)
+                    size = Size(width, bandH)
                 )
+                if (n < 44 && activeGroundBrush != null) {
+                    val gTexStrength = if (theme == TrackTheme.NEON_TOKYO) 0.22f else 0.42f
+                    val gTexAlpha = (gTexStrength * (1f - fogRatio * 1.28f)).coerceIn(0f, gTexStrength)
+                    if (gTexAlpha > 0.02f) {
+                        drawRect(
+                            brush = activeGroundBrush,
+                            topLeft = Offset(0f, topY - 0.5f),
+                            size = Size(width, bandH),
+                            alpha = gTexAlpha
+                        )
+                    }
+                }
 
                 // Natural dirt/gravel embankment shoulder
                 val dirtW1 = w1 * 1.38f
@@ -353,6 +429,38 @@ fun Retro3DCanvas(
                     val texAlpha = (0.36f * (1f - fogRatio * 1.25f)).coerceIn(0f, 0.38f)
                     if (texAlpha > 0.02f) {
                         drawPath(scratchPath, brush = loadedAsphaltBrush, alpha = texAlpha)
+                    }
+                }
+
+                // Neon Tokyo wet-asphalt shimmering specular reflection ribbons along lane flanks
+                if (theme == TrackTheme.NEON_TOKYO && n in 1..34) {
+                    val shimmer = (0.5f + 0.5f * sin(segIdx * 0.72f + animTime * 2.4f))
+                    val specAlpha = ((0.14f + shimmer * 0.10f) * (1f - fogRatio * 1.35f)).coerceIn(0f, 0.22f)
+                    if (specAlpha > 0.02f) {
+                        val neonLeftCol = (if ((segIdx / 3) % 2 == 0) Color(0xFF00E5FF) else Color(0xFFFF1E8A)).copy(alpha = specAlpha)
+                        val neonRightCol = (if ((segIdx / 3) % 2 == 0) Color(0xFFFF1E8A) else Color(0xFFFFD54F)).copy(alpha = specAlpha)
+                        val sw1 = w1 * 0.14f
+                        val sw2 = w2 * 0.14f
+                        val slx1 = x1 - w1 * 0.68f
+                        val slx2 = x2 - w2 * 0.68f
+                        drawTrapezoid(
+                            scratchPath,
+                            slx1 - sw1, bottomY + 0.8f,
+                            slx2 - sw2, topY - 0.3f,
+                            slx2 + sw2, topY - 0.3f,
+                            slx1 + sw1, bottomY + 0.8f,
+                            neonLeftCol
+                        )
+                        val srx1 = x1 + w1 * 0.68f
+                        val srx2 = x2 + w2 * 0.68f
+                        drawTrapezoid(
+                            scratchPath,
+                            srx1 - sw1, bottomY + 0.8f,
+                            srx2 - sw2, topY - 0.3f,
+                            srx2 + sw2, topY - 0.3f,
+                            srx1 + sw1, bottomY + 0.8f,
+                            neonRightCol
+                        )
                     }
                 }
 
@@ -452,6 +560,36 @@ fun Retro3DCanvas(
                 maxY = topY
             }
             segClipY[drawDistance] = maxY
+
+            // 3.25 Project persistent rubber tire skidmarks onto asphalt (zero per-frame heap allocations)
+            val baseWorldZ = (baseSegmentIndex - 1) * segLength
+            for (k in 0 until maxSkidMarks) {
+                val z1 = skidZ[k]
+                if (z1 <= 0f) continue
+                val relSegF = (z1 - baseWorldZ) / segLength
+                if (relSegF < 0.05f || relSegF >= (drawDistance - 2).toFloat()) continue
+                val segI = relSegF.toInt()
+                val frac = relSegF - segI
+                val ptA = projectedPoints[segI]
+                val ptB = projectedPoints[segI + 1]
+                if (!ptA.valid || !ptB.valid) continue
+                val sy = lerpFloat(ptA.y, ptB.y, frac)
+                if (sy > segClipY[segI] || sy <= horizonY + 2f) continue
+                val sxCenter = lerpFloat(ptA.x, ptB.x, frac)
+                val swRoad = lerpFloat(ptA.w, ptB.w, frac)
+                val skidScreenX = sxCenter + skidX[k] * swRoad
+                val skidHalfW = (swRoad * 0.022f).coerceIn(1.5f, 7.5f)
+                val skidH = ((ptA.y - ptB.y).coerceAtLeast(1.5f) * 0.65f).coerceIn(2f, 16f)
+                val fogFade = (1f - (relSegF / drawDistance.toFloat()) * 1.45f).coerceIn(0f, 1f)
+                val a = (skidStrength[k] * fogFade).coerceIn(0f, 0.55f)
+                if (a > 0.03f) {
+                    drawRect(
+                        color = Color(0xFF0A0B0D).copy(alpha = a),
+                        topLeft = Offset(skidScreenX - skidHalfW, sy - skidH * 0.5f),
+                        size = Size(skidHalfW * 2f, skidH)
+                    )
+                }
+            }
 
             // 3.5 Render Multi-Segment Rainwater Puddles via 8-slice analytical world-Z perspective (symmetric & distortion-free at bottom edge)
             if (theme.hasPuddles) {
@@ -1052,10 +1190,33 @@ fun Retro3DCanvas(
                 }
             }
 
-            // 8. Rain Streaks Atmosphere on Tokyo Midnight Expressway
+            // 8. Rain Streaks & Asphalt Splash Glints on Tokyo Midnight Expressway
             if (theme == TrackTheme.NEON_TOKYO) {
-                drawRainOverlay(width, viewHeight, animTime)
+                drawRainOverlay(width, viewHeight, horizonY, animTime)
             }
+
+            // 8.5 Subtle Biome Atmospheric Color-Grading Veil unifying sky, props, cars & bikes
+            val gradeTop = when (theme) {
+                TrackTheme.ALPINE_VALLEY -> Color(0x0B7EC8E3)
+                TrackTheme.PACIFIC_COAST -> Color(0x0DFFE0A3)
+                TrackTheme.DESERT_CANYON -> Color(0x14FF9E44)
+                TrackTheme.NEON_TOKYO -> Color(0x1400B8D4)
+            }
+            val gradeBottom = when (theme) {
+                TrackTheme.ALPINE_VALLEY -> Color(0x061B3A4B)
+                TrackTheme.PACIFIC_COAST -> Color(0x080077B6)
+                TrackTheme.DESERT_CANYON -> Color(0x0E7A2E0D)
+                TrackTheme.NEON_TOKYO -> Color(0x12D500F9)
+            }
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(gradeTop, Color.Transparent, gradeBottom),
+                    startY = 0f,
+                    endY = viewHeight
+                ),
+                topLeft = Offset.Zero,
+                size = Size(width, viewHeight)
+            )
         }
 
         // 9. Fatal Crash Screen FX (Pulsing Crimson Vignette + Crisp Impact Flash)
@@ -1562,17 +1723,45 @@ private fun DrawScope.drawCheckeredRoadLine(
     }
 }
 
-private fun DrawScope.drawRainOverlay(width: Float, height: Float, animTime: Float) {
-    val dropCount = 30
+private fun DrawScope.drawRainOverlay(width: Float, height: Float, horizonY: Float, animTime: Float) {
+    // 1. Two-depth rain streaks (distant fine mist + foreground crisp drops)
+    val dropCount = 38
     for (i in 0 until dropCount) {
-        val rx = ((i * 97.3f + animTime * 190f) % width)
-        val ry = ((i * 131.7f + animTime * 950f) % height)
+        val near = (i % 3 == 0)
+        val speedY = if (near) 1180f else 820f
+        val speedX = if (near) 220f else 155f
+        val rx = ((i * 97.3f + animTime * speedX) % width)
+        val ry = ((i * 131.7f + animTime * speedY) % height)
+        val lenY = if (near) 32f else 20f
+        val lenX = if (near) -6.5f else -4.0f
         drawLine(
-            color = Color(0x44AEEBFF),
+            color = if (near) Color(0x52C8F4FF) else Color(0x30AEEBFF),
             start = Offset(rx, ry),
-            end = Offset(rx - 5f, ry + 26f),
-            strokeWidth = 1.4f
+            end = Offset(rx + lenX, ry + lenY),
+            strokeWidth = if (near) 1.6f else 1.1f
         )
+    }
+
+    // 2. Subtle raindrop splash glints on wet asphalt below horizon
+    val roadSpan = (height - horizonY).coerceAtLeast(40f)
+    val splashCount = 14
+    for (i in 0 until splashCount) {
+        val phase = (animTime * 3.1f + i * 0.37f) % 1f
+        val depthT = ((i * 0.29f + 0.14f) % 0.85f) + 0.12f
+        val sy = horizonY + roadSpan * (depthT * depthT)
+        val spread = width * (0.14f + depthT * 0.36f)
+        val sx = width * 0.5f + sin(i * 4.7f + (animTime * 0.6f).toInt() * 1.9f) * spread
+        val rW = (3.5f + phase * 7.5f) * (0.4f + depthT * 0.8f)
+        val rH = rW * 0.28f
+        val a = ((1f - phase) * 0.38f * depthT).coerceIn(0f, 0.36f)
+        if (a > 0.03f) {
+            drawOval(
+                color = Color(0xFFC8F6FF).copy(alpha = a),
+                topLeft = Offset(sx - rW * 0.5f, sy - rH * 0.5f),
+                size = Size(rW, rH),
+                style = Stroke(width = 1.0f)
+            )
+        }
     }
 }
 

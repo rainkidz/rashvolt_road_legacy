@@ -294,6 +294,7 @@ fun ActiveRaceScreen(
                         isPaused = true
                     }
                 },
+                sprites = sprites,
                 modifier = Modifier.fillMaxSize()
             )
 
