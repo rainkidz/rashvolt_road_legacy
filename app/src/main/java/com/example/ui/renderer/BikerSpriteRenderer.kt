@@ -22,6 +22,7 @@ import com.example.model.Biker
 import com.example.model.CombatAction
 import com.example.model.CrashType
 import com.example.model.HitReactionType
+import com.example.model.TrackTheme
 import com.example.model.WeaponType
 import com.example.ui.bikerAvailableLiftPx
 import com.example.ui.visualAirborneLiftPx
@@ -326,7 +327,8 @@ fun DrawScope.drawDetailedBikerSprite(
     vanishingX: Float = x,
     horizonY: Float = 0f,
     roadCurve: Float = 0f,
-    isNight: Boolean = false
+    isNight: Boolean = false,
+    theme: TrackTheme = TrackTheme.ALPINE_VALLEY
 ) {
     if (distanceAlpha <= 0.02f || scale < 0.016f) return
     val s = scale.coerceIn(0.014f, 3.0f)
@@ -609,7 +611,8 @@ fun DrawScope.drawDetailedBikerSprite(
                 sheetKind = motion.sheetKind,
                 frameIndex = motion.frameIndex,
                 groundY = y,
-                horizonY = horizonY
+                horizonY = horizonY,
+                theme = theme
             )
             if (!isFarDistant || biker.combatAction != CombatAction.NONE) {
                 drawCombatActionFx(biker, pose, renderS, sprites)
@@ -953,7 +956,8 @@ private fun DrawScope.drawHdSpriteBiker(
     sheetKind: BikerSheetKind = BikerSheetKind.NONE,
     frameIndex: Int = 0,
     groundY: Float = 0f,
-    horizonY: Float = 0f
+    horizonY: Float = 0f,
+    theme: TrackTheme = TrackTheme.ALPINE_VALLEY
 ) {
     val sheet = when (sheetKind) {
         BikerSheetKind.LEAN -> resolveBikerLeanSheet(sprites, biker, isSelf)
@@ -1085,7 +1089,7 @@ private fun DrawScope.drawHdSpriteBiker(
     val relightHighlight = if (flipX) 0.24f else 0.14f
     val relightShadow = if (flipX) 0.28f else 0.16f
 
-    // Dynamic Neon Tokyo overhead specular rim-light pulse as bike passes beneath streetlamps & neon gantries
+    // Dynamic Neon Tokyo overhead specular rim-light pulse + biome-matched ground-bounce fill (Three-Point Lighting)
     val dynamicRimTint = if (isNight && !isFarDistant) {
         val gantryWave = sin(biker.z * 0.022f)
         when {
@@ -1094,25 +1098,40 @@ private fun DrawScope.drawHdSpriteBiker(
             else -> Color(0xFFB8D8FF)
         }
     } else null
+    val biomeBounceFill = when (theme) {
+        TrackTheme.ALPINE_VALLEY -> Color(0xFF7EA67E)
+        TrackTheme.PACIFIC_COAST -> Color(0xFF8AC8D8)
+        TrackTheme.DESERT_CANYON -> Color(0xFFD89460)
+        TrackTheme.NEON_TOKYO -> if (dynamicRimTint != null) dynamicRimTint else Color(0xFF2888A8)
+    }
 
     val availableLiftPx = bikerAvailableLiftPx(groundY, horizonY, (targetH - groundPinOffsetY).coerceAtLeast(0f))
     val airborneLiftY = if (biker.airborneHeight > 0.01f) {
         -visualAirborneLiftPx(biker.airborneHeight, 62f * s, availableLiftPx)
     } else 0f
 
-    // Dual-layer grounding: tight dark Contact AO directly beneath rear tire + sun-angle projected silhouette shadow
-    if (s >= 0.16f && biker.airborneHeight < 0.12f) {
-        val aoAlpha = (0.52f * spriteAlpha * (1f - biker.airborneHeight * 6f).coerceIn(0f, 1f)).coerceIn(0f, 0.52f)
+    // PCF-style 3-tier soft ground shadow:
+    // 1) Feathered radial Contact Umbra directly beneath rear tire patch
+    if (s >= 0.16f && biker.airborneHeight < 0.16f) {
+        val aoAlpha = (0.58f * spriteAlpha * (1f - biker.airborneHeight * 5.2f).coerceIn(0f, 1f)).coerceIn(0f, 0.58f)
         if (aoAlpha > 0.03f) {
             drawOval(
-                color = Color(0xFF040608).copy(alpha = aoAlpha),
-                topLeft = Offset(-22f * s, groundPinOffsetY - 5f * s),
-                size = Size(44f * s, 11f * s)
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color(0xFF040608).copy(alpha = aoAlpha),
+                        0.55f to Color(0xFF040608).copy(alpha = aoAlpha * 0.52f),
+                        1.00f to Color.Transparent
+                    ),
+                    center = Offset(0f, groundPinOffsetY + 0.5f * s),
+                    radius = 27f * s
+                ),
+                topLeft = Offset(-27f * s, groundPinOffsetY - 6.5f * s),
+                size = Size(54f * s, 14f * s)
             )
         }
     }
 
-    // True motorcycle + rider silhouette shadow projected onto the asphalt (stays grounded during jumps).
+    // 2) & 3) PCF-style Outer Soft Penumbra (widens & softens physically during hill hops) + Crisp Inner Core Silhouette
     // Dedicated police 3D LEAN/PUNCH/KICK sheets already include a soft baked ground shadow, so skip extra grounded silhouette smear.
     val policeBakedGroundShadow = biker.isPolice &&
         sheet.hasBakedShadow &&
@@ -1120,13 +1139,35 @@ private fun DrawScope.drawHdSpriteBiker(
         sheetKind != BikerSheetKind.TURN_SLOW &&
         biker.airborneHeight < 0.05f
     if (s >= 0.18f && !policeBakedGroundShadow) {
-        val airborneScale = (1f - biker.airborneHeight * 0.28f).coerceIn(0.45f, 1f)
-        val airborneAlpha = (1f - biker.airborneHeight * 0.35f).coerceIn(0.30f, 1f)
-        val shadowAlpha = (0.46f * spriteAlpha * airborneAlpha).coerceIn(0f, 0.55f)
+        val airH = biker.airborneHeight.coerceAtLeast(0f)
+        val airborneScale = (1f - airH * 0.24f).coerceIn(0.45f, 1f)
+        val airborneAlpha = (1f - airH * 0.36f).coerceIn(0.28f, 1f)
+        val shadowAlpha = (0.44f * spriteAlpha * airborneAlpha).coerceIn(0f, 0.52f)
         if (shadowAlpha > 0.02f) {
+            val penumbraSpread = 1.07f + (airH * 0.34f).coerceAtMost(0.32f)
+            val sunShiftX = (-10f - airH * 14f) * s * sunLocalSign
+            // Soft outer penumbra pass (slightly wider & softer)
+            if (!isFarDistant) {
+                withTransform({
+                    translate(left = sunShiftX * 1.18f, top = groundPinOffsetY + 3.0f * s)
+                    scale(scaleX = airborneScale * penumbraSpread, scaleY = 0.26f * airborneScale * penumbraSpread, pivot = Offset.Zero)
+                }) {
+                    drawImage(
+                        image = bmp,
+                        srcOffset = srcOffset,
+                        srcSize = srcSize,
+                        dstOffset = IntOffset(-dstW / 2, -dstH),
+                        dstSize = IntSize(dstW, dstH),
+                        alpha = shadowAlpha * 0.38f,
+                        colorFilter = ColorFilter.tint(Color.Black, BlendMode.SrcIn),
+                        filterQuality = FilterQuality.Medium
+                    )
+                }
+            }
+            // Tighter core shadow umbra pass
             withTransform({
-                translate(left = -10f * s * sunLocalSign, top = groundPinOffsetY + 2f * s)
-                scale(scaleX = airborneScale, scaleY = 0.22f * airborneScale, pivot = Offset.Zero)
+                translate(left = sunShiftX, top = groundPinOffsetY + 2.0f * s)
+                scale(scaleX = airborneScale, scaleY = 0.20f * airborneScale, pivot = Offset.Zero)
             }) {
                 drawImage(
                     image = bmp,
@@ -1134,7 +1175,7 @@ private fun DrawScope.drawHdSpriteBiker(
                     srcSize = srcSize,
                     dstOffset = IntOffset(-dstW / 2, -dstH),
                     dstSize = IntSize(dstW, dstH),
-                    alpha = shadowAlpha,
+                    alpha = shadowAlpha * 0.78f,
                     colorFilter = ColorFilter.tint(Color.Black, BlendMode.SrcIn),
                     filterQuality = FilterQuality.Medium
                 )
@@ -1165,7 +1206,7 @@ private fun DrawScope.drawHdSpriteBiker(
         }
     }
 
-    // Draw the pose PNG sprite anchored cleanly at rear tire contact patch (0, 0) with fixed top-right sun relighting
+    // Draw the pose PNG sprite anchored cleanly at rear tire contact patch (0, 0) with True 2.5D Three-Point Lighting
     if (groundPinOffsetY != 0f || airborneLiftY != 0f) {
         withTransform({
             translate(left = 0f, top = groundPinOffsetY + airborneLiftY)
@@ -1183,7 +1224,8 @@ private fun DrawScope.drawHdSpriteBiker(
                 shadowStrength = relightShadow,
                 srcOffset = srcOffset,
                 srcSize = srcSize,
-                rimTintColor = dynamicRimTint
+                rimTintColor = dynamicRimTint,
+                bounceFillColor = biomeBounceFill
             )
         }
     } else {
@@ -1200,7 +1242,8 @@ private fun DrawScope.drawHdSpriteBiker(
             shadowStrength = relightShadow,
             srcOffset = srcOffset,
             srcSize = srcSize,
-            rimTintColor = dynamicRimTint
+            rimTintColor = dynamicRimTint,
+            bounceFillColor = biomeBounceFill
         )
     }
 

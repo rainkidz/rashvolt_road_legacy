@@ -32,14 +32,15 @@ internal class PlayfieldPostProcessShader {
         vpXNorm: Float,
         vpYNorm: Float,
         blurStrength: Float,
-        chromaStrength: Float
+        chromaStrength: Float,
+        dofStrength: Float = 0.40f
     ): RenderEffect? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
         val s = shader ?: return null
         if (widthPx < 32f || heightPx < 32f) return null
-        // Skip full-screen shader pass completely when standing still / low speed to save battery
-        if (blurStrength < 0.015f && chromaStrength < 0.005f) return null
-        return updateAndCreateEffect(s, widthPx, heightPx, vpXNorm, vpYNorm, blurStrength, chromaStrength)
+        // Skip shader pass only if every single effect is effectively zero
+        if (blurStrength < 0.015f && chromaStrength < 0.005f && dofStrength < 0.015f) return null
+        return updateAndCreateEffect(s, widthPx, heightPx, vpXNorm, vpYNorm, blurStrength, chromaStrength, dofStrength)
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -53,12 +54,14 @@ internal class PlayfieldPostProcessShader {
         vpXNorm: Float,
         vpYNorm: Float,
         blurStrength: Float,
-        chromaStrength: Float
+        chromaStrength: Float,
+        dofStrength: Float
     ): RenderEffect {
         s.setFloatUniform("uRes", widthPx, heightPx)
         s.setFloatUniform("uCenter", vpXNorm.coerceIn(0.25f, 0.75f), vpYNorm.coerceIn(0.30f, 0.55f))
         s.setFloatUniform("uBlur", blurStrength.coerceIn(0f, 1f))
         s.setFloatUniform("uChroma", chromaStrength.coerceIn(0f, 1f))
+        s.setFloatUniform("uDof", dofStrength.coerceIn(0f, 1f))
         return AndroidRenderEffect.createRuntimeShaderEffect(s, "uContent").asComposeRenderEffect()
     }
 
@@ -69,6 +72,7 @@ internal class PlayfieldPostProcessShader {
             uniform float2 uCenter;
             uniform float uBlur;
             uniform float uChroma;
+            uniform float uDof;
 
             half4 main(float2 fragCoord) {
                 float2 uv = fragCoord / uRes;
@@ -87,6 +91,19 @@ internal class PlayfieldPostProcessShader {
                     half4 s3 = uContent.eval(fragCoord - stepPx * 1.05);
                     half4 s4 = uContent.eval(fragCoord - stepPx * 1.40);
                     acc = acc * 0.34 + s1 * 0.24 + s2 * 0.19 + s3 * 0.14 + s4 * 0.09;
+                }
+
+                // Subtle Horizon-Only Depth of Field strictly above horizonY (softens distant mountains/skyline,
+                // never touches highway asphalt, vehicles, or opponents below horizonY)
+                float skyMask = smoothstep(uCenter.y + 0.008, uCenter.y - 0.14, uv.y);
+                float dofPx = uDof * skyMask * 2.4;
+                if (dofPx > 0.25) {
+                    half4 d1 = uContent.eval(fragCoord + float2(dofPx, dofPx * 0.5));
+                    half4 d2 = uContent.eval(fragCoord + float2(-dofPx, dofPx * 0.5));
+                    half4 d3 = uContent.eval(fragCoord + float2(dofPx * 0.5, -dofPx));
+                    half4 d4 = uContent.eval(fragCoord + float2(-dofPx * 0.5, -dofPx));
+                    half4 bokeh = (acc + d1 + d2 + d3 + d4) * 0.20;
+                    acc = mix(acc, bokeh, half(skyMask * 0.78));
                 }
 
                 // Subtle radial RGB fringe on outer edges only during Nitro or heavy hits

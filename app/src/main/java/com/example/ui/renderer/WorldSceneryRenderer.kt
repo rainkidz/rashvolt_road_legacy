@@ -342,7 +342,8 @@ internal fun DrawScope.drawDirectionalLitSprite(
     shadowStrength: Float,
     srcOffset: IntOffset = IntOffset.Zero,
     srcSize: IntSize = IntSize(image.width, image.height),
-    rimTintColor: Color? = null
+    rimTintColor: Color? = null,
+    bounceFillColor: Color? = null
 ) {
     if (!enableRelight || dstW < 8 || dstH < 8) {
         drawImage(
@@ -360,8 +361,10 @@ internal fun DrawScope.drawDirectionalLitSprite(
 
     val w = dstW.toFloat()
     val h = dstH.toFloat()
-    val sunTint = rimTintColor ?: if (isNight) Color(0xFFB8D8FF) else Color(0xFFFFF1C9)
+    val keyTint = rimTintColor ?: if (isNight) Color(0xFFB8D8FF) else Color(0xFFFFF1C9)
     val shadeTint = if (isNight) Color(0xFF040814) else Color(0xFF0C1422)
+    val fillTint = bounceFillColor ?: if (isNight) Color(0xFF186888) else Color(0xFF8AA8C0)
+    val rimCrownTint = rimTintColor ?: if (isNight) Color(0xFF80EAFF) else Color(0xFFFFFDE7)
 
     drawIntoCanvas { canvas ->
         val nativeCanvas = canvas.nativeCanvas
@@ -376,10 +379,11 @@ internal fun DrawScope.drawDirectionalLitSprite(
             colorFilter = colorFilter,
             filterQuality = FilterQuality.Medium
         )
+        // 1. Key Light (upper-right sun / night lamp) + Core Opposite Shadow
         drawRect(
             brush = Brush.linearGradient(
                 colorStops = arrayOf(
-                    0.00f to sunTint.copy(alpha = highlightStrength),
+                    0.00f to keyTint.copy(alpha = highlightStrength),
                     0.40f to Color.Transparent,
                     0.62f to Color.Transparent,
                     1.00f to shadeTint.copy(alpha = shadowStrength)
@@ -389,6 +393,34 @@ internal fun DrawScope.drawDirectionalLitSprite(
             ),
             topLeft = Offset(-w * 0.52f, -h * 1.02f),
             size = Size(w * 1.04f, h * 1.04f),
+            blendMode = BlendMode.SrcAtop
+        )
+        // 2. Ground-Bounce Fill Light (soft upward biome reflection from road/terrain)
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    fillTint.copy(alpha = if (isNight) 0.16f else 0.11f)
+                ),
+                startY = -h * 0.44f,
+                endY = 2f
+            ),
+            topLeft = Offset(-w * 0.52f, -h * 0.44f),
+            size = Size(w * 1.04f, h * 0.46f),
+            blendMode = BlendMode.SrcAtop
+        )
+        // 3. Crisp Crown / Edge Rim-Light (separates helmet, shoulders & roofline sharply from horizon)
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    rimCrownTint.copy(alpha = if (isNight) 0.24f else 0.17f),
+                    Color.Transparent
+                ),
+                startY = -h * 1.02f,
+                endY = -h * 0.72f
+            ),
+            topLeft = Offset(-w * 0.52f, -h * 1.02f),
+            size = Size(w * 1.04f, h * 0.30f),
             blendMode = BlendMode.SrcAtop
         )
         nativeCanvas.restoreToCount(saveCount)
@@ -688,6 +720,33 @@ fun DrawScope.drawDetailedSceneryProp(
     }
 }
 
+private fun DrawScope.drawSoftPenumbraOval(
+    left: Float,
+    top: Float,
+    width: Float,
+    height: Float,
+    baseColor: Color,
+    alpha: Float
+) {
+    if (alpha <= 0.02f || width < 1f || height < 1f) return
+    val cx = left + width * 0.5f
+    val cy = top + height * 0.5f
+    val radius = (width * 0.52f).coerceAtLeast(1f)
+    drawOval(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.00f to baseColor.copy(alpha = (alpha * 0.92f).coerceIn(0f, 0.72f)),
+                0.56f to baseColor.copy(alpha = (alpha * 0.54f).coerceIn(0f, 0.45f)),
+                1.00f to Color.Transparent
+            ),
+            center = Offset(cx, cy),
+            radius = radius
+        ),
+        topLeft = Offset(left, top),
+        size = Size(width, height)
+    )
+}
+
 private fun DrawScope.drawHdPineTree(
     x: Float,
     y: Float,
@@ -704,12 +763,15 @@ private fun DrawScope.drawHdPineTree(
     // Proportional ~1.42x width growth keeps the canopy naturally conical rather than skinny/stretched
     val totalW = totalH * aspect * 0.945f
 
-    // Soft cast shadow on grass falling leftward from upper-right sun
+    // PCF-style soft feathered cast shadow on grass falling leftward from upper-right sun
     if (s >= 0.08f) {
-        drawOval(
-            color = Color(0x660B140B).copy(alpha = ((1f - fogFactor * 0.6f) * distFade).coerceIn(0f, 0.55f)),
-            topLeft = Offset(x - totalW * 0.64f, y - 12f * s),
-            size = Size(totalW * 1.02f, 26f * s)
+        drawSoftPenumbraOval(
+            left = x - totalW * 0.68f,
+            top = y - 14f * s,
+            width = totalW * 1.12f,
+            height = 30f * s,
+            baseColor = Color(0xFF0A120A),
+            alpha = ((1f - fogFactor * 0.6f) * distFade * 0.62f).coerceIn(0f, 0.60f)
         )
     }
 
@@ -752,10 +814,13 @@ private fun DrawScope.drawHdBoulder(
     val w = h * aspect
 
     if (s >= 0.08f) {
-        drawOval(
-            color = Color(0x77101210).copy(alpha = ((1f - fogFactor * 0.6f) * distFade).coerceIn(0f, 0.6f)),
-            topLeft = Offset(x - w * 0.68f, y - 6f * s),
-            size = Size(w * 1.12f, 14f * s)
+        drawSoftPenumbraOval(
+            left = x - w * 0.72f,
+            top = y - 8f * s,
+            width = w * 1.22f,
+            height = 18f * s,
+            baseColor = Color(0xFF0E1010),
+            alpha = ((1f - fogFactor * 0.6f) * distFade * 0.64f).coerceIn(0f, 0.62f)
         )
     }
 
@@ -979,10 +1044,13 @@ private fun DrawScope.drawDetailedPalm(
         val dstH = totalH.roundToInt().coerceAtLeast(1)
 
         if (s >= 0.08f) {
-            drawOval(
-                color = Color(0x660B140B).copy(alpha = ((1f - fogFactor * 0.6f) * distFade).coerceIn(0f, 0.50f)),
-                topLeft = Offset(x - totalW * 0.58f, y - 13f * s),
-                size = Size(totalW * 0.92f, 26f * s)
+            drawSoftPenumbraOval(
+                left = x - totalW * 0.62f,
+                top = y - 15f * s,
+                width = totalW * 1.02f,
+                height = 30f * s,
+                baseColor = Color(0xFF0A140A),
+                alpha = ((1f - fogFactor * 0.6f) * distFade * 0.56f).coerceIn(0f, 0.54f)
             )
         }
         val filter = if (fogFactor > 0.05f) {
@@ -1079,10 +1147,13 @@ private fun DrawScope.drawDetailedCactus(
         val dstW = cW.roundToInt().coerceAtLeast(1)
         val dstH = cH.roundToInt().coerceAtLeast(1)
         if (s >= 0.08f) {
-            drawOval(
-                color = Color(0x5A2A1508).copy(alpha = ((1f - fogFactor * 0.6f) * distFade).coerceIn(0f, 0.50f)),
-                topLeft = Offset(x - cW * 0.72f, y - 10f * s),
-                size = Size(cW * 1.05f, 22f * s)
+            drawSoftPenumbraOval(
+                left = x - cW * 0.76f,
+                top = y - 12f * s,
+                width = cW * 1.15f,
+                height = 26f * s,
+                baseColor = Color(0xFF281306),
+                alpha = ((1f - fogFactor * 0.6f) * distFade * 0.56f).coerceIn(0f, 0.54f)
             )
         }
         val filter = if (fogFactor > 0.05f) {
@@ -1238,10 +1309,13 @@ private fun DrawScope.drawDetailedBillboard(
         val dstH = totalH.roundToInt().coerceAtLeast(1)
 
         if (s >= 0.08f) {
-            drawOval(
-                color = Color(0x5A0A0D10).copy(alpha = ((1f - fogFactor * 0.6f) * distFade).coerceIn(0f, 0.48f)),
-                topLeft = Offset(x - totalW * 0.55f, y - 9f * s),
-                size = Size(totalW * 0.96f, 19f * s)
+            drawSoftPenumbraOval(
+                left = x - totalW * 0.58f,
+                top = y - 11f * s,
+                width = totalW * 1.06f,
+                height = 23f * s,
+                baseColor = Color(0xFF0A0D10),
+                alpha = ((1f - fogFactor * 0.6f) * distFade * 0.54f).coerceIn(0f, 0.52f)
             )
         }
         if (isNight) {

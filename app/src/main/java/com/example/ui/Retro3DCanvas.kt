@@ -173,6 +173,7 @@ fun Retro3DCanvas(
                 val nitroBoost = if (p.isNitroActive && p.speed > 70f) 0.48f else 0f
                 val blurStrength = (spdNorm * 0.52f + nitroBoost).coerceIn(0f, 1f)
                 val chromaStrength = ((if (p.isNitroActive && p.speed > 70f) 0.55f else 0f) + gameEngine.cameraShake * 0.75f).coerceIn(0f, 1f)
+                val dofStrength = (0.34f + spdNorm * 0.34f + nitroBoost * 0.24f).coerceIn(0.32f, 0.90f)
                 val vpYNorm = ((size.height - dashboardBottomPx).coerceAtLeast(size.height * 0.5f) * (if (isLandscape) 0.44f else 0.41f)) / size.height.coerceAtLeast(1f)
                 renderEffect = postProcessShader.buildRenderEffect(
                     widthPx = size.width,
@@ -180,7 +181,8 @@ fun Retro3DCanvas(
                     vpXNorm = dynamicFovState[1],
                     vpYNorm = vpYNorm,
                     blurStrength = blurStrength,
-                    chromaStrength = chromaStrength
+                    chromaStrength = chromaStrength,
+                    dofStrength = dofStrength
                 )
             }
     ) {
@@ -666,6 +668,55 @@ fun Retro3DCanvas(
                     val texAlpha = (0.36f * (1f - fogRatio * 1.25f)).coerceIn(0f, 0.38f)
                     if (texAlpha > 0.02f) {
                         drawPath(scratchPath, brush = loadedAsphaltBrush, alpha = texAlpha)
+                    }
+                }
+
+                // Procedural GGX Micro-Roughness Road Specular Sheen (Fresnel view-angle + sun/wet lobe, zero alloc)
+                if (n in 2..38) {
+                    val distT = (n.toFloat() / 38f).coerceIn(0f, 1f)
+                    // Grazing-angle Fresnel boost toward horizon, attenuated by distance fog
+                    val fresnel = (0.28f + 0.72f * distT * distT) * (1f - fogRatio * 1.15f)
+                    val curveShift = (baseSegment.curve * 0.14f).coerceIn(-0.28f, 0.28f)
+                    if (theme == TrackTheme.NEON_TOKYO) {
+                        // Low-roughness wet asphalt tight central GGX specular glaze
+                        val wetSpecA = (0.19f * fresnel * (0.75f + 0.25f * sin(segIdx * 0.55f + animTime * 3.1f))).coerceIn(0f, 0.22f)
+                        if (wetSpecA > 0.02f) {
+                            val gw1 = w1 * 0.24f
+                            val gw2 = w2 * 0.24f
+                            val gcx1 = x1 + w1 * curveShift
+                            val gcx2 = x2 + w2 * curveShift
+                            drawTrapezoid(
+                                scratchPath,
+                                gcx1 - gw1, bottomY + 0.8f,
+                                gcx2 - gw2, topY - 0.3f,
+                                gcx2 + gw2, topY - 0.3f,
+                                gcx1 + gw1, bottomY + 0.8f,
+                                Color(0xFFA8E8FF).copy(alpha = wetSpecA)
+                            )
+                        }
+                    } else {
+                        // Matte-asphalt broader GGX sun-sheen biased toward upper-right sun (+0.24 lane offset)
+                        val sunBias = 0.24f + curveShift * 0.6f
+                        val daySpecCol = when (theme) {
+                            TrackTheme.DESERT_CANYON -> Color(0xFFFFD9A0)
+                            TrackTheme.PACIFIC_COAST -> Color(0xFFFFF8E1)
+                            else -> Color(0xFFEAF4FF)
+                        }
+                        val daySpecA = ((if (theme == TrackTheme.PACIFIC_COAST) 0.13f else 0.10f) * fresnel).coerceIn(0f, 0.14f)
+                        if (daySpecA > 0.015f) {
+                            val gw1 = w1 * 0.34f
+                            val gw2 = w2 * 0.34f
+                            val gcx1 = x1 + w1 * sunBias
+                            val gcx2 = x2 + w2 * sunBias
+                            drawTrapezoid(
+                                scratchPath,
+                                gcx1 - gw1, bottomY + 0.8f,
+                                gcx2 - gw2, topY - 0.3f,
+                                gcx2 + gw2, topY - 0.3f,
+                                gcx1 + gw1, bottomY + 0.8f,
+                                daySpecCol.copy(alpha = daySpecA)
+                            )
+                        }
                     }
                 }
 
@@ -1414,7 +1465,8 @@ fun Retro3DCanvas(
                 vanishingX = horizonVpX,
                 horizonY = horizonY,
                 roadCurve = playerSegCurve,
-                isNight = theme.isNight
+                isNight = theme.isNight,
+                theme = theme
             )
 
             // 7.5 Peripheral velocity motion streaks (smoothly active at high speed > 145 km/h & surging on Nitro)
@@ -2291,7 +2343,8 @@ private fun DrawScope.drawRoadActor(
                 vanishingX = horizonVpX,
                 horizonY = horizonY,
                 roadCurve = actorSegCurve,
-                isNight = theme.isNight
+                isNight = theme.isNight,
+                theme = theme
             )
 
             // Crisp in-world melee range cue & golden weapon-steal windup spark (no HUD clutter)
