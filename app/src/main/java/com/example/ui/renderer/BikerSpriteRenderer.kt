@@ -50,6 +50,10 @@ private enum class BikerSheetKind {
     NONE,
     LEAN,
     TURN_SLOW,
+    WHEELIE,
+    TUCK,
+    BRAKE,
+    JUMP,
     PUNCH,
     KICK,
     HIT,
@@ -139,6 +143,26 @@ private fun resolveBikerKickSheet(
     }
     return sprites.playerKickSheet
 }
+
+private fun resolveBikerWheelieSheet(
+    sprites: WorldSpriteBundle,
+    isSelf: Boolean
+): SpriteSheetStrip = if (isSelf) sprites.playerWheelieSheet ?: sprites.playerLeanSheet else sprites.playerLeanSheet
+
+private fun resolveBikerTuckSheet(
+    sprites: WorldSpriteBundle,
+    isSelf: Boolean
+): SpriteSheetStrip = if (isSelf) sprites.playerTuckSheet ?: sprites.playerLeanSheet else sprites.playerLeanSheet
+
+private fun resolveBikerBrakeSheet(
+    sprites: WorldSpriteBundle,
+    isSelf: Boolean
+): SpriteSheetStrip = if (isSelf) sprites.playerBrakeSheet ?: sprites.playerLeanSheet else sprites.playerLeanSheet
+
+private fun resolveBikerJumpSheet(
+    sprites: WorldSpriteBundle,
+    isSelf: Boolean
+): SpriteSheetStrip = if (isSelf) sprites.playerJumpSheet ?: sprites.playerLeanSheet else sprites.playerLeanSheet
 
 private fun resolveBikerHitSheet(
     sprites: WorldSpriteBundle,
@@ -343,7 +367,7 @@ fun DrawScope.drawDetailedBikerSprite(
         if (((biker.combatTimer * 10f).toInt() % 2) == 0) 0.82f else 1f
     } else 1f
 
-    val motion = resolveCombatAndLeanMotion(biker, s)
+    val motion = resolveCombatAndLeanMotion(biker, s, isSelf)
     val pose = motion.pose
     val flipX = motion.flipX
 
@@ -378,6 +402,12 @@ fun DrawScope.drawDetailedBikerSprite(
         }
         motion.sheetKind == BikerSheetKind.TURN_SLOW -> {
             (motion.extraTiltDeg + staggerExtraDeg + slipJitterDeg).coerceIn(-12f, 12f)
+        }
+        motion.sheetKind == BikerSheetKind.WHEELIE ||
+            motion.sheetKind == BikerSheetKind.TUCK ||
+            motion.sheetKind == BikerSheetKind.BRAKE ||
+            motion.sheetKind == BikerSheetKind.JUMP -> {
+            (biker.lean * 7.5f + motion.extraTiltDeg + staggerExtraDeg + slipJitterDeg).coerceIn(-16f, 16f)
         }
         motion.sheetKind == BikerSheetKind.HIT -> {
             (staggerExtraDeg * 0.35f + slipJitterDeg).coerceIn(-14f, 14f)
@@ -739,7 +769,7 @@ fun DrawScope.drawDetailedBikerSprite(
  * [0.70..0.90] Mid-retract chamber fold-back
  * [0.90..1.00] Smooth settle back to neutral stance
  */
-private fun resolveCombatAndLeanMotion(biker: Biker, s: Float): CombatMotionState {
+private fun resolveCombatAndLeanMotion(biker: Biker, s: Float, isSelf: Boolean): CombatMotionState {
     // Top-3-only finish victory hand-raise celebration; 4th place and below keep normal riding lean sheet
     if (biker.finished && !biker.isPolice && biker.finishRank in 1..3) {
         val t = biker.finishAnimTimer
@@ -918,6 +948,75 @@ private fun resolveCombatAndLeanMotion(biker: Biker, s: Float): CombatMotionStat
         )
     }
 
+    if (isSelf && biker.airborneHeight > 0.035f) {
+        val jumpFrame = when {
+            biker.airborneVelY > 1.15f -> 0
+            biker.airborneVelY > 0.15f -> 1
+            biker.airborneVelY >= -0.55f -> 2
+            else -> 3
+        }
+        return CombatMotionState(
+            pose = BikerPose.BASE,
+            flipX = false,
+            extraTiltDeg = biker.lean * 7f,
+            extraShiftX = 0f,
+            scaleMultiplier = 1f,
+            sheetKind = BikerSheetKind.JUMP,
+            frameIndex = jumpFrame
+        )
+    }
+
+    if (isSelf && biker.brakeDiveAmount > 0.25f && absLean < 0.36f) {
+        val brakeFrame = when {
+            biker.brakeDiveAmount < 0.45f -> 0
+            biker.brakeDiveAmount < 0.72f -> 1
+            else -> ((biker.wheelPhase * 1.6f).toInt() and 1) + 2
+        }
+        return CombatMotionState(
+            pose = BikerPose.BASE,
+            flipX = false,
+            extraTiltDeg = 0f,
+            extraShiftX = 0f,
+            scaleMultiplier = 1f,
+            sheetKind = BikerSheetKind.BRAKE,
+            frameIndex = brakeFrame
+        )
+    }
+
+    if (isSelf && biker.wheelieAmount > 0.28f && absLean < 0.30f) {
+        val wheelieFrame = when {
+            biker.wheelieAmount < 0.48f -> 0
+            biker.wheelieAmount < 0.74f -> 1
+            else -> ((biker.wheelPhase * 1.4f).toInt() and 1) + 2
+        }
+        return CombatMotionState(
+            pose = BikerPose.BASE,
+            flipX = false,
+            extraTiltDeg = 0f,
+            extraShiftX = 0f,
+            scaleMultiplier = 1f,
+            sheetKind = BikerSheetKind.WHEELIE,
+            frameIndex = wheelieFrame
+        )
+    }
+
+    if (isSelf && biker.aeroTuckAmount > 0.30f && absLean < 0.26f) {
+        val tuckFrame = when {
+            biker.aeroTuckAmount < 0.52f -> 0
+            biker.aeroTuckAmount < 0.78f -> 1
+            else -> ((biker.wheelPhase * 1.8f).toInt() and 1) + 2
+        }
+        return CombatMotionState(
+            pose = BikerPose.BASE,
+            flipX = false,
+            extraTiltDeg = 0f,
+            extraShiftX = 0f,
+            scaleMultiplier = 1f,
+            sheetKind = BikerSheetKind.TUCK,
+            frameIndex = tuckFrame
+        )
+    }
+
     val isDeep = biker.deepLean >= 0.45f && absLean > 0.35f
     val maxLeanCol = if (biker.isPolice) 4 else 5
     val deepBias = if (biker.isPolice) 0.4f else 0.5f
@@ -962,6 +1061,10 @@ private fun DrawScope.drawHdSpriteBiker(
     val sheet = when (sheetKind) {
         BikerSheetKind.LEAN -> resolveBikerLeanSheet(sprites, biker, isSelf)
         BikerSheetKind.TURN_SLOW -> resolveBikerTurnSlowSheet(sprites, biker, isSelf)
+        BikerSheetKind.WHEELIE -> resolveBikerWheelieSheet(sprites, isSelf)
+        BikerSheetKind.TUCK -> resolveBikerTuckSheet(sprites, isSelf)
+        BikerSheetKind.BRAKE -> resolveBikerBrakeSheet(sprites, isSelf)
+        BikerSheetKind.JUMP -> resolveBikerJumpSheet(sprites, isSelf)
         BikerSheetKind.VICTORY -> resolveBikerVictorySheet(sprites, biker, isSelf)
         BikerSheetKind.PUNCH -> resolveBikerPunchSheet(sprites, biker, isSelf)
         BikerSheetKind.KICK -> resolveBikerKickSheet(sprites, biker, isSelf)
@@ -1446,6 +1549,86 @@ private fun DrawScope.drawHdSpriteBiker(
             radius = 16f * s,
             center = Offset(0f, -92f * s)
         )
+    }
+
+    // Progressive bike chassis damage visual cues (< 50% grey smoke, < 25% dark thick billows + sputter sparks < 3Hz)
+    if (!isFarDistant && biker.combatAction != CombatAction.WIPEOUT && biker.maxBikeHealth > 0f) {
+        drawBikeDamageSmokeFx(biker = biker, s = s, spriteAlpha = spriteAlpha)
+    }
+}
+
+private fun DrawScope.drawBikeDamageSmokeFx(
+    biker: Biker,
+    s: Float,
+    spriteAlpha: Float
+) {
+    val healthRatio = (biker.bikeHealth / biker.maxBikeHealth).coerceIn(0f, 1f)
+    if (healthRatio >= 0.50f) return
+
+    val severity = ((0.50f - healthRatio) / 0.50f).coerceIn(0f, 1f)
+    val isCritical = healthRatio < 0.25f
+    val tSec = (System.currentTimeMillis() % 100000L) * 0.001f + (biker.id.hashCode() and 0xFF) * 0.03f
+    val smokeColor = if (isCritical) Color(0xFF282B30) else Color(0xFF9EA6B0)
+    val sideDir = if (biker.lean >= 0f) -1f else 1f
+    val originX = sideDir * 12f * s
+    val originY = -48f * s
+
+    for (i in 0 until 4) {
+        val phase = (tSec * (if (isCritical) 1.55f else 1.1f) + i * 0.25f) % 1f
+        val rise = phase * (38f + severity * 26f) * s
+        val trailX = sideDir * (6f + phase * 18f) * s + sin(tSec * 3.8f + i * 1.7f) * 5f * s * phase
+        val puffR = (6f + phase * (13f + severity * 9f)) * s
+        val baseA = (0.28f + severity * 0.36f) * spriteAlpha
+        val puffA = (sin(phase * Math.PI.toFloat()) * (1f - phase * 0.45f) * baseA).coerceIn(0f, 0.62f)
+        if (puffA > 0.02f) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        smokeColor.copy(alpha = puffA),
+                        smokeColor.copy(alpha = puffA * 0.32f),
+                        Color.Transparent
+                    ),
+                    center = Offset(originX + trailX, originY - rise),
+                    radius = puffR
+                ),
+                radius = puffR,
+                center = Offset(originX + trailX, originY - rise)
+            )
+        }
+    }
+
+    // Subtle < 3Hz overheat sputter flash & sparks when critically damaged (< 25% HP)
+    if (isCritical) {
+        val sputterCycle = (tSec * 2.2f) % 1f
+        if (sputterCycle < 0.24f) {
+            val burstP = sputterCycle / 0.24f
+            val sparkA = ((1f - burstP) * 0.85f * spriteAlpha).coerceIn(0f, 0.9f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFFD54F).copy(alpha = sparkA * 0.72f), Color(0xFFFF6D00).copy(alpha = sparkA * 0.36f), Color.Transparent),
+                    center = Offset(originX, originY + 2f * s),
+                    radius = 12f * s
+                ),
+                radius = 12f * s,
+                center = Offset(originX, originY + 2f * s),
+                blendMode = BlendMode.Plus
+            )
+            val spStroke = (1.6f * s).coerceAtLeast(1f)
+            drawLine(
+                color = Color(0xFFFFE082).copy(alpha = sparkA),
+                start = Offset(originX, originY),
+                end = Offset(originX + sideDir * (8f + burstP * 14f) * s, originY + (3f + burstP * 10f) * s),
+                strokeWidth = spStroke,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = Color(0xFFFF8F00).copy(alpha = sparkA * 0.9f),
+                start = Offset(originX, originY + 2f * s),
+                end = Offset(originX + sideDir * (4f + burstP * 11f) * s, originY - (4f + burstP * 8f) * s),
+                strokeWidth = spStroke,
+                cap = StrokeCap.Round
+            )
+        }
     }
 }
 

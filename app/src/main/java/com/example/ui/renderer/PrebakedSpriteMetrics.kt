@@ -345,6 +345,34 @@ internal object PrebakedSpriteMetrics {
             opaqueHeights = floatArrayOf(0.8839f, 0.8795f, 0.8795f, 0.8750f),
             opaqueWidths = floatArrayOf(0.4107f, 0.6205f, 0.6205f, 0.6250f)
         )
+        R.drawable.img_sheet_player_wheelie -> PrebakedSheetMetrics(
+            bottomMargins = floatArrayOf(0.0312f, 0.0312f, 0.0312f, 0.0312f),
+            bottomLefts = floatArrayOf(-0.0580f, -0.0536f, -0.0536f, -0.0536f),
+            bottomRights = floatArrayOf(0.0491f, 0.0580f, 0.0580f, 0.0580f),
+            opaqueHeights = floatArrayOf(0.8661f, 0.9286f, 0.9509f, 0.9375f),
+            opaqueWidths = floatArrayOf(0.4062f, 0.4286f, 0.4241f, 0.4286f)
+        )
+        R.drawable.img_sheet_player_tuck -> PrebakedSheetMetrics(
+            bottomMargins = floatArrayOf(0.0312f, 0.0312f, 0.0312f, 0.0312f),
+            bottomLefts = floatArrayOf(-0.0580f, -0.0536f, -0.0580f, -0.0580f),
+            bottomRights = floatArrayOf(0.0536f, 0.0536f, 0.0536f, 0.0536f),
+            opaqueHeights = floatArrayOf(0.8750f, 0.8348f, 0.7946f, 0.7812f),
+            opaqueWidths = floatArrayOf(0.4107f, 0.4152f, 0.4107f, 0.4107f)
+        )
+        R.drawable.img_sheet_player_brake -> PrebakedSheetMetrics(
+            bottomMargins = floatArrayOf(0.0312f, 0.0312f, 0.0491f, 0.0312f),
+            bottomLefts = floatArrayOf(-0.0536f, -0.0580f, -0.0536f, -0.0580f),
+            bottomRights = floatArrayOf(0.0580f, 0.0536f, 0.0580f, 0.0580f),
+            opaqueHeights = floatArrayOf(0.8795f, 0.8661f, 0.8616f, 0.8571f),
+            opaqueWidths = floatArrayOf(0.4152f, 0.4107f, 0.4107f, 0.4152f)
+        )
+        R.drawable.img_sheet_player_jump -> PrebakedSheetMetrics(
+            bottomMargins = floatArrayOf(0.0402f, 0.0491f, 0.0402f, 0.0491f),
+            bottomLefts = floatArrayOf(-0.0536f, -0.0536f, -0.0580f, -0.0536f),
+            bottomRights = floatArrayOf(0.0580f, 0.0536f, 0.0580f, 0.0580f),
+            opaqueHeights = floatArrayOf(0.9286f, 0.9330f, 0.8348f, 0.8616f),
+            opaqueWidths = floatArrayOf(0.4286f, 0.4062f, 0.4241f, 0.4107f)
+        )
         R.drawable.img_sheet_rival_lean_blue -> PrebakedSheetMetrics(
             bottomMargins = floatArrayOf(0.0357f, 0.0402f, 0.0357f, 0.0402f, 0.0357f, 0.0357f),
             bottomLefts = floatArrayOf(-0.0580f, -0.0893f, -0.1339f, -0.1830f, -0.2277f, -0.2723f),

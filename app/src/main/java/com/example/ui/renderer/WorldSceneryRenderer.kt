@@ -3276,6 +3276,41 @@ fun DrawScope.drawDetailedTrafficCar(
                 }
             }
 
+            // 4.7 Crashed / impacted car hood smoke & steam billows (zero allocation)
+            if ((car.isCrashed || car.crashImpactTimer > 0f || car.hazardTimer > 2.0f) && !isFarDistant) {
+                val hoodX = nearFaceCenterX + car.crashSparkSide * nearFaceW * 0.14f
+                val hoodY = groundYLocal - bodyH * 0.56f
+                val tSec = (System.currentTimeMillis() % 100000L) * 0.001f + car.id * 0.73f
+                val smokeIntensity = when {
+                    car.isCrashed -> 1.0f
+                    car.crashImpactTimer > 0f -> (0.55f + car.crashImpactTimer * 0.35f).coerceIn(0.55f, 1.0f)
+                    else -> ((car.hazardTimer - 2.0f) / 4.5f).coerceIn(0.28f, 0.72f)
+                }
+                val smokeBaseColor = if (car.isCrashed) Color(0xFF2B2F36) else Color(0xFFB8C0C8)
+                for (pIdx in 0 until 4) {
+                    val phase = (tSec * (if (car.isCrashed) 0.95f else 0.72f) + pIdx * 0.25f) % 1f
+                    val rise = phase * bodyH * 0.95f
+                    val driftX = sin(tSec * 2.1f + pIdx * 1.9f) * 10f * s * phase + phase * 14f * s
+                    val puffR = (9f + phase * 22f) * s * (0.75f + 0.25f * smokeIntensity)
+                    val puffAlpha = ((1f - phase) * sin(phase * Math.PI.toFloat()) * 0.62f * smokeIntensity * fogAlpha).coerceIn(0f, 0.58f)
+                    if (puffAlpha > 0.02f) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    smokeBaseColor.copy(alpha = puffAlpha),
+                                    smokeBaseColor.copy(alpha = puffAlpha * 0.35f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(hoodX + driftX, hoodY - rise),
+                                radius = puffR
+                            ),
+                            radius = puffR,
+                            center = Offset(hoodX + driftX, hoodY - rise)
+                        )
+                    }
+                }
+            }
+
             if (!isFarDistant && car.type == CarType.TRUCK && (isNight || fogFactor < 0.6f)) {
                 val topY = groundYLocal - bodyH * 0.89f
                 val markerAlpha = (if (isNight) 0.55f else 0.28f) * fogAlpha

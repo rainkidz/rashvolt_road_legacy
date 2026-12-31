@@ -1,4 +1,4 @@
-﻿package com.example.model
+package com.example.model
 
 enum class WeaponType(
     val displayName: String,
@@ -351,6 +351,10 @@ data class Biker(
     var airborneHeight: Float = 0f,
     var airborneVelY: Float = 0f,
     var airborneGravity: Float = 6.8f,
+    var jumpCooldown: Float = 0f,
+    var wheelieAmount: Float = 0f,
+    var brakeDiveAmount: Float = 0f,
+    var aeroTuckAmount: Float = 0f,
     var inPuddleSpray: Float = 0f,
     var inPuddleTimer: Float = 0f,
     var puddleSlipCooldown: Float = 0f,
