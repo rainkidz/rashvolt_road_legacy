@@ -645,19 +645,19 @@ fun DrawScope.drawDetailedSceneryProp(
     if (fogAlpha <= 0.02f) return
 
     when (prop.type) {
-        SceneryType.PINE_TREE_TALL -> drawHdPineTree(x, y, s, tall = true, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites)
-        SceneryType.PINE_TREE_SHORT -> drawHdPineTree(x, y, s * 0.88f, tall = false, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites)
-        SceneryType.ALPINE_BOULDER -> drawHdBoulder(x, y, s, fogFactor = fogFactor, distFade = distFade, theme = theme, desertTint = false, sprites = sprites)
+        SceneryType.PINE_TREE_TALL -> drawHdPineTree(x, y, s, tall = true, seed = prop.shadeSeed, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites)
+        SceneryType.PINE_TREE_SHORT -> drawHdPineTree(x, y, s * 0.88f, tall = false, seed = prop.shadeSeed, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites)
+        SceneryType.ALPINE_BOULDER -> drawHdBoulder(x, y, s, seed = prop.shadeSeed, fogFactor = fogFactor, distFade = distFade, theme = theme, desertTint = false, sprites = sprites)
         SceneryType.GRASS_TUFT -> drawGrassTuft(x, y, s, withFlowers = false, seed = prop.shadeSeed, alpha = fogAlpha)
         SceneryType.WILDFLOWERS -> drawGrassTuft(x, y, s, withFlowers = true, seed = prop.shadeSeed, alpha = fogAlpha)
         SceneryType.WOODEN_POST -> drawWoodenRoadPost(x, y, s, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites, alpha = fogAlpha)
         SceneryType.CURVE_CHEVRON_LEFT -> drawCurveChevronSign(x, y, s, pointRight = false, isNight = theme.isNight, alpha = fogAlpha)
         SceneryType.CURVE_CHEVRON_RIGHT -> drawCurveChevronSign(x, y, s, pointRight = true, isNight = theme.isNight, alpha = fogAlpha)
         SceneryType.PALM_TREE -> drawDetailedPalm(x, y, s, seed = prop.shadeSeed, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites, alpha = fogAlpha)
-        SceneryType.COASTAL_CYPRESS -> drawHdPineTree(x, y, s * 1.08f, tall = false, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites)
-        SceneryType.CACTUS -> drawDetailedCactus(x, y, s, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites, alpha = fogAlpha)
-        SceneryType.DESERT_MESA_ROCK -> drawHdBoulder(x, y, s * 1.85f, fogFactor = fogFactor, distFade = distFade, theme = theme, desertTint = true, sprites = sprites)
-        SceneryType.ROCK_BOULDER -> drawHdBoulder(x, y, s * 1.12f, fogFactor = fogFactor, distFade = distFade, theme = theme, desertTint = theme == TrackTheme.DESERT_CANYON, sprites = sprites)
+        SceneryType.COASTAL_CYPRESS -> drawHdPineTree(x, y, s * 1.08f, tall = false, seed = prop.shadeSeed, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites)
+        SceneryType.CACTUS -> drawDetailedCactus(x, y, s, seed = prop.shadeSeed, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites, alpha = fogAlpha)
+        SceneryType.DESERT_MESA_ROCK -> drawHdBoulder(x, y, s * 1.85f, seed = prop.shadeSeed, fogFactor = fogFactor, distFade = distFade, theme = theme, desertTint = true, sprites = sprites)
+        SceneryType.ROCK_BOULDER -> drawHdBoulder(x, y, s * 1.12f, seed = prop.shadeSeed, fogFactor = fogFactor, distFade = distFade, theme = theme, desertTint = theme == TrackTheme.DESERT_CANYON, sprites = sprites)
         SceneryType.NEON_GANTRY -> drawNeonGantry(x, y, baseScale, roadHalfW = roadHalfW, seed = prop.shadeSeed, fogFactor = fogFactor, distFade = distFade)
         SceneryType.BILLBOARD_RASH -> drawDetailedBillboard(x, y, s, isNitro = false, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites)
         SceneryType.BILLBOARD_NITRO -> drawDetailedBillboard(x, y, s, isNitro = true, fogFactor = fogFactor, distFade = distFade, theme = theme, sprites = sprites)
@@ -752,6 +752,7 @@ private fun DrawScope.drawHdPineTree(
     y: Float,
     s: Float,
     tall: Boolean,
+    seed: Int,
     fogFactor: Float,
     distFade: Float,
     theme: TrackTheme,
@@ -778,20 +779,47 @@ private fun DrawScope.drawHdPineTree(
     if (sprites != null) {
         val dstW = totalW.roundToInt().coerceAtLeast(1)
         val dstH = totalH.roundToInt().coerceAtLeast(1)
-        val filter = if (fogFactor > 0.05f) {
-            val tintCol = lerpColor(Color.White, Color(theme.fogColor), (fogFactor * 0.52f).coerceIn(0f, 0.55f))
-            ColorFilter.tint(tintCol, BlendMode.Modulate)
-        } else null
-        drawImage(
-            image = sprites.pineTree,
-            srcOffset = IntOffset.Zero,
-            srcSize = IntSize(sprites.pineTree.width, sprites.pineTree.height),
-            dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 3f * s).roundToInt()),
-            dstSize = IntSize(dstW, dstH),
-            alpha = distFade,
-            colorFilter = filter,
-            filterQuality = FilterQuality.Medium
-        )
+        // Per-instance organic variation from shadeSeed (eliminates clone-stamp repetition across forests)
+        val flipX = (seed and 1) != 0
+        val leanDeg = (((seed / 2) % 5) - 2) * 1.1f
+        val organicBase = when (abs(seed) % 4) {
+            1 -> Color(0xFFF3FBE8) // slightly sunlit lush green
+            2 -> Color(0xFFE6F0E6) // slightly deeper alpine conifer
+            3 -> Color(0xFFFAF5E4) // subtle warm sun-kissed foliage
+            else -> Color.White
+        }
+        val tintCol = if (fogFactor > 0.05f) {
+            lerpColor(organicBase, Color(theme.fogColor), (fogFactor * 0.52f).coerceIn(0f, 0.55f))
+        } else organicBase
+        val filter = if (tintCol == Color.White) null else ColorFilter.tint(tintCol, BlendMode.Modulate)
+        if (flipX || leanDeg != 0f) {
+            withTransform({
+                if (leanDeg != 0f) rotate(degrees = leanDeg, pivot = Offset(x, y))
+                if (flipX) scale(scaleX = -1f, scaleY = 1f, pivot = Offset(x, y))
+            }) {
+                drawImage(
+                    image = sprites.pineTree,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(sprites.pineTree.width, sprites.pineTree.height),
+                    dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 3f * s).roundToInt()),
+                    dstSize = IntSize(dstW, dstH),
+                    alpha = distFade,
+                    colorFilter = filter,
+                    filterQuality = FilterQuality.Medium
+                )
+            }
+        } else {
+            drawImage(
+                image = sprites.pineTree,
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(sprites.pineTree.width, sprites.pineTree.height),
+                dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 3f * s).roundToInt()),
+                dstSize = IntSize(dstW, dstH),
+                alpha = distFade,
+                colorFilter = filter,
+                filterQuality = FilterQuality.Medium
+            )
+        }
     } else {
         drawRect(Color(0xFF3E2723).copy(alpha = distFade), Offset(x - 6f * s, y - totalH * 0.25f), Size(12f * s, totalH * 0.25f))
         drawOval(Color(0xFF234722).copy(alpha = distFade), Offset(x - totalW * 0.4f, y - totalH), Size(totalW * 0.8f, totalH * 0.82f))
@@ -802,6 +830,7 @@ private fun DrawScope.drawHdBoulder(
     x: Float,
     y: Float,
     s: Float,
+    seed: Int,
     fogFactor: Float,
     distFade: Float,
     theme: TrackTheme,
@@ -827,21 +856,44 @@ private fun DrawScope.drawHdBoulder(
     if (sprites != null) {
         val dstW = w.roundToInt().coerceAtLeast(1)
         val dstH = h.roundToInt().coerceAtLeast(1)
-        val filter = if (desertTint || fogFactor > 0.05f) {
-            val baseTint = if (desertTint) Color(0xFFD6895B) else Color.White
-            val tintCol = lerpColor(baseTint, Color(theme.fogColor), (fogFactor * 0.48f).coerceIn(0f, 0.5f))
-            ColorFilter.tint(tintCol, BlendMode.Modulate)
-        } else null
-        drawImage(
-            image = sprites.alpineBoulder,
-            srcOffset = IntOffset.Zero,
-            srcSize = IntSize(sprites.alpineBoulder.width, sprites.alpineBoulder.height),
-            dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 3f * s).roundToInt()),
-            dstSize = IntSize(dstW, dstH),
-            alpha = distFade,
-            colorFilter = filter,
-            filterQuality = FilterQuality.Medium
-        )
+        val flipX = (seed and 1) != 0
+        val rockVar = when (abs(seed) % 3) {
+            1 -> Color(0xFFEDEBE6)
+            2 -> Color(0xFFF7F2EA)
+            else -> Color.White
+        }
+        val baseTint = if (desertTint) lerpColor(Color(0xFFD6895B), rockVar, 0.18f) else rockVar
+        val tintCol = if (fogFactor > 0.05f) {
+            lerpColor(baseTint, Color(theme.fogColor), (fogFactor * 0.48f).coerceIn(0f, 0.5f))
+        } else baseTint
+        val filter = if (tintCol == Color.White) null else ColorFilter.tint(tintCol, BlendMode.Modulate)
+        if (flipX) {
+            withTransform({
+                scale(scaleX = -1f, scaleY = 1f, pivot = Offset(x, y))
+            }) {
+                drawImage(
+                    image = sprites.alpineBoulder,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(sprites.alpineBoulder.width, sprites.alpineBoulder.height),
+                    dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 3f * s).roundToInt()),
+                    dstSize = IntSize(dstW, dstH),
+                    alpha = distFade,
+                    colorFilter = filter,
+                    filterQuality = FilterQuality.Medium
+                )
+            }
+        } else {
+            drawImage(
+                image = sprites.alpineBoulder,
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(sprites.alpineBoulder.width, sprites.alpineBoulder.height),
+                dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 3f * s).roundToInt()),
+                dstSize = IntSize(dstW, dstH),
+                alpha = distFade,
+                colorFilter = filter,
+                filterQuality = FilterQuality.Medium
+            )
+        }
     } else {
         drawOval(Color(0xFF6B7073).copy(alpha = distFade), Offset(x - w * 0.5f, y - h), Size(w, h))
     }
@@ -1132,6 +1184,7 @@ private fun DrawScope.drawDetailedCactus(
     x: Float,
     y: Float,
     s: Float,
+    seed: Int,
     fogFactor: Float,
     distFade: Float,
     theme: TrackTheme,
@@ -1156,20 +1209,45 @@ private fun DrawScope.drawDetailedCactus(
                 alpha = ((1f - fogFactor * 0.6f) * distFade * 0.56f).coerceIn(0f, 0.54f)
             )
         }
-        val filter = if (fogFactor > 0.05f) {
-            val tintCol = lerpColor(Color.White, Color(theme.fogColor), (fogFactor * 0.50f).coerceIn(0f, 0.54f))
-            ColorFilter.tint(tintCol, BlendMode.Modulate)
-        } else null
-        drawImage(
-            image = cactusBmp,
-            srcOffset = IntOffset.Zero,
-            srcSize = IntSize(cactusBmp.width, cactusBmp.height),
-            dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 4f * s).roundToInt()),
-            dstSize = IntSize(dstW, dstH),
-            alpha = distFade,
-            colorFilter = filter,
-            filterQuality = FilterQuality.Medium
-        )
+        val flipX = (seed and 1) != 0
+        val leanDeg = (((seed / 2) % 5) - 2) * 0.9f
+        val baseVar = when (abs(seed) % 3) {
+            1 -> Color(0xFFF6FBE8)
+            2 -> Color(0xFFEBEFD8)
+            else -> Color.White
+        }
+        val tintCol = if (fogFactor > 0.05f) {
+            lerpColor(baseVar, Color(theme.fogColor), (fogFactor * 0.50f).coerceIn(0f, 0.54f))
+        } else baseVar
+        val filter = if (tintCol == Color.White) null else ColorFilter.tint(tintCol, BlendMode.Modulate)
+        if (flipX || leanDeg != 0f) {
+            withTransform({
+                if (leanDeg != 0f) rotate(degrees = leanDeg, pivot = Offset(x, y))
+                if (flipX) scale(scaleX = -1f, scaleY = 1f, pivot = Offset(x, y))
+            }) {
+                drawImage(
+                    image = cactusBmp,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(cactusBmp.width, cactusBmp.height),
+                    dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 4f * s).roundToInt()),
+                    dstSize = IntSize(dstW, dstH),
+                    alpha = distFade,
+                    colorFilter = filter,
+                    filterQuality = FilterQuality.Medium
+                )
+            }
+        } else {
+            drawImage(
+                image = cactusBmp,
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(cactusBmp.width, cactusBmp.height),
+                dstOffset = IntOffset((x - dstW * 0.5f).roundToInt(), (y - dstH + 4f * s).roundToInt()),
+                dstSize = IntSize(dstW, dstH),
+                alpha = distFade,
+                colorFilter = filter,
+                filterQuality = FilterQuality.Medium
+            )
+        }
         return
     }
 
@@ -2777,6 +2855,43 @@ fun DrawScope.drawDetailedTrafficCar(
                     isNight = isNight,
                     isFarDistant = isFarDistant
                 )
+            }
+
+            // 3.55 True 2.5D Wet-Asphalt Planar Reflection for traffic cars on Neon Tokyo midnight highway
+            if (isNight && !isFarDistant && s >= 0.16f) {
+                val reflAlpha = (0.20f * fogAlpha).coerceIn(0f, 0.22f)
+                if (reflAlpha > 0.02f) {
+                    withTransform({
+                        translate(left = faceCenterOffsetX, top = groundPinOffsetY)
+                        scale(scaleX = if (turnFrame.flipX) -1f else 1f, scaleY = -0.32f, pivot = Offset.Zero)
+                    }) {
+                        drawImage(
+                            image = spriteImage,
+                            srcOffset = spriteSrcOffset,
+                            srcSize = spriteSrcSize,
+                            dstOffset = IntOffset(-(dstW / 2), -dstH),
+                            dstSize = IntSize(dstW, dstH),
+                            alpha = reflAlpha,
+                            colorFilter = ColorFilter.tint(Color(0xFF90C4E8), BlendMode.Modulate),
+                            filterQuality = FilterQuality.Medium
+                        )
+                    }
+                    // Inverted wet-asphalt headlight (oncoming) or taillight (same-direction) shimmer pool
+                    val carGlowCol = if (car.isOncoming) Color(0xFFFFF59D) else Color(0xFFFF1744)
+                    val carGlowA = (if (car.isOncoming) 0.30f else 0.28f) * fogAlpha
+                    val poolW = dstW * 0.85f
+                    val poolH = (dstH * 0.26f).coerceAtLeast(8f)
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            colors = listOf(carGlowCol.copy(alpha = carGlowA), Color.Transparent),
+                            center = Offset(faceCenterOffsetX, groundPinOffsetY + poolH * 0.55f),
+                            radius = (poolW * 0.55f).coerceAtLeast(1f)
+                        ),
+                        topLeft = Offset(faceCenterOffsetX - poolW * 0.5f, groundPinOffsetY + 2f * s),
+                        size = Size(poolW, poolH),
+                        blendMode = BlendMode.Screen
+                    )
+                }
             }
 
             // 3.6 Single crisp solid sprite draw for the active pitch tier (zero alpha cross-fade), ground-pinned to roadY

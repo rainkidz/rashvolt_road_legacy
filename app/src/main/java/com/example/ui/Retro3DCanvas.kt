@@ -182,7 +182,8 @@ fun Retro3DCanvas(
                     vpYNorm = vpYNorm,
                     blurStrength = blurStrength,
                     chromaStrength = chromaStrength,
-                    dofStrength = dofStrength
+                    dofStrength = dofStrength,
+                    themeOrdinal = gameEngine.theme.ordinal
                 )
             }
     ) {
@@ -647,14 +648,19 @@ fun Retro3DCanvas(
                     }
                 }
 
-                drawTrapezoid(
-                    scratchPath,
-                    x1 - dirtW1, bottomY + 1.1f,
-                    x2 - dirtW2, topY - 0.4f,
-                    x2 + dirtW2, topY - 0.4f,
-                    x1 + dirtW1, bottomY + 1.1f,
-                    dirtCol
-                )
+                scratchPath.rewind()
+                scratchPath.moveTo(x1 - dirtW1, bottomY + 1.1f)
+                scratchPath.lineTo(x2 - dirtW2, topY - 0.4f)
+                scratchPath.lineTo(x2 + dirtW2, topY - 0.4f)
+                scratchPath.lineTo(x1 + dirtW1, bottomY + 1.1f)
+                scratchPath.close()
+                drawPath(scratchPath, dirtCol)
+                if (n < 40 && sandTextureBrush != null && theme != TrackTheme.NEON_TOKYO) {
+                    val dirtTexA = (0.28f * (1f - fogRatio * 1.25f)).coerceIn(0f, 0.30f)
+                    if (dirtTexA > 0.02f) {
+                        drawPath(scratchPath, brush = sandTextureBrush, alpha = dirtTexA)
+                    }
+                }
 
                 // Main Asphalt Highway Base + Seamless Granular Asphalt Texture Overlay
                 scratchPath.rewind()
@@ -1521,28 +1527,30 @@ fun Retro3DCanvas(
                 animTime = animTime
             )
 
-            // 8.5 Subtle Biome Atmospheric Color-Grading Veil unifying sky, props, cars & bikes
-            val gradeTop = when (theme) {
-                TrackTheme.ALPINE_VALLEY -> Color(0x0B7EC8E3)
-                TrackTheme.PACIFIC_COAST -> Color(0x0DFFE0A3)
-                TrackTheme.DESERT_CANYON -> Color(0x14FF9E44)
-                TrackTheme.NEON_TOKYO -> Color(0x1400B8D4)
+            // 8.5 Fallback Biome Atmospheric Veil on API 24-32 (API 33+ uses full AGSL Split-Tone Color Grading + ACES)
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                val gradeTop = when (theme) {
+                    TrackTheme.ALPINE_VALLEY -> Color(0x0B7EC8E3)
+                    TrackTheme.PACIFIC_COAST -> Color(0x0DFFE0A3)
+                    TrackTheme.DESERT_CANYON -> Color(0x14FF9E44)
+                    TrackTheme.NEON_TOKYO -> Color(0x1400B8D4)
+                }
+                val gradeBottom = when (theme) {
+                    TrackTheme.ALPINE_VALLEY -> Color(0x061B3A4B)
+                    TrackTheme.PACIFIC_COAST -> Color(0x080077B6)
+                    TrackTheme.DESERT_CANYON -> Color(0x0E7A2E0D)
+                    TrackTheme.NEON_TOKYO -> Color(0x12D500F9)
+                }
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(gradeTop, Color.Transparent, gradeBottom),
+                        startY = 0f,
+                        endY = viewHeight
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(width, viewHeight)
+                )
             }
-            val gradeBottom = when (theme) {
-                TrackTheme.ALPINE_VALLEY -> Color(0x061B3A4B)
-                TrackTheme.PACIFIC_COAST -> Color(0x080077B6)
-                TrackTheme.DESERT_CANYON -> Color(0x0E7A2E0D)
-                TrackTheme.NEON_TOKYO -> Color(0x12D500F9)
-            }
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(gradeTop, Color.Transparent, gradeBottom),
-                    startY = 0f,
-                    endY = viewHeight
-                ),
-                topLeft = Offset.Zero,
-                size = Size(width, viewHeight)
-            )
         }
 
         // 9. Fatal Crash Screen FX (Pulsing Crimson Vignette + Crisp Impact Flash)

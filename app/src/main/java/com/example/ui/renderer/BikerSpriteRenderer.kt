@@ -1110,6 +1110,47 @@ private fun DrawScope.drawHdSpriteBiker(
         -visualAirborneLiftPx(biker.airborneHeight, 62f * s, availableLiftPx)
     } else 0f
 
+    // True 2.5D Wet-Asphalt Planar Reflection on Neon Tokyo midnight highway (inverted sprite + emissive light pool)
+    if (theme == TrackTheme.NEON_TOKYO && !isFarDistant && s >= 0.22f && biker.airborneHeight < 0.25f) {
+        val reflFade = (1f - biker.airborneHeight * 3.2f).coerceIn(0f, 1f) * spriteAlpha
+        val reflAlpha = (0.22f * reflFade).coerceIn(0f, 0.24f)
+        if (reflAlpha > 0.02f) {
+            withTransform({
+                translate(left = 0f, top = groundPinOffsetY - airborneLiftY * 0.45f)
+                scale(scaleX = 1.0f, scaleY = -0.34f, pivot = Offset.Zero)
+            }) {
+                drawImage(
+                    image = bmp,
+                    srcOffset = srcOffset,
+                    srcSize = srcSize,
+                    dstOffset = IntOffset(-dstW / 2, -dstH),
+                    dstSize = IntSize(dstW, dstH),
+                    alpha = reflAlpha,
+                    colorFilter = ColorFilter.tint(Color(0xFF96C8E8), BlendMode.Modulate),
+                    filterQuality = FilterQuality.Medium
+                )
+            }
+            // Wet-asphalt planar emissive reflection of tail/brake glow, Nitro plasma, and police strobes
+            val reflCol = when {
+                biker.isNitroActive -> Color(0xFF29B6F6)
+                biker.isPolice -> if ((System.currentTimeMillis() / 200L) % 2L == 0L) Color(0xFFFF1744) else Color(0xFF2979FF)
+                biker.isBraking -> Color(0xFFFF1744)
+                else -> Color(0xFFD50032)
+            }
+            val reflGlowA = (if (biker.isBraking || biker.isNitroActive || biker.isPolice) 0.34f else 0.16f) * reflFade
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(reflCol.copy(alpha = reflGlowA), Color.Transparent),
+                    center = Offset(0f, groundPinOffsetY + 20f * s),
+                    radius = 34f * s
+                ),
+                topLeft = Offset(-34f * s, groundPinOffsetY + 2f * s),
+                size = Size(68f * s, 38f * s),
+                blendMode = BlendMode.Screen
+            )
+        }
+    }
+
     // PCF-style 3-tier soft ground shadow:
     // 1) Feathered radial Contact Umbra directly beneath rear tire patch
     if (s >= 0.16f && biker.airborneHeight < 0.16f) {
