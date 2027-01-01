@@ -25,4 +25,13 @@ interface GarageDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertWeaponUnlock(weaponUnlock: WeaponUnlockEntity)
+
+    @Query("SELECT * FROM player_profile WHERE id = 1")
+    suspend fun getProfileOnce(): PlayerProfileEntity?
+
+    @Query("SELECT bikeId FROM bike_unlocks WHERE unlocked = 1")
+    suspend fun getUnlockedBikeIdsOnce(): List<String>
+
+    @Query("SELECT weaponName FROM weapon_unlocks WHERE unlocked = 1")
+    suspend fun getUnlockedWeaponNamesOnce(): List<String>
 }

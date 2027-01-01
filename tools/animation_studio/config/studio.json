@@ -1,0 +1,10 @@
+{
+  "blender": {
+    "path": null,
+    "minimumVersion": "4.0.0",
+    "scriptTimeoutSec": 900
+  },
+  "paths": {
+    "logs": "logs"
+  }
+}

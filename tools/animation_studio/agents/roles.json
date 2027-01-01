@@ -1,0 +1,61 @@
+{
+  "note": "Routing targets from the orchestration protocol. Only the local session executes work here; a model that is not connected is never simulated. A task may only be marked done with evidence paths recorded in the queue result.",
+  "executionOrder": [
+    "technical_architect",
+    "animation_specialist",
+    "blender_developer",
+    "visual_qa"
+  ],
+  "roles": [
+    {
+      "id": "director",
+      "title": "Director Agent",
+      "routingModel": "Kimi K2.7 Code",
+      "kind": [],
+      "segment": "orchestration",
+      "responsibility": "Audit requests, split tasks, route to roles, enforce single Blender writer, approve or reject handoffs.",
+      "writesBlender": false,
+      "outputs": ["queue entries", "review decision", "final report"]
+    },
+    {
+      "id": "technical_architect",
+      "title": "Technical Architect",
+      "routingModel": "DeepSeek V4 Pro",
+      "kind": ["audit", "analysis"],
+      "segment": "movement and systems analysis",
+      "responsibility": "Analyze rig/scene constraints, propose technical requirements and risks before any scene edit.",
+      "writesBlender": false,
+      "outputs": ["analysis report", "acceptance criteria"]
+    },
+    {
+      "id": "animation_specialist",
+      "title": "Animation Specialist",
+      "routingModel": "GLM 5.3",
+      "kind": ["animation_design"],
+      "segment": "movement, timing and pose beats",
+      "responsibility": "Design clip timing, key poses, loop rules and frame ranges against the technical constraints.",
+      "writesBlender": false,
+      "outputs": ["motion spec", "key pose sheet"]
+    },
+    {
+      "id": "blender_developer",
+      "title": "Blender Developer",
+      "routingModel": "Kimi K2.7 Code",
+      "kind": ["blender", "export"],
+      "segment": "Blender scene implementation",
+      "responsibility": "Sole writer of Blender scene files. Builds actions and keyframes through blender/controller.py and exports assets.",
+      "writesBlender": true,
+      "outputs": ["updated .blend", "inspect JSON", "exported assets", "execution logs"]
+    },
+    {
+      "id": "visual_qa",
+      "title": "Visual QA Specialist",
+      "routingModel": "Kimi K2.8",
+      "kind": ["qa"],
+      "segment": "rendered inspection gate",
+      "responsibility": "Inspect rendered frames or sheets for identity, clipping, loop seams and readability; pass or reject with defects.",
+      "writesBlender": false,
+      "outputs": ["QA verdict", "defect list", "screenshot paths"]
+    }
+  ]
+}

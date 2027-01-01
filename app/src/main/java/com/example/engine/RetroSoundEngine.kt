@@ -2,28 +2,125 @@ package com.example.engine
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
 import android.os.CombinedVibration
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import com.example.model.TrackTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.PI
 import kotlin.math.sin
 
+enum class ThemeMusic(val bpm: Int) {
+    ALPINE(128),
+    PACIFIC(136),
+    DESERT(144),
+    TOKYO(152)
+}
+
+const val MUSIC_STEPS = 32
+
+private val THEME_MUSIC_PATTERNS: Map<ThemeMusic, List<Double>> = mapOf(
+    ThemeMusic.ALPINE to listOf(
+        110.0, 110.0, 164.81, 110.0, 220.0, 164.81, 130.81, 164.81,
+        110.0, 110.0, 164.81, 110.0, 196.0, 164.81, 130.81, 146.83,
+        220.0, 261.63, 329.63, 440.0, 329.63, 261.63, 220.0, 196.0,
+        164.81, 220.0, 261.63, 329.63, 261.63, 220.0, 196.0, 164.81
+    ),
+    ThemeMusic.PACIFIC to listOf(
+        98.0, 146.83, 196.0, 146.83, 246.94, 196.0, 146.83, 196.0,
+        110.0, 164.81, 220.0, 164.81, 261.63, 220.0, 164.81, 220.0,
+        196.0, 246.94, 293.66, 392.0, 293.66, 246.94, 196.0, 164.81,
+        146.83, 196.0, 246.94, 293.66, 246.94, 196.0, 164.81, 146.83
+    ),
+    ThemeMusic.DESERT to listOf(
+        123.47, 123.47, 185.0, 123.47, 246.94, 185.0, 146.83, 185.0,
+        123.47, 123.47, 185.0, 123.47, 220.0, 185.0, 146.83, 164.81,
+        246.94, 293.66, 369.99, 493.88, 369.99, 293.66, 246.94, 220.0,
+        185.0, 246.94, 293.66, 369.99, 293.66, 246.94, 220.0, 185.0
+    ),
+    ThemeMusic.TOKYO to listOf(
+        130.81, 130.81, 196.0, 130.81, 261.63, 196.0, 155.56, 196.0,
+        130.81, 130.81, 196.0, 130.81, 233.08, 196.0, 155.56, 174.61,
+        261.63, 311.13, 392.0, 523.25, 392.0, 311.13, 261.63, 233.08,
+        196.0, 261.63, 311.13, 392.0, 311.13, 261.63, 233.08, 196.0
+    )
+)
+
+fun musicStepFreq(music: ThemeMusic, step: Int): Double {
+    val pattern = THEME_MUSIC_PATTERNS.getValue(music)
+    return pattern[((step % MUSIC_STEPS) + MUSIC_STEPS) % MUSIC_STEPS]
+}
+
+val TrackTheme.music: ThemeMusic
+    get() = ThemeMusic.entries[ordinal.coerceIn(0, ThemeMusic.entries.lastIndex)]
+
 class RetroSoundEngine(private val context: Context) {
     private val sampleRate = 22050
+    @Volatile
     private var audioTrack: AudioTrack? = null
-    var isMuted = false
+
+    private val _isMutedFlow = MutableStateFlow(false)
+    /** Reactive mute state for UI (e.g. MainMenuScreen / PauseMenu icons). */
+    val isMutedFlow: StateFlow<Boolean> = _isMutedFlow.asStateFlow()
+
+    @Volatile
+    private var mutedFlag: Boolean = false
+    var isMuted: Boolean
+        get() = mutedFlag
+        set(value) {
+            mutedFlag = value
+            _isMutedFlow.value = value
+        }
     @Volatile
     var isPaused = false
+
+    @Volatile
+    internal var isAudioFocusPaused: Boolean = false
+        private set
+
+    @Volatile
+    internal var audioDuckGain: Float = 1f
+        private set
+
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val audioFocusAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_GAME)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                isAudioFocusPaused = false
+                audioDuckGain = 1f
+            }
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                isAudioFocusPaused = true
+                audioDuckGain = 1f
+                abandonAudioFocus(keepPaused = true)
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                isAudioFocusPaused = true
+                audioDuckGain = 1f
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> audioDuckGain = 0.3f
+        }
+    }
+    private var audioFocusRequest: AudioFocusRequest? = null
     private val vibrator: Vibrator? by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -34,24 +131,39 @@ class RetroSoundEngine(private val context: Context) {
         }
     }
 
+    @Volatile
     private var soundJob: Job? = null
     private val soundScope = CoroutineScope(Dispatchers.Default)
 
     // Dynamic engine params
+    @Volatile
     var currentSpeedRatio: Float = 0f
+    @Volatile
     var isThrottlePressed: Boolean = false
+    @Volatile
     var isNitroOn: Boolean = false
+    @Volatile
     var isPoliceNear: Boolean = false
+    @Volatile
+    var engineCc: Int = 250
+    @Volatile
+    var policeProximity: Float = 0f
+    @Volatile
+    var policeDopplerRatio: Float = 1f
 
     private val eventQueue = ConcurrentLinkedQueue<SoundEvent>()
     @Volatile
     private var pendingHornSamples: Int = 0
+    @Volatile
+    private var lastHornTriggerNanos: Long = 0L
     @Volatile
     private var pendingScreechSamples: Int = 0
     @Volatile
     private var pendingCountdownSamples: Int = 0
     @Volatile
     private var pendingCountdownFreq: Double = 540.0
+    @Volatile
+    private var currentMusic: ThemeMusic? = null
 
     enum class SoundEvent {
         PUNCH,
@@ -60,7 +172,6 @@ class RetroSoundEngine(private val context: Context) {
         CHAIN_CLANG,
         CRASH,
         NITRO_IGNITE,
-        CHEER,
         TAUNT
     }
 
@@ -97,6 +208,7 @@ class RetroSoundEngine(private val context: Context) {
             e.printStackTrace()
             return
         }
+        requestAudioFocus()
 
         soundJob = soundScope.launch {
             val chunkSize = 512
@@ -118,12 +230,33 @@ class RetroSoundEngine(private val context: Context) {
             var countdownTotalSamples = 1
             var countdownFreq = 540.0
             var countdownPhase = 0.0
+            var musicPhase = 0.0
+            var musicSampleCounter = 0L
+
+            var trackSuspended = false
 
             while (isActive && audioTrack != null) {
-                if (isMuted || isPaused) {
-                    buffer.fill(0)
-                    audioTrack?.write(buffer, 0, chunkSize)
+                if (isMuted || isPaused || isAudioFocusPaused) {
+                    // Don't spin writing silence: pause the track once, then idle lightly
+                    if (!trackSuspended) {
+                        try {
+                            audioTrack?.pause()
+                            audioTrack?.flush()
+                        } catch (e: Exception) {
+                            // Ignore
+                        }
+                        trackSuspended = true
+                    }
+                    delay(40)
                     continue
+                }
+                if (trackSuspended) {
+                    try {
+                        audioTrack?.play()
+                    } catch (e: Exception) {
+                        // Ignore
+                    }
+                    trackSuspended = false
                 }
 
                 // Check for new queued events
@@ -136,7 +269,6 @@ class RetroSoundEngine(private val context: Context) {
                         SoundEvent.CHAIN_CLANG -> (sampleRate * 0.35f).toInt()
                         SoundEvent.CRASH -> (sampleRate * 0.65f).toInt()
                         SoundEvent.NITRO_IGNITE -> (sampleRate * 0.40f).toInt()
-                        SoundEvent.CHEER -> (sampleRate * 0.50f).toInt()
                         SoundEvent.TAUNT -> (sampleRate * 0.25f).toInt()
                         null -> 0
                     }
@@ -163,32 +295,65 @@ class RetroSoundEngine(private val context: Context) {
                     pendingCountdownSamples = 0
                 }
 
-                // Base engine RPM frequency
-                // Gear shifts simulation
-                val speed = currentSpeedRatio.coerceIn(0f, 1.2f)
-                val gearFactor = (speed * 4f) % 1f
-                val baseFreq = if (isThrottlePressed) {
-                    75.0 + (gearFactor * 130.0) + (if (isNitroOn) 60.0 else 0.0)
-                } else {
-                    55.0 + (gearFactor * 40.0)
+                // Per-CC engine character (250cc thumper, 500cc 2-stroke, 750cc V-twin muscle, 1000cc inline-4 howl)
+                val speed = currentSpeedRatio.coerceIn(0f, 1.25f)
+                val cc = engineCc
+                val gearCount: Float
+                val freqScale: Double
+                val subWeight: Double
+                val harmWeight: Double
+                val twinPulse: Boolean
+                when {
+                    cc >= 950 -> { // Corsair Superbike 1000 (inline-4 high-rev scream)
+                        gearCount = 6f; freqScale = 1.36; subWeight = 0.16; harmWeight = 0.38; twinPulse = false
+                    }
+                    cc >= 700 -> { // Diablo Muscle 750 (deep V-twin growl)
+                        gearCount = 5f; freqScale = 0.78; subWeight = 0.50; harmWeight = 0.18; twinPulse = true
+                    }
+                    cc >= 450 -> { // Kamikaze 500 (crisp 2-stroke cafe racer zing)
+                        gearCount = 5f; freqScale = 1.18; subWeight = 0.18; harmWeight = 0.32; twinPulse = false
+                    }
+                    else -> { // Rat Scrambler 250 (street single thumper)
+                        gearCount = 4f; freqScale = 0.94; subWeight = 0.38; harmWeight = 0.12; twinPulse = false
+                    }
                 }
+                val gearFactor = (speed * gearCount) % 1f
+                val baseFreq = if (isThrottlePressed) {
+                    (74.0 + gearFactor * 128.0 + (if (isNitroOn) 58.0 else 0.0)) * freqScale
+                } else {
+                    (54.0 + gearFactor * 38.0) * freqScale
+                }
+
+                val effPoliceProx = when {
+                    policeProximity > 0.01f -> policeProximity.coerceIn(0f, 1f)
+                    isPoliceNear -> 0.65f
+                    else -> 0f
+                }
+                val doppler = policeDopplerRatio.coerceIn(0.84f, 1.18f).toDouble()
 
                 for (i in 0 until chunkSize) {
                     var sample = 0.0
 
-                    // 1. Engine sound (buzzing retro sawtooth + square wave)
+                    // 1. Per-CC Engine sound (sawtooth + sub + harmonic shimmer / V-twin lope)
                     phase += (baseFreq / sampleRate) * 2.0 * PI
                     if (phase > 2.0 * PI) phase -= 2.0 * PI
                     val engineSaw = (phase / PI) - 1.0
                     val engineSub = sin(phase * 0.5)
-                    val engineAmp = if (isThrottlePressed) 0.22 else 0.10
-                    sample += (engineSaw * 0.7 + engineSub * 0.3) * engineAmp
+                    val engineHarm = sin(phase * 2.0)
+                    val vTwinLope = if (twinPulse) (0.82 + 0.18 * sin(phase * 0.25)) else 1.0
+                    val sawWeight = (1.0 - subWeight - harmWeight).coerceAtLeast(0.25)
+                    val engineAmp = (if (isThrottlePressed) 0.22 else 0.10) * vTwinLope
+                    sample += (engineSaw * sawWeight + engineSub * subWeight + engineHarm * harmWeight) * engineAmp
 
-                    // 2. Police siren if active
-                    if (isPoliceNear) {
+                    // 2. Proximity + Doppler Police Wail Siren (phase-continuous sweep)
+                    if (effPoliceProx > 0.01f) {
                         sirenPhase += 1.0 / sampleRate
-                        val sirenFreq = if ((sirenPhase % 0.6) < 0.3) 720.0 else 920.0
-                        sample += sin(sirenPhase * sirenFreq * 2.0 * PI) * 0.15
+                        val wailCycle = 0.5 - 0.5 * kotlin.math.cos((sirenPhase % 0.85) / 0.85 * 2.0 * PI)
+                        val sirenFreq = (650.0 + wailCycle * 340.0) * doppler
+                        val sirenGain = (0.04 + effPoliceProx * 0.20)
+                        val sirenTone = sin(sirenPhase * sirenFreq * 2.0 * PI) * 0.78 +
+                            sin(sirenPhase * sirenFreq * 4.0 * PI) * 0.22
+                        sample += sirenTone * sirenGain
                     }
 
                     // 3. Sound events synthesis
@@ -288,8 +453,22 @@ class RetroSoundEngine(private val context: Context) {
                         countdownSamplesRemaining--
                     }
 
+                    // 7. Looping per-theme racing music (low gain)
+                    val music = currentMusic
+                    if (music != null) {
+                        val samplesPerStep = (sampleRate * 60.0 / music.bpm / 4.0).toInt().coerceAtLeast(1)
+                        val step = ((musicSampleCounter / samplesPerStep) % MUSIC_STEPS).toInt()
+                        val freq = musicStepFreq(music, step)
+                        musicPhase += (freq / sampleRate) * 2.0 * PI
+                        if (musicPhase > 2.0 * PI) musicPhase -= 2.0 * PI
+                        val noteT = (musicSampleCounter % samplesPerStep).toDouble() / samplesPerStep
+                        val musicEnv = (1.0 - noteT).coerceIn(0.0, 1.0)
+                        sample += sin(musicPhase) * musicEnv * 0.12
+                        musicSampleCounter++
+                    }
+
                     // Clamp to 16-bit PCM
-                    val clamped = sample.coerceIn(-1.0, 1.0)
+                    val clamped = (sample * audioDuckGain).coerceIn(-1.0, 1.0)
                     buffer[i] = (clamped * 32767.0).toInt().toShort()
                 }
 
@@ -327,13 +506,22 @@ class RetroSoundEngine(private val context: Context) {
         pendingScreechSamples = (sampleRate * 0.52f).toInt()
     }
 
-    fun playCarHorn() {
-        pendingHornSamples = (sampleRate * 1.45f).toInt()
+    fun playCarHorn(durationSec: Float = 1.45f, cooldownMs: Long = 1350L) {
+        if (isMuted || isPaused) return
+        val nowNanos = System.nanoTime()
+        val prevNanos = lastHornTriggerNanos
+        if (prevNanos != 0L && (nowNanos - prevNanos) < cooldownMs * 1_000_000L) return
+        lastHornTriggerNanos = nowNanos
+        pendingHornSamples = (sampleRate * durationSec.coerceIn(0.25f, 2.2f)).toInt()
     }
 
     fun playNitro() {
         eventQueue.offer(SoundEvent.NITRO_IGNITE)
         vibrate(25)
+    }
+
+    fun playTaunt() {
+        eventQueue.offer(SoundEvent.TAUNT)
     }
 
     fun playCountdownBeep(isGo: Boolean) {
@@ -370,6 +558,14 @@ class RetroSoundEngine(private val context: Context) {
         }
     }
 
+    fun startMusic(music: ThemeMusic) {
+        currentMusic = music
+    }
+
+    fun stopMusic() {
+        currentMusic = null
+    }
+
     fun startEngineSound() {
         start()
     }
@@ -378,15 +574,59 @@ class RetroSoundEngine(private val context: Context) {
         release()
     }
 
-    fun release() {
-        soundJob?.cancel()
-        soundJob = null
+    private fun requestAudioFocus() {
+        val manager = audioManager ?: return
+        audioDuckGain = 1f
         try {
-            audioTrack?.stop()
-            audioTrack?.release()
+            val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val request = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(audioFocusAttributes)
+                    .setOnAudioFocusChangeListener(audioFocusListener)
+                    .build()
+                    .also { audioFocusRequest = it }
+                manager.requestAudioFocus(request)
+            } else {
+                @Suppress("DEPRECATION")
+                manager.requestAudioFocus(
+                    audioFocusListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN
+                )
+            }
+            isAudioFocusPaused = result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } catch (e: Exception) {
+            // Focus is best-effort; never crash audio setup over it
+        }
+    }
+
+    private fun abandonAudioFocus(keepPaused: Boolean = false) {
+        val manager = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { manager.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                manager.abandonAudioFocus(audioFocusListener)
+            }
         } catch (e: Exception) {
             // Ignore
         }
+        audioFocusRequest = null
+        if (!keepPaused) isAudioFocusPaused = false
+    }
+
+    fun release() {
+        // Detach the track first so the mixer loop exits its while-condition, then tear it down
+        val track = audioTrack
         audioTrack = null
+        soundJob?.cancel()
+        soundJob = null
+        abandonAudioFocus()
+        try {
+            track?.stop()
+            track?.release()
+        } catch (e: Exception) {
+            // Ignore
+        }
     }
 }
