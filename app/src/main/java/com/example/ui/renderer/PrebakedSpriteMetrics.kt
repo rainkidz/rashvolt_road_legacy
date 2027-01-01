@@ -310,6 +310,34 @@ internal object PrebakedSpriteMetrics {
             opaqueHeights = floatArrayOf(0.6125f, 0.4062f, 0.4750f, 0.5563f, 0.4875f),
             opaqueWidths = floatArrayOf(0.5438f, 0.5250f, 0.3000f, 0.4625f, 0.5312f)
         )
+        R.drawable.img_sheet_police_tumble_endo -> PrebakedSheetMetrics(
+            bottomMargins = floatArrayOf(0.1250f, 0.1696f, 0.1875f, 0.0580f),
+            bottomLefts = floatArrayOf(-0.1920f, -0.1830f, -0.1920f, -0.1518f),
+            bottomRights = floatArrayOf(-0.1295f, -0.0625f, -0.1384f, -0.0179f),
+            opaqueHeights = floatArrayOf(0.7455f, 0.6562f, 0.6250f, 0.4196f),
+            opaqueWidths = floatArrayOf(0.7857f, 0.5000f, 0.8080f, 0.8214f)
+        )
+        R.drawable.img_sheet_police_tumble_highside -> PrebakedSheetMetrics(
+            bottomMargins = floatArrayOf(0.1205f, 0.0893f, 0.2679f, 0.0580f),
+            bottomLefts = floatArrayOf(0.0804f, -0.1161f, -0.2812f, -0.2857f),
+            bottomRights = floatArrayOf(0.1652f, 0.0000f, 0.0357f, 0.2545f),
+            opaqueHeights = floatArrayOf(0.7589f, 0.8214f, 0.4688f, 0.3125f),
+            opaqueWidths = floatArrayOf(0.7098f, 0.7366f, 0.6429f, 0.6339f)
+        )
+        R.drawable.img_sheet_police_tumble_headon -> PrebakedSheetMetrics(
+            bottomMargins = floatArrayOf(0.0893f, 0.2768f, 0.2143f, 0.0580f),
+            bottomLefts = floatArrayOf(-0.0893f, -0.0625f, -0.0446f, -0.2500f),
+            bottomRights = floatArrayOf(-0.0223f, 0.1518f, 0.2902f, 0.2098f),
+            opaqueHeights = floatArrayOf(0.8214f, 0.4509f, 0.5759f, 0.3304f),
+            opaqueWidths = floatArrayOf(0.7054f, 0.6696f, 0.6161f, 0.7857f)
+        )
+        R.drawable.img_sheet_police_tumble_lowside -> PrebakedSheetMetrics(
+            bottomMargins = floatArrayOf(0.1696f, 0.1920f, 0.2188f, 0.0580f),
+            bottomLefts = floatArrayOf(0.0625f, 0.1205f, -0.0714f, -0.2411f),
+            bottomRights = floatArrayOf(0.2366f, 0.2946f, 0.1295f, -0.1830f),
+            opaqueHeights = floatArrayOf(0.6607f, 0.6250f, 0.5625f, 0.5848f),
+            opaqueWidths = floatArrayOf(0.8170f, 0.8214f, 0.6741f, 0.7679f)
+        )
         R.drawable.img_sheet_pedestrian_cross -> PrebakedSheetMetrics(
             bottomMargins = floatArrayOf(0.0402f, 0.0402f, 0.0402f, 0.0402f, 0.0402f, 0.0402f, 0.0402f, 0.0402f),
             bottomLefts = floatArrayOf(0.1071f, -0.0893f, -0.2143f, -0.2232f, 0.1116f, -0.0893f, -0.2143f, -0.2232f),
@@ -372,6 +400,34 @@ internal object PrebakedSpriteMetrics {
             bottomRights = floatArrayOf(0.0580f, 0.0536f, 0.0580f, 0.0580f),
             opaqueHeights = floatArrayOf(0.9286f, 0.9330f, 0.8348f, 0.8616f),
             opaqueWidths = floatArrayOf(0.4286f, 0.4062f, 0.4241f, 0.4107f)
+        )
+        R.drawable.img_sheet_player_weapon_chain -> PrebakedSheetMetrics(
+            bottomMargins = floatArrayOf(0.0312f, 0.0312f, 0.0312f, 0.0312f),
+            bottomLefts = floatArrayOf(-0.0536f, -0.0580f, -0.0580f, -0.0580f),
+            bottomRights = floatArrayOf(0.0580f, 0.0580f, 0.0580f, 0.0580f),
+            opaqueHeights = floatArrayOf(0.9375f, 0.9464f, 0.9464f, 0.9464f),
+            opaqueWidths = floatArrayOf(0.5134f, 0.5893f, 0.6205f, 0.5179f)
+        )
+        R.drawable.img_sheet_player_weapon_crowbar -> PrebakedSheetMetrics(
+            bottomMargins = floatArrayOf(0.0312f, 0.0312f, 0.0312f, 0.0312f),
+            bottomLefts = floatArrayOf(-0.0536f, -0.0580f, -0.0625f, -0.0580f),
+            bottomRights = floatArrayOf(0.0536f, 0.0580f, 0.0536f, 0.0580f),
+            opaqueHeights = floatArrayOf(0.9420f, 0.9464f, 0.9464f, 0.9464f),
+            opaqueWidths = floatArrayOf(0.4330f, 0.6295f, 0.7098f, 0.4420f)
+        )
+        R.drawable.img_sheet_player_weapon_baton -> PrebakedSheetMetrics(
+            bottomMargins = floatArrayOf(0.0312f, 0.0312f, 0.0312f, 0.0312f),
+            bottomLefts = floatArrayOf(-0.0580f, -0.0580f, -0.0759f, -0.0580f),
+            bottomRights = floatArrayOf(0.0536f, 0.0580f, 0.0402f, 0.0580f),
+            opaqueHeights = floatArrayOf(0.9420f, 0.9464f, 0.9464f, 0.9420f),
+            opaqueWidths = floatArrayOf(0.4688f, 0.6295f, 0.7232f, 0.4375f)
+        )
+        R.drawable.img_sheet_bike_wreck_player -> PrebakedSheetMetrics(
+            bottomMargins = floatArrayOf(0.0402f, 0.1607f, 0.0402f, 0.0402f),
+            bottomLefts = floatArrayOf(-0.3616f, -0.2143f, -0.2768f, -0.3348f),
+            bottomRights = floatArrayOf(-0.2054f, -0.0625f, -0.0804f, 0.4107f),
+            opaqueHeights = floatArrayOf(0.7143f, 0.6830f, 0.5982f, 0.4688f),
+            opaqueWidths = floatArrayOf(0.7545f, 0.7902f, 0.8259f, 0.8839f)
         )
         R.drawable.img_sheet_rival_lean_blue -> PrebakedSheetMetrics(
             bottomMargins = floatArrayOf(0.0357f, 0.0402f, 0.0357f, 0.0402f, 0.0357f, 0.0357f),

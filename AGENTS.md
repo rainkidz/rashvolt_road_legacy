@@ -11,6 +11,7 @@ description: Compact repo map and token-efficient, high-precision coding rules f
 
 ## 2. Minimal, Precise Engineering
 - **Aturan layout & visual:** baca `docs/ATURAN_LAYOUT_VISUAL.md` sebelum mengubah UI, HUD, race layout, atau motion.
+- **Visi game, balance & kontrak animasi:** baca `docs/GAME_VISION_BALANCE.md` sebelum mengubah physics, durability, combat, atau sprite; verifikasi dengan `python3 scripts/audit_game_assets.py`.
 - **Edit only what the task requires.** No opportunistic refactors, speculative wrappers/abstractions, or new dependencies when Kotlin/Android/Compose Canvas stdlib suffices.
 - **Preserve invariants & existing comments** unrelated to the change (e.g., garage speed tuning, combat punch-vs-kick balance, off-road steering recovery, touch input reset on rematch).
 - **Match base art on sprite changes.** Before creating or regenerating any drawable in `app/src/main/res/drawable/`, inspect the corresponding base `img_sheet_*` / `img_sprite_*` asset to match silhouette, dimensions, palette, lighting, shadow direction, and ground margin.

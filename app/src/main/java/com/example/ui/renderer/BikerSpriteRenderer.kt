@@ -117,7 +117,17 @@ private fun resolveBikerPunchSheet(
     biker: Biker,
     isSelf: Boolean
 ): SpriteSheetStrip {
-    if (isSelf) return sprites.playerPunchSheet
+    if (isSelf) {
+        if (biker.combatAction == CombatAction.WEAPON_ATTACK) {
+            return when (biker.weapon) {
+                WeaponType.CHAIN -> sprites.playerWeaponChainSheet ?: sprites.playerPunchSheet
+                WeaponType.CROWBAR -> sprites.playerWeaponCrowbarSheet ?: sprites.playerPunchSheet
+                WeaponType.BATON -> sprites.playerWeaponBatonSheet ?: sprites.playerPunchSheet
+                WeaponType.FISTS -> sprites.playerPunchSheet
+            }
+        }
+        return sprites.playerPunchSheet
+    }
     if (biker.isPolice && sprites.policePunchSheet != null) return sprites.policePunchSheet
     val liveries = sprites.rivalPunchSheets
     if (liveries.isNotEmpty()) {
@@ -209,7 +219,15 @@ private fun resolveRiderTumbleSheet(
             CrashType.LOWSIDE -> sprites.riderTumbleLowsidePlayer ?: sprites.riderTumblePlayer
         }
     }
-    if (biker.isPolice && sprites.riderTumblePolice != null) return sprites.riderTumblePolice
+    if (biker.isPolice) {
+        val policeSheet = when (biker.wipeoutCrashType) {
+            CrashType.ENDO -> sprites.policeTumbleEndoSheet
+            CrashType.HIGHSIDE -> sprites.policeTumbleHighsideSheet
+            CrashType.HEAD_ON -> sprites.policeTumbleHeadonSheet
+            CrashType.LOWSIDE -> sprites.policeTumbleLowsideSheet
+        }
+        return policeSheet ?: sprites.riderTumblePolice ?: sprites.riderTumblePlayer
+    }
     val crashLiveries = when (biker.wipeoutCrashType) {
         CrashType.ENDO -> sprites.riderTumbleEndoRivals
         CrashType.HIGHSIDE -> sprites.riderTumbleHighsideRivals
@@ -645,7 +663,7 @@ fun DrawScope.drawDetailedBikerSprite(
                 theme = theme
             )
             if (!isFarDistant || biker.combatAction != CombatAction.NONE) {
-                drawCombatActionFx(biker, pose, renderS, sprites)
+                drawCombatActionFx(biker, pose, renderS, sprites, isSelf)
             }
         } else {
             drawFallbackVectorBiker(biker, renderS, isSelf, effectiveAlpha)
@@ -1402,11 +1420,18 @@ private fun DrawScope.drawHdSpriteBiker(
     }
 
     // Road Rash weapon swing overlay (CHAIN, BATON, CROWBAR) attached to striking hand
-    // Police punch sheet already has a 3D baton rendered in hand, so skip duplicate procedural baton line.
+    // Skip procedural weapon lines when a dedicated 3D weapon swing sheet is already rendered.
+    val hasDedicatedWeaponSheet = (biker.isPolice && biker.weapon == WeaponType.BATON) ||
+        (isSelf && when (biker.weapon) {
+            WeaponType.CHAIN -> sprites.playerWeaponChainSheet != null
+            WeaponType.CROWBAR -> sprites.playerWeaponCrowbarSheet != null
+            WeaponType.BATON -> sprites.playerWeaponBatonSheet != null
+            WeaponType.FISTS -> false
+        })
     if (!isFarDistant &&
         biker.combatAction == CombatAction.WEAPON_ATTACK &&
         biker.weapon != WeaponType.FISTS &&
-        !(biker.isPolice && biker.weapon == WeaponType.BATON) &&
+        !hasDedicatedWeaponSheet &&
         clampedFrame in 1..2
     ) {
         val handX = 48f * s
@@ -1926,7 +1951,8 @@ private fun DrawScope.drawCombatActionFx(
     biker: Biker,
     pose: BikerPose,
     s: Float,
-    sprites: WorldSpriteBundle? = null
+    sprites: WorldSpriteBundle? = null,
+    isSelf: Boolean = false
 ) {
     val action = biker.combatAction
     if (action == CombatAction.NONE || action == CombatAction.REMOUNTING) return
@@ -1993,6 +2019,34 @@ private fun DrawScope.drawCombatActionFx(
             }
         }
         action == CombatAction.WEAPON_ATTACK -> {
+            val hasDedicatedWeaponSheet = (biker.isPolice && biker.weapon == WeaponType.BATON) ||
+                (isSelf && sprites != null && when (biker.weapon) {
+                    WeaponType.CHAIN -> sprites.playerWeaponChainSheet != null
+                    WeaponType.CROWBAR -> sprites.playerWeaponCrowbarSheet != null
+                    WeaponType.BATON -> sprites.playerWeaponBatonSheet != null
+                    WeaponType.FISTS -> false
+                })
+            if (hasDedicatedWeaponSheet) {
+                if (pose == BikerPose.PUNCH || pose == BikerPose.PUNCH_MID) {
+                    val smearColor = when (biker.weapon) {
+                        WeaponType.CHAIN -> Color(0xFFFFF59D)
+                        WeaponType.CROWBAR -> Color(0xFFFF8A80)
+                        WeaponType.BATON -> Color(0xFF90CAF9)
+                        WeaponType.FISTS -> Color(0xFFFFD600)
+                    }
+                    val smearAlpha = ((1f - ((rawProgress - 0.18f) / 0.56f).coerceIn(0f, 1f)) * 0.72f).coerceIn(0.14f, 0.72f)
+                    drawArc(
+                        color = smearColor.copy(alpha = smearAlpha),
+                        startAngle = -58f,
+                        sweepAngle = 112f,
+                        useCenter = false,
+                        topLeft = Offset(38f * s, -162f * s),
+                        size = Size(58f * s, 58f * s),
+                        style = Stroke(width = 3.0f * s * ext, cap = StrokeCap.Round)
+                    )
+                }
+                return
+            }
             val hand = if (pose == BikerPose.PUNCH) Offset(62f * s, -130f * s) else Offset(36f * s, -124f * s)
             when (biker.weapon) {
                 WeaponType.CHAIN -> {
@@ -2275,8 +2329,17 @@ private fun DrawScope.drawDetailedWipeout(
             val wreckH = wreckW * (bikeWreckStrip.frameHeight.toFloat() / bikeWreckStrip.frameWidth.toFloat())
             val dstW = wreckW.roundToInt().coerceAtLeast(1)
             val dstH = wreckH.roundToInt().coerceAtLeast(1)
+            val wreckCount = bikeWreckStrip.frameCount.coerceAtLeast(1)
+            val wreckFrame = if (wreckCount > 1) {
+                when {
+                    biker.wipeoutBikeHeight > 12f -> 1.coerceAtMost(wreckCount - 1)
+                    elapsed < 0.24f -> 0
+                    elapsed < 1.15f -> 2.coerceAtMost(wreckCount - 1)
+                    else -> wreckCount - 1
+                }
+            } else 0
             val margins = bikeWreckStrip.frameBottomMarginNorm
-            val marginNorm = if (margins != null && margins.isNotEmpty()) margins[0] else 0.036f
+            val marginNorm = if (margins != null && wreckFrame in margins.indices) margins[wreckFrame] else 0.036f
             val wreckGroundPinY = if (bikeWreckStrip.hasBakedShadow) wreckH * marginNorm else 0f
             val bikeColorFilter = if (fogBlend > 0.04f) {
                 ColorFilter.tint(lerpColor(Color.White, fogColor, fogBlend), BlendMode.Modulate)
@@ -2294,7 +2357,7 @@ private fun DrawScope.drawDetailedWipeout(
             }) {
                 drawImage(
                     image = bikeWreckStrip.bitmap,
-                    srcOffset = IntOffset.Zero,
+                    srcOffset = IntOffset(wreckFrame * bikeWreckStrip.frameWidth, 0),
                     srcSize = IntSize(bikeWreckStrip.frameWidth, bikeWreckStrip.frameHeight),
                     dstOffset = IntOffset(-(dstW / 2), -dstH),
                     dstSize = IntSize(dstW, dstH),
