@@ -68,7 +68,8 @@ private class MutableScreenPoint(
 private class MutableRoadActor(
     var z: Float = 0f,
     var car: TrafficVehicle? = null,
-    var biker: Biker? = null
+    var biker: Biker? = null,
+    var crossing: com.example.model.CrossingObstacle? = null
 )
 
 private val ACTOR_DEPTH_COMPARATOR = Comparator<MutableRoadActor> { a, b ->
@@ -153,8 +154,8 @@ fun Retro3DCanvas(
     val puddleMatVals = remember { FloatArray(9) }
     val puddleComposeMatrix = remember { ComposeMatrix() }
     val renderedClusterKeys = remember { HashSet<Long>(16) }
-    val actorPool = remember { Array(96) { MutableRoadActor() } }
-    val activeActors = remember { ArrayList<MutableRoadActor>(96) }
+    val actorPool = remember { Array(120) { MutableRoadActor() } }
+    val activeActors = remember { ArrayList<MutableRoadActor>(120) }
     val crtScanlinePath = remember { Path() }
     val crtCachedDims = remember { floatArrayOf(-1f, -1f) }
     val particlePool = remember(gameEngine) { WorldParticlePool(128) }
@@ -1113,6 +1114,7 @@ fun Retro3DCanvas(
                     slot.z = car.z
                     slot.car = car
                     slot.biker = null
+                    slot.crossing = null
                     activeActors.add(slot)
                 }
             }
@@ -1126,6 +1128,21 @@ fun Retro3DCanvas(
                     slot.z = op.z
                     slot.car = null
                     slot.biker = op
+                    slot.crossing = null
+                    activeActors.add(slot)
+                }
+            }
+
+            val crossingList = gameEngine.crossingObstacles
+            for (i in crossingList.indices) {
+                val obs = crossingList[i]
+                val aheadDz = obs.z - player.z
+                if (isCrossingRenderable(aheadDz, maxActorDistZ) && poolCursor < actorPool.size) {
+                    val slot = actorPool[poolCursor++]
+                    slot.z = obs.z
+                    slot.car = null
+                    slot.biker = null
+                    slot.crossing = obs
                     activeActors.add(slot)
                 }
             }
@@ -1386,59 +1403,8 @@ fun Retro3DCanvas(
                 actorCursor++
             }
 
-            // 6b. Render animated 8-frame crossing pedestrians & deer on the road
-            if (sprites != null && gameEngine.crossingObstacles.isNotEmpty()) {
-                val crossing = gameEngine.crossingObstacles
-                for (ci in crossing.indices) {
-                    val obs = crossing[ci]
-                    val relZ = obs.z - player.z
-                    if (!isCrossingRenderable(relZ, maxActorDistZ)) continue
-                    val relSegFloat = crossingRenderSegment(obs.z, baseSegmentIndex, segLength)
-                    val segIdxLow = relSegFloat.toInt().coerceIn(0, drawDistance - 1)
-                    val ptLow = projectedPoints[segIdxLow]
-                    val ptHigh = projectedPoints[(segIdxLow + 1).coerceAtMost(drawDistance)]
-                    if (!ptLow.valid || !ptHigh.valid) continue
-                    val frac = (relSegFloat - segIdxLow).coerceIn(0f, 1f)
-                    val roadY = lerpFloat(ptLow.y, ptHigh.y, frac)
-                    val scale = lerpFloat(ptLow.scale, ptHigh.scale, frac)
-                    val curveOff = lerpFloat(ptLow.curveOffset, ptHigh.curveOffset, frac)
-                    val screenX = halfW + (obs.x + curveOff - player.x - cameraFocusOffsetX) * (halfW * roadWidthFactor) * scale
-                    val sheet = if (obs.type == CrossingObstacleType.DEER) loadedSprites.deerCrossSheet else loadedSprites.pedestrianCrossSheet
-                    if (sheet != null && sheet.frameWidth > 0 && sheet.frameHeight > 0) {
-                        val frame = ((obs.animPhase.toInt() % sheet.frameCount) + sheet.frameCount) % sheet.frameCount
-                        val dstH = crossingSpriteHeight(playerSpriteScale, scale, baseProjScale).toInt().coerceAtLeast(1)
-                        val dstW = (dstH * (sheet.frameWidth.toFloat() / sheet.frameHeight.toFloat())).toInt().coerceAtLeast(1)
-                        val flingLiftPx = obs.flingHeight * dstH
-                        val flingShiftPx = obs.flingOffsetX * (halfW * roadWidthFactor) * scale
-                        val shadowShrink = (1f - obs.flingHeight * 0.35f).coerceIn(0.45f, 1f)
-                        val shadowW = dstW * 0.52f * shadowShrink
-                        val shadowH = (dstH * 0.11f * shadowShrink).coerceAtLeast(1.5f)
-                        drawOval(
-                            color = Color(0xFF0A0D10).copy(
-                                alpha = 0.34f * (1f - obs.flingHeight * 0.45f).coerceIn(0.30f, 1f)
-                            ),
-                            topLeft = Offset(screenX - shadowW * 0.5f, roadY - shadowH * 0.5f),
-                            size = Size(shadowW, shadowH)
-                        )
-                        // Knocked deer/pedestrian topples flat; a flung pedestrian also tumbles in the air
-                        val fallDeg = if (obs.hit) 90f * obs.fallProgress else 0f
-                        withTransform({
-                            translate(left = screenX + flingShiftPx, top = roadY - flingLiftPx)
-                            if (fallDeg > 0f) rotate(degrees = obs.dirX * fallDeg, pivot = Offset.Zero)
-                            if (obs.dirX < 0f) scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
-                        }) {
-                            drawImage(
-                                image = sheet.bitmap,
-                                srcOffset = IntOffset(frame * sheet.frameWidth, 0),
-                                srcSize = IntSize(sheet.frameWidth, sheet.frameHeight),
-                                dstOffset = IntOffset(-dstW / 2, -dstH),
-                                dstSize = IntSize(dstW, dstH),
-                                filterQuality = FilterQuality.Medium
-                            )
-                        }
-                    }
-                }
-            }
+            // Crossing pedestrians & deer are now rendered inside the Z-sorted far-to-near painter's loop (drawRoadActor)
+            // so roadside pine trees, cars, and motorcycles occlude them naturally by depth.
 
             // 6.75 Render Zero-Allocation 3D World-Space Particle System (off-road roost, bouncing sparks, trailing smoke, wet spray, biome motes)
             dynamicFovState[1] = (horizonVpX / width.coerceAtLeast(1f)).coerceIn(0.25f, 0.75f)
@@ -2211,6 +2177,7 @@ private fun DrawScope.drawRoadActor(
     val actorSegCurve = lerpFloat(segments[elevIdx].curve, segments[elevNextIdx].curve, elevFrac)
     val car = entry.car
     val op = entry.biker
+    val obs = entry.crossing
     if (car != null) {
         if (roadY <= clipLimit + clipTol && roadY >= horizonY - 2f) {
             val dz = (car.z - cameraZ).coerceAtLeast(60f)
@@ -2411,6 +2378,102 @@ private fun DrawScope.drawRoadActor(
                         end = Offset(tipX, cueY),
                         strokeWidth = 2.4f * opScale,
                         cap = StrokeCap.Round
+                    )
+                }
+            }
+        }
+    } else if (obs != null) {
+        if (roadY <= clipLimit + clipTol && roadY >= horizonY - 2f) {
+            val crossSheet = if (obs.type == CrossingObstacleType.DEER) sprites.deerCrossSheet else sprites.pedestrianCrossSheet
+            val hitSheet = if (obs.type == CrossingObstacleType.DEER) sprites.deerHitSheet else sprites.pedestrianHitSheet
+            val activeSheet = if (obs.hit && hitSheet != null) hitSheet else crossSheet
+            if (activeSheet != null && activeSheet.frameWidth > 0 && activeSheet.frameHeight > 0) {
+                val usingDedicatedHitSheet = obs.hit && hitSheet != null
+                val frame = if (usingDedicatedHitSheet) {
+                    when {
+                        obs.hitElapsed < 0.11f -> 0
+                        obs.flingHeight > 0.16f || (obs.flingVelY > 0.20f && obs.bounceCount == 0) -> 1
+                        obs.flingHeight > 0.01f || obs.hitElapsed < 0.40f -> 2
+                        else -> 3
+                    }.coerceIn(0, activeSheet.frameCount - 1)
+                } else {
+                    ((obs.animPhase.toInt() % activeSheet.frameCount) + activeSheet.frameCount) % activeSheet.frameCount
+                }
+
+                val dstH = crossingSpriteHeight(playerSpriteScale, actorProjScale, anchorProjScale)
+                    .toInt()
+                    .coerceAtLeast(1)
+                val dstW = (dstH * (activeSheet.frameWidth.toFloat() / activeSheet.frameHeight.toFloat()))
+                    .toInt()
+                    .coerceAtLeast(1)
+                val margins = activeSheet.frameBottomMarginNorm
+                val marginNorm = if (margins != null && frame in margins.indices) margins[frame] else 0.04f
+                val groundPinY = dstH * marginNorm
+
+                val flingLiftPx = obs.flingHeight * dstH
+                val screenX = roadX + (obs.x + obs.flingOffsetX) * roadW
+
+                // Altitude-scaled soft 2-tier radial ground shadow pinned strictly at (screenX, roadY)
+                val heightRatio = (obs.flingHeight / 1.4f).coerceIn(0f, 1f)
+                val shadowShrink = (1f - heightRatio * 0.42f).coerceIn(0.42f, 1f)
+                val widthStretch = if (obs.hit && frame >= 2) 1.28f else 1.0f
+                val shadowRx = (dstW * 0.30f * shadowShrink * widthStretch).coerceAtLeast(2.5f)
+                val shadowRy = (dstH * 0.065f * shadowShrink).coerceAtLeast(1.5f)
+                val shadowA = (0.52f * (1f - heightRatio * 0.48f) * distanceAlpha).coerceIn(0.06f, 0.56f)
+                val shadowCx = screenX - dstW * 0.04f * (1f + heightRatio)
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color(0xFF040608).copy(alpha = shadowA),
+                            0.58f to Color(0xFF040608).copy(alpha = shadowA * 0.42f),
+                            1.00f to Color.Transparent
+                        ),
+                        center = Offset(shadowCx, roadY),
+                        radius = shadowRx
+                    ),
+                    topLeft = Offset(shadowCx - shadowRx, roadY - shadowRy),
+                    size = Size(shadowRx * 2f, shadowRy * 2f)
+                )
+
+                // Impact & bounce asphalt dust burst when struck by any vehicle
+                if (obs.hit && distRatio < 0.72f) {
+                    val bounceAge = if (obs.lastBounceTime > 0f) (obs.hitElapsed - obs.lastBounceTime) else obs.hitElapsed
+                    if (bounceAge in 0f..0.42f) {
+                        val u = (bounceAge / 0.42f).coerceIn(0f, 1f)
+                        val puffA = ((1f - u) * 0.46f * distanceAlpha).coerceIn(0f, 0.48f)
+                        val puffBaseR = (dstH * 0.09f).coerceIn(2f, 22f)
+                        for (k in -1..1) {
+                            val px = screenX + k * (puffBaseR * (1.2f + u * 1.9f))
+                            val py = roadY - puffBaseR * (0.4f + u * 1.5f)
+                            drawCircle(
+                                color = Color(0xFFD7CCC8).copy(alpha = puffA * (1f - abs(k) * 0.22f)),
+                                radius = puffBaseR * (0.75f + u * 0.9f),
+                                center = Offset(px, py)
+                            )
+                        }
+                    }
+                }
+
+                // Facing & physics tumble angle: dedicated downed frame (F3) rests flat without 90° double-rotation
+                val facingDir = if (obs.hit) obs.hitDirX else obs.dirX
+                val rotDeg = when {
+                    !obs.hit -> 0f
+                    usingDedicatedHitSheet -> if (frame == 3) 0f else obs.tumbleDeg.coerceIn(-46f, 46f)
+                    else -> facingDir * 90f * obs.fallProgress
+                }
+                withTransform({
+                    translate(left = screenX, top = roadY - flingLiftPx + groundPinY)
+                    if (rotDeg != 0f) rotate(degrees = rotDeg, pivot = Offset(0f, -dstH * 0.45f))
+                    if (facingDir < 0f) scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+                }) {
+                    drawImage(
+                        image = activeSheet.bitmap,
+                        srcOffset = IntOffset(frame * activeSheet.frameWidth, 0),
+                        srcSize = IntSize(activeSheet.frameWidth, activeSheet.frameHeight),
+                        dstOffset = IntOffset(-dstW / 2, -dstH),
+                        dstSize = IntSize(dstW, dstH),
+                        alpha = distanceAlpha,
+                        filterQuality = FilterQuality.Medium
                     )
                 }
             }

@@ -620,7 +620,8 @@ class RoadRashGameEngine(
         // Detect off-road shoulder & small grass/wildflower clumps (non-fatal slip + surface rolling drag, never permanent stall)
         val centerSegIdx = ((b.z / TrackGenerator.SEGMENT_LENGTH).toInt()).coerceIn(0, segments.size - 1)
         val seg = segments[centerSegIdx]
-        val inPuddle = seg.puddles.any { puddle ->
+        val isGroundedOnRoad = b.airborneHeight <= 0.05f
+        val inPuddle = isGroundedOnRoad && seg.puddles.any { puddle ->
             abs(b.x - puddle.offsetX) < puddle.widthRatio * 0.8f
         }
         var touchingSmallPlant = false
@@ -826,11 +827,13 @@ class RoadRashGameEngine(
             updateBikerAirborne(b, dt, isPlayer = true)
         }
 
-        // Check puddle splash
-        if (inPuddle && b.speed > 55f) {
+        // Check puddle splash (only when tires are actually touching road surface, NEVER mid-jump)
+        val isGroundedNow = b.airborneHeight <= 0.05f
+        if (isGroundedNow && inPuddle && b.speed > 55f) {
             b.inPuddleSpray = min(1f, b.inPuddleSpray + dt * 6f)
         } else {
-            b.inPuddleSpray = max(0f, b.inPuddleSpray - dt * 4f)
+            val decayRate = if (isGroundedNow) 4f else 9f
+            b.inPuddleSpray = max(0f, b.inPuddleSpray - dt * decayRate)
         }
 
         // Realistic water puddle physics: straight = hydroplane wobble + mild drag; turning at speed = slip-out forward tumble
@@ -861,6 +864,14 @@ class RoadRashGameEngine(
     ) {
         if (b.puddleSlipCooldown > 0f) {
             b.puddleSlipCooldown = max(0f, b.puddleSlipCooldown - dt)
+        }
+
+        // Jumping cleanly over a puddle must NEVER trigger water splash, hydroplane drag, wobble, or slip-out.
+        if (b.airborneHeight > 0.05f) {
+            b.inPuddleTimer = max(0f, b.inPuddleTimer - dt * 5f)
+            b.inPuddleSpray = max(0f, b.inPuddleSpray - dt * 9f)
+            b.puddleTurnExposure = max(0f, b.puddleTurnExposure - dt * 3f)
+            return
         }
 
         val inPuddle = seg.puddles.any { puddle ->
@@ -1794,6 +1805,55 @@ class RoadRashGameEngine(
         }
     }
 
+    private fun isSolidCrossingBlocker(type: SceneryType): Boolean {
+        return type != SceneryType.GRASS_TUFT &&
+            type != SceneryType.WILDFLOWERS &&
+            type != SceneryType.SPECTATOR_CROWD &&
+            type != SceneryType.START_MARSHAL &&
+            type != SceneryType.FINISH_MARSHAL
+    }
+
+    private fun isCrossingBlockedAt(worldZ: Float, xPos: Float): Boolean {
+        if (segments.isEmpty()) return false
+        val segIdx = (worldZ / TrackGenerator.SEGMENT_LENGTH).toInt().coerceIn(0, segments.size - 1)
+        for (sIdx in (segIdx - 1).coerceAtLeast(0)..(segIdx + 1).coerceAtMost(segments.size - 1)) {
+            val seg = segments[sIdx]
+            if (abs(worldZ - seg.worldZ) > TrackGenerator.SEGMENT_LENGTH * 0.95f) continue
+            for (prop in seg.props) {
+                if (prop.isHit || !isSolidCrossingBlocker(prop.type)) continue
+                val blockerHalfW = when (prop.type) {
+                    SceneryType.PINE_TREE_TALL,
+                    SceneryType.PINE_TREE_SHORT,
+                    SceneryType.PALM_TREE,
+                    SceneryType.COASTAL_CYPRESS,
+                    SceneryType.ALPINE_BOULDER,
+                    SceneryType.ROCK_BOULDER,
+                    SceneryType.DESERT_MESA_ROCK -> 0.48f
+                    SceneryType.NEON_GANTRY,
+                    SceneryType.BILLBOARD_RASH,
+                    SceneryType.BILLBOARD_NITRO,
+                    SceneryType.POLICE_CAR -> 0.68f
+                    else -> 0.34f
+                }
+                if (abs(xPos - prop.offsetX) < blockerHalfW) return true
+            }
+        }
+        return false
+    }
+
+    private fun findClearCrossingZ(baseZ: Float, entryX: Float): Float {
+        if (segments.isEmpty()) return baseZ
+        val stepZ = TrackGenerator.SEGMENT_LENGTH
+        for (offsetSeg in 0..8) {
+            val candZ = baseZ + offsetSeg * stepZ
+            if (candZ >= trackLengthZ - 1100f) break
+            if (!isCrossingBlockedAt(candZ, entryX) && !isCrossingBlockedAt(candZ, -entryX)) {
+                return candZ
+            }
+        }
+        return baseZ
+    }
+
     private fun updateCrossingObstacles(dt: Float) {
         if (crossingObstacles.isEmpty() && trackLengthZ > 4000f) {
             var zPos = 3200f
@@ -1801,19 +1861,20 @@ class RoadRashGameEngine(
             while (zPos < trackLengthZ - 1200f) {
                 val isDeer = (idx % 2 == 1)
                 val fromLeft = (idx % 3 != 0)
-                val startX = if (fromLeft) -1.25f else 1.25f
+                val startX = if (fromLeft) -1.18f else 1.18f
                 val dirX = if (fromLeft) 1f else -1f
+                val clearZ = findClearCrossingZ(zPos, startX)
                 crossingObstacles.add(
                     CrossingObstacle(
                         id = idx,
                         type = if (isDeer) CrossingObstacleType.DEER else CrossingObstacleType.PEDESTRIAN,
                         x = startX,
-                        z = zPos,
+                        z = clearZ,
                         dirX = dirX,
                         speedX = if (isDeer) 0.58f else 0.36f
                     )
                 )
-                zPos += 2800f + ((idx % 3) * 650f)
+                zPos = clearZ + 2800f + ((idx % 3) * 650f)
                 idx++
             }
         }
@@ -1821,26 +1882,48 @@ class RoadRashGameEngine(
         for (i in crossingObstacles.indices) {
             val obs = crossingObstacles[i]
             val dz = obs.z - p.z
-            if (dz in -120f..1500f) {
+            if (dz in -160f..1500f) {
                 if (!obs.hit) {
-                    obs.x = (obs.x + obs.dirX * obs.speedX * dt).coerceIn(-1.6f, 1.6f)
-
-                    // Traffic brakes permanently and flashes hazards after hitting a crossing obstacle
-                    for (car in traffic) {
-                        if (abs(obs.z - car.z) > trafficHalfLengthZ(car.type) + 12f) continue
-                        if (abs(obs.x - car.x) > trafficCoreHalfWidth(car.type) + 0.05f) continue
-                        obs.hit = true
-                        if (obs.type == CrossingObstacleType.PEDESTRIAN) {
-                            launchPedestrian(obs, if (obs.x >= car.x) 1f else -1f)
+                    val nextX = (obs.x + obs.dirX * obs.speedX * dt).coerceIn(-1.42f, 1.42f)
+                    // Never walk through solid roadside pine trees, boulders, or buildings; turn back at clear shoulder edge
+                    if (abs(nextX) > 1.02f && isCrossingBlockedAt(obs.z, nextX)) {
+                        obs.dirX = -obs.dirX
+                    } else {
+                        obs.x = nextX
+                        if (abs(obs.x) >= 1.38f && obs.x * obs.dirX > 0f) {
+                            obs.dirX = -obs.dirX
                         }
+                    }
+
+                    // Traffic car collision (swept Z so fast oncoming cars never tunnel through deer or pedestrians)
+                    for (car in traffic) {
+                        val carHalfZ = trafficHalfLengthZ(car.type) + 12f + abs(car.speed) * dt * 0.65f
+                        if (abs(obs.z - car.z) > carHalfZ) continue
+                        if (abs(obs.x - car.x) > trafficCoreHalfWidth(car.type) + 0.08f) continue
+                        obs.hit = true
+                        val knockX = if (abs(obs.x - car.x) > 0.02f) {
+                            if (obs.x >= car.x) 1f else -1f
+                        } else {
+                            obs.dirX
+                        }
+                        launchCrossingObstacle(
+                            obs = obs,
+                            knockDirX = knockX,
+                            impactSpeedKmh = abs(car.speed).coerceAtLeast(35f),
+                            impactDirZ = if (car.isOncoming) -1f else 1f,
+                            isHeavyVehicle = true
+                        )
                         car.brakeStopTimer = max(car.brakeStopTimer, 999f)
                         car.hazardTimer = max(car.hazardTimer, 999f)
                         car.brakeDive = 1f
                         car.isTrafficBraking = true
+                        car.crashImpactTimer = max(car.crashImpactTimer, 0.95f)
+                        car.crashSparkSide = knockX
                         car.turnSignalDir = 0
                         car.isAbortingOvertake = false
                         car.targetLaneX = car.x
                         if (abs(car.z - p.z) < 700f) {
+                            soundEngine.playBump()
                             soundEngine.playTireScreech()
                             soundEngine.playCarHorn()
                             cameraShake = max(cameraShake, if (abs(car.z - p.z) < 280f) 0.35f else 0.12f)
@@ -1848,9 +1931,16 @@ class RoadRashGameEngine(
                         break
                     }
 
+                    // Player motorcycle collision (swept Z so high-speed bikes never pass through)
                     if (!obs.hit && !p.finished && p.combatAction != CombatAction.WIPEOUT && p.combatAction != CombatAction.REMOUNTING) {
-                        if (abs(dz) < CROSSING_COLLISION_HALF_Z && abs(obs.x - p.x) < 0.22f && p.airborneHeight < 0.45f) {
+                        val playerHalfZ = CROSSING_COLLISION_HALF_Z + p.speed * dt * 0.55f
+                        if (abs(dz) < playerHalfZ && abs(obs.x - p.x) < 0.24f && p.airborneHeight < 0.45f) {
                             obs.hit = true
+                            val knockX = if (abs(obs.x - p.x) > 0.03f) {
+                                if (obs.x >= p.x) 1f else -1f
+                            } else {
+                                obs.dirX
+                            }
                             if (obs.type == CrossingObstacleType.PEDESTRIAN) {
                                 // Road Rash classic: clipping a pedestrian is only a light bump;
                                 // the bike hops over and the pedestrian is thrown down
@@ -1862,11 +1952,26 @@ class RoadRashGameEngine(
                                     p.airborneVelY = max(p.airborneVelY, 0.162f * min(p.speed, 250f))
                                     p.airborneGravity = 117.5f
                                 }
-                                launchPedestrian(obs, obs.dirX)
+                                launchCrossingObstacle(
+                                    obs = obs,
+                                    knockDirX = knockX,
+                                    impactSpeedKmh = p.speed,
+                                    impactDirZ = 1f,
+                                    isHeavyVehicle = false
+                                )
+                                soundEngine.playBump()
                                 cameraShake = max(cameraShake, 0.25f)
                             } else {
                                 p.health = max(0f, p.health - 10f * playerDamageTakenMult)
                                 p.bikeHealth = max(0f, p.bikeHealth - 10f * playerDamageTakenMult)
+                                launchCrossingObstacle(
+                                    obs = obs,
+                                    knockDirX = knockX,
+                                    impactSpeedKmh = p.speed,
+                                    impactDirZ = 1f,
+                                    isHeavyVehicle = false
+                                )
+                                soundEngine.playCrash()
                                 cameraShake = max(cameraShake, 0.55f)
                                 triggerWipeout(
                                     biker = p,
@@ -1881,17 +1986,24 @@ class RoadRashGameEngine(
                         }
                     }
 
+                    // Rival & police motorcycle collision (swept Z)
                     if (!obs.hit) {
                         for (op in opponentBikers) {
                             if (op.finished ||
                                 op.combatAction == CombatAction.WIPEOUT ||
                                 op.combatAction == CombatAction.REMOUNTING
                             ) continue
-                            if (abs(obs.z - op.z) >= CROSSING_COLLISION_HALF_Z ||
-                                abs(obs.x - op.x) >= 0.22f ||
+                            val opHalfZ = CROSSING_COLLISION_HALF_Z + op.speed * dt * 0.55f
+                            if (abs(obs.z - op.z) >= opHalfZ ||
+                                abs(obs.x - op.x) >= 0.24f ||
                                 op.airborneHeight >= 0.45f
                             ) continue
                             obs.hit = true
+                            val knockX = if (abs(obs.x - op.x) > 0.03f) {
+                                if (obs.x >= op.x) 1f else -1f
+                            } else {
+                                obs.dirX
+                            }
                             if (obs.type == CrossingObstacleType.PEDESTRIAN) {
                                 op.health = max(0f, op.health - 4f)
                                 op.bikeHealth = max(0f, op.bikeHealth - 2.0f)
@@ -1900,8 +2012,21 @@ class RoadRashGameEngine(
                                     op.airborneVelY = max(op.airborneVelY, 0.162f * min(op.speed, 250f))
                                     op.airborneGravity = 117.5f
                                 }
-                                launchPedestrian(obs, obs.dirX)
+                                launchCrossingObstacle(
+                                    obs = obs,
+                                    knockDirX = knockX,
+                                    impactSpeedKmh = op.speed,
+                                    impactDirZ = 1f,
+                                    isHeavyVehicle = false
+                                )
                             } else {
+                                launchCrossingObstacle(
+                                    obs = obs,
+                                    knockDirX = knockX,
+                                    impactSpeedKmh = op.speed,
+                                    impactDirZ = 1f,
+                                    isHeavyVehicle = false
+                                )
                                 triggerWipeout(
                                     biker = op,
                                     isPlayer = false,
@@ -1911,21 +2036,48 @@ class RoadRashGameEngine(
                                     crashType = CrashType.ENDO
                                 )
                             }
+                            if (abs(op.z - p.z) < 420f) {
+                                soundEngine.playBump()
+                            }
                             break
                         }
                     }
                 }
                 if (obs.hit) {
+                    obs.hitElapsed += dt
                     obs.fallProgress = (obs.fallProgress + dt * 6f).coerceAtMost(1f)
                     if (obs.flingHeight > 0f || obs.flingVelY > 0f) {
                         obs.flingHeight += obs.flingVelY * dt
-                        obs.flingVelY -= 12f * dt
+                        obs.flingVelY -= 13.5f * dt
                         obs.flingOffsetX += obs.flingVelX * dt
+                        obs.z = (obs.z + obs.flingVelZ * dt).coerceIn(100f, trackLengthZ - 100f)
+                        obs.tumbleDeg += obs.tumbleVelDeg * dt
                         if (obs.flingHeight <= 0f) {
                             obs.flingHeight = 0f
-                            obs.flingVelY = 0f
-                            obs.flingVelX = 0f
+                            obs.lastBounceTime = obs.hitElapsed
+                            val impactSpeedY = abs(obs.flingVelY)
+                            if (obs.bounceCount < 1 && impactSpeedY > 1.35f) {
+                                obs.bounceCount++
+                                obs.flingVelY = impactSpeedY * 0.34f
+                                obs.flingVelX *= 0.55f
+                                obs.flingVelZ *= 0.58f
+                                obs.tumbleVelDeg *= 0.35f
+                            } else {
+                                obs.flingVelY = 0f
+                                obs.tumbleVelDeg = 0f
+                                obs.tumbleDeg = 0f
+                            }
                         }
+                    } else {
+                        // Asphalt ground sliding friction after final touchdown
+                        val groundDrag = (1f - 6.5f * dt).coerceIn(0f, 1f)
+                        obs.flingVelX *= groundDrag
+                        obs.flingVelZ *= groundDrag
+                        if (abs(obs.flingVelX) < 0.02f) obs.flingVelX = 0f
+                        if (abs(obs.flingVelZ) < 1.5f) obs.flingVelZ = 0f
+                        obs.flingOffsetX += obs.flingVelX * dt
+                        obs.z = (obs.z + obs.flingVelZ * dt).coerceIn(100f, trackLengthZ - 100f)
+                        obs.tumbleDeg *= (1f - 10f * dt).coerceIn(0f, 1f)
                     }
                 } else {
                     obs.animPhase += dt * (if (obs.type == CrossingObstacleType.DEER) 11f else 9f)
@@ -1934,10 +2086,26 @@ class RoadRashGameEngine(
         }
     }
 
-    private fun launchPedestrian(obs: CrossingObstacle, knockDirX: Float) {
-        obs.flingHeight = max(obs.flingHeight, 0.02f)
-        obs.flingVelY = 2.1f
-        obs.flingVelX = knockDirX * 0.35f
+    private fun launchCrossingObstacle(
+        obs: CrossingObstacle,
+        knockDirX: Float,
+        impactSpeedKmh: Float,
+        impactDirZ: Float,
+        isHeavyVehicle: Boolean
+    ) {
+        val normSpeed = (impactSpeedKmh / 140f).coerceIn(0.18f, 1.75f)
+        val massScale = if (obs.type == CrossingObstacleType.DEER) 0.84f else 1.0f
+        val heavyMult = if (isHeavyVehicle) 1.32f else 1.0f
+        obs.hitDirX = if (knockDirX >= 0f) 1f else -1f
+        obs.hitElapsed = 0f
+        obs.bounceCount = 0
+        obs.lastBounceTime = -1f
+        obs.flingHeight = max(obs.flingHeight, 0.03f)
+        obs.flingVelY = (1.85f + normSpeed * 1.45f) * massScale * heavyMult
+        obs.flingVelX = obs.hitDirX * (0.28f + normSpeed * 0.42f) * massScale * heavyMult
+        obs.flingVelZ = impactDirZ * (38f + impactSpeedKmh * 1.15f) * massScale * (if (isHeavyVehicle) 1.25f else 0.92f)
+        obs.tumbleDeg = 0f
+        obs.tumbleVelDeg = obs.hitDirX * (135f + normSpeed * 115f) * massScale
     }
 
     private fun resolveSameDirectionRearEndWithPlayer(car: TrafficVehicle, carIndex: Int, prevCarZ: Float) {

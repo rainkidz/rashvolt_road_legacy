@@ -110,6 +110,8 @@ data class WorldSpriteBundle(
     val policeTumbleLowsideSheet: SpriteSheetStrip? = null,
     val pedestrianCrossSheet: SpriteSheetStrip? = null,
     val deerCrossSheet: SpriteSheetStrip? = null,
+    val pedestrianHitSheet: SpriteSheetStrip? = null,
+    val deerHitSheet: SpriteSheetStrip? = null,
     val riderTurnSlowPlayer: SpriteSheetStrip? = null,
     val riderTurnSlowRivals: List<SpriteSheetStrip?> = emptyList(),
     val riderVictorySheet: SpriteSheetStrip? = null,
@@ -444,6 +446,8 @@ internal object WorldSpriteCache {
         policeTumbleLowsideSheet = loadStrip(res, R.drawable.img_sheet_police_tumble_lowside, 4, 1, 0f, false),
         pedestrianCrossSheet = loadStrip(res, R.drawable.img_sheet_pedestrian_cross, 8, 1, 0f, false),
         deerCrossSheet = loadStrip(res, R.drawable.img_sheet_deer_cross, 8, 1, 0f, false),
+        pedestrianHitSheet = loadStrip(res, R.drawable.img_sheet_pedestrian_hit, 4, 1, 0f, false),
+        deerHitSheet = loadStrip(res, R.drawable.img_sheet_deer_hit, 4, 1, 0f, false),
         riderTurnSlowPlayer = loadStrip(res, R.drawable.img_sheet_rider_turn_slow_player, 3, 1, 48f, true),
         riderTurnSlowRivals = listOf(
             loadStrip(res, R.drawable.img_sheet_rider_turn_slow_blue, 3, 1, 48f, true),

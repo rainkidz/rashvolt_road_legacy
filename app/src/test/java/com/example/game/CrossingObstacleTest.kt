@@ -43,7 +43,7 @@ class CrossingObstacleTest : RoboEngineTest() {
 
         assertTrue(obs.hit)
         assertEquals(100f - 4f, p.health, 0.01f)
-        assertEquals(100f - 5f, p.bikeHealth, 0.01f)
+        assertEquals(100f - 1.5f, p.bikeHealth, 0.01f)
         assertNotEquals(CombatAction.WIPEOUT, p.combatAction)
         assertNotEquals(CombatAction.REMOUNTING, p.combatAction)
         assertTrue("bike should hop, airborneVelY=${p.airborneVelY}", p.airborneVelY > 0f)
@@ -119,8 +119,9 @@ class CrossingObstacleTest : RoboEngineTest() {
 
         assertTrue(obs.hit)
         assertEquals(CombatAction.WIPEOUT, p.combatAction)
-        assertEquals(100f - 12f - 28f, p.bikeHealth, 0.01f)
+        assertEquals(100f - 10f, p.bikeHealth, 0.01f)
         assertTrue("deer should topple", obs.fallProgress > 0f)
+        assertTrue("deer should launch with hit physics", obs.flingVelY > 0f && abs(obs.flingVelZ) > 0f)
         engine.advance(0.25f)
         assertEquals("dead deer lies flat", 1f, obs.fallProgress, 0.0001f)
     }
@@ -159,6 +160,7 @@ class CrossingObstacleTest : RoboEngineTest() {
         assertTrue(obs.hit)
         assertEquals(CombatAction.WIPEOUT, op.combatAction)
         assertTrue("deer should topple", obs.fallProgress > 0f)
+        assertTrue("deer hit by rival bike should launch", obs.flingVelY > 0f)
     }
 
     @Test
@@ -206,6 +208,7 @@ class CrossingObstacleTest : RoboEngineTest() {
         assertTrue("car must stay stopped, timer=${car.brakeStopTimer}", car.brakeStopTimer > 100f)
         assertTrue("hazard lights must blink, timer=${car.hazardTimer}", car.hazardTimer > 100f)
         assertTrue("deer should topple", obs.fallProgress > 0f)
+        assertTrue("deer hit by car should launch with 3D momentum", obs.flingVelY > 0f && abs(obs.flingVelZ) > 0f)
     }
 
     @Test
@@ -215,6 +218,28 @@ class CrossingObstacleTest : RoboEngineTest() {
         assertTrue(obs.hit)
         assertTrue("car must stay stopped, timer=${car.brakeStopTimer}", car.brakeStopTimer > 100f)
         assertTrue("hazard lights must blink, timer=${car.hazardTimer}", car.hazardTimer > 100f)
-        assertTrue("pedestrian should be flung", obs.flingVelY > 0f)
+        assertTrue("pedestrian should be flung", obs.flingVelY > 0f && abs(obs.flingVelZ) > 0f)
+    }
+
+    @Test
+    fun jumping_over_puddle_triggers_zero_water_splash() {
+        val engine = newEngine()
+        engine.skipCountdown()
+        val p = engine.playerBiker
+        val segWithPuddle = engine.segments.firstOrNull { it.puddles.isNotEmpty() }
+            ?: return
+        val puddle = segWithPuddle.puddles.first()
+        p.z = segWithPuddle.worldZ
+        p.x = puddle.offsetX
+        p.speed = 160f
+        p.airborneHeight = 1.2f
+        p.airborneVelY = 1.5f
+        p.inPuddleTimer = 0f
+        p.inPuddleSpray = 0f
+
+        engine.update(1f / 60f)
+
+        assertEquals("airborne bike must not trigger puddle timer", 0f, p.inPuddleTimer, 0.0001f)
+        assertEquals("airborne bike must not trigger puddle spray", 0f, p.inPuddleSpray, 0.0001f)
     }
 }

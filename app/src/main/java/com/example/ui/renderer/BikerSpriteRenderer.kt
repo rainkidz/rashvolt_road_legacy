@@ -513,8 +513,8 @@ fun DrawScope.drawDetailedBikerSprite(
             drawLaunchTireSmoke(x = renderX, y = y, s = s, biker = biker)
         }
 
-        // 2. Wet puddle water splash erupting from tires (animated 4-frame img_sheet_water_splash)
-        if (biker.inPuddleTimer > 0f || biker.inPuddleSpray > 0.05f) {
+        // 2. Wet puddle water splash erupting from tires (animated 4-frame img_sheet_water_splash, grounded only)
+        if (biker.airborneHeight <= 0.06f && (biker.inPuddleTimer > 0f || biker.inPuddleSpray > 0.05f)) {
             val splashIntensity = max(
                 biker.inPuddleSpray,
                 (biker.inPuddleTimer / 0.28f).coerceIn(0f, 1f)
@@ -1505,75 +1505,188 @@ private fun DrawScope.drawHdSpriteBiker(
         )
     }
 
-    // Flashing red/blue siren bloom on Police bike rear poles (additive Plus glow, <= 2.5 Hz)
+    // Compute exact tail-light & rear indicator coordinates matching the rendered sprite cell + lean + airborneLiftY
+    val bikeLeanFrac = when (sheetKind) {
+        BikerSheetKind.LEAN -> if (sheet.frameCount > 1) clampedFrame.toFloat() / (sheet.frameCount - 1f) else 0f
+        BikerSheetKind.TURN_SLOW -> (clampedFrame + 1f) / (sheet.frameCount.coerceAtLeast(1).toFloat())
+        BikerSheetKind.PUNCH, BikerSheetKind.KICK, BikerSheetKind.HIT, BikerSheetKind.VICTORY ->
+            abs(biker.lean).coerceIn(0f, 1f) * 0.45f
+        else -> 0f
+    }
+    val tailNormX: Float
+    val tailNormY: Float
+    when (sheetKind) {
+        BikerSheetKind.LEAN -> {
+            if (biker.isPolice) {
+                tailNormX = bikeLeanFrac * 0.095f
+                tailNormY = -0.445f + bikeLeanFrac * 0.053f
+            } else {
+                tailNormX = bikeLeanFrac * 0.108f
+                tailNormY = -0.465f + bikeLeanFrac * 0.070f
+            }
+        }
+        BikerSheetKind.TURN_SLOW -> {
+            tailNormX = 0.024f + bikeLeanFrac * 0.032f
+            tailNormY = -0.456f + bikeLeanFrac * 0.020f
+        }
+        BikerSheetKind.WHEELIE -> {
+            tailNormX = 0.004f
+            tailNormY = when (clampedFrame) {
+                0 -> -0.470f
+                1 -> -0.425f
+                2 -> -0.392f
+                else -> -0.396f
+            }
+        }
+        BikerSheetKind.TUCK -> {
+            tailNormX = 0.004f
+            tailNormY = -0.458f
+        }
+        BikerSheetKind.BRAKE -> {
+            tailNormX = 0.005f
+            tailNormY = -0.475f - clampedFrame * 0.008f
+        }
+        BikerSheetKind.JUMP -> {
+            tailNormX = 0.006f
+            tailNormY = when (clampedFrame) {
+                0 -> -0.420f
+                1 -> -0.415f
+                else -> -0.465f
+            }
+        }
+        else -> {
+            tailNormX = bikeLeanFrac * 0.060f
+            tailNormY = -0.462f + bikeLeanFrac * 0.035f
+        }
+    }
+    val lampBaseY = groundPinOffsetY + airborneLiftY
+    val tailCenterX = tailNormX * targetW
+    val tailCenterY = lampBaseY + tailNormY * targetH
+    val tailCenter = Offset(tailCenterX, tailCenterY)
+
+    // Flashing red/blue siren bloom on Police bike rear poles (tracks lean tilt & airborne lift, <= 2.5 Hz)
     if (biker.isPolice) {
-        val blink = (System.currentTimeMillis() / 200L) % 2L == 0L
+        val blink = (System.currentTimeMillis() / 220L) % 2L == 0L
         val leftCol = if (blink) Color(0xFFFF1744) else Color(0xFF2979FF)
         val rightCol = if (blink) Color(0xFF2979FF) else Color(0xFFFF1744)
+        val poleTilt = bikeLeanFrac * 0.42f
+        val poleCenterX = bikeLeanFrac * 0.135f * targetW
+        val poleCenterY = lampBaseY + (-0.605f + bikeLeanFrac * 0.068f) * targetH
+        val poleHalfX = 0.088f * targetW * cos(poleTilt)
+        val poleHalfY = 0.088f * targetH * sin(poleTilt) * 0.55f
+        val leftPole = Offset(poleCenterX - poleHalfX, poleCenterY - poleHalfY)
+        val rightPole = Offset(poleCenterX + poleHalfX, poleCenterY + poleHalfY)
         if (isFarDistant) {
-            drawCircle(leftCol.copy(alpha = 0.56f * spriteAlpha), 14f * s, Offset(-16f * s, -122f * s), blendMode = BlendMode.Plus)
-            drawCircle(rightCol.copy(alpha = 0.56f * spriteAlpha), 14f * s, Offset(16f * s, -122f * s), blendMode = BlendMode.Plus)
+            drawCircle(leftCol.copy(alpha = 0.56f * spriteAlpha), 14f * s, leftPole, blendMode = BlendMode.Plus)
+            drawCircle(rightCol.copy(alpha = 0.56f * spriteAlpha), 14f * s, rightPole, blendMode = BlendMode.Plus)
         } else {
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(leftCol.copy(alpha = 0.78f * spriteAlpha), Color.Transparent),
-                    center = Offset(-16f * s, -122f * s),
+                    center = leftPole,
                     radius = 23f * s
                 ),
                 radius = 23f * s,
-                center = Offset(-16f * s, -122f * s),
+                center = leftPole,
                 blendMode = BlendMode.Plus
             )
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(rightCol.copy(alpha = 0.78f * spriteAlpha), Color.Transparent),
-                    center = Offset(16f * s, -122f * s),
+                    center = rightPole,
                     radius = 23f * s
                 ),
                 radius = 23f * s,
-                center = Offset(16f * s, -122f * s),
+                center = rightPole,
                 blendMode = BlendMode.Plus
             )
         }
     }
 
-    // Brake light & tail light additive bloom
+    // Brake light & tail light additive bloom anchored precisely to bike tail housing
     if (biker.isBraking && biker.combatAction != CombatAction.WIPEOUT) {
         if (isFarDistant) {
             drawCircle(
                 color = Color(0xFFFF1744).copy(alpha = 0.85f * spriteAlpha),
                 radius = 12f * s,
-                center = Offset(0f, -92f * s),
+                center = tailCenter,
                 blendMode = BlendMode.Plus
             )
         } else {
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(Color(0xEEFF1744).copy(alpha = 0.90f * spriteAlpha), Color.Transparent),
-                    center = Offset(0f, -92f * s),
-                    radius = 28f * s
+                    center = tailCenter,
+                    radius = 26f * s
                 ),
-                radius = 28f * s,
-                center = Offset(0f, -92f * s),
+                radius = 26f * s,
+                center = tailCenter,
                 blendMode = BlendMode.Plus
             )
             drawCircle(
                 color = Color(0xFFFF8A80).copy(alpha = 0.95f * spriteAlpha),
-                radius = 5.0f * s,
-                center = Offset(0f, -92f * s),
+                radius = 4.6f * s,
+                center = tailCenter,
                 blendMode = BlendMode.Plus
             )
         }
-    } else if (isSelf && biker.speed > 5f) {
+    } else if (isSelf && biker.speed > 5f && biker.combatAction != CombatAction.WIPEOUT) {
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(Color(0x44FF1744), Color.Transparent),
-                center = Offset(0f, -92f * s),
-                radius = 16f * s
+                center = tailCenter,
+                radius = 15f * s
             ),
-            radius = 16f * s,
-            center = Offset(0f, -92f * s)
+            radius = 15f * s,
+            center = tailCenter
         )
+    }
+
+    // Directional amber rear turn-signal indicator on turning side (<= 2.2 Hz blink, aligned to rear fender pods)
+    if (!biker.isPolice &&
+        biker.combatAction != CombatAction.WIPEOUT &&
+        abs(biker.lean) > 0.28f &&
+        (sheetKind == BikerSheetKind.LEAN || sheetKind == BikerSheetKind.TURN_SLOW)
+    ) {
+        val turnBlink = (System.currentTimeMillis() / 230L) % 2L == 0L
+        if (turnBlink) {
+            val sigTilt = bikeLeanFrac * 0.36f
+            // Because outer transform already applies flipX for left turns, +X in local space is always the turning side.
+            val sigCenter = Offset(
+                x = tailCenterX + 0.066f * targetW * cos(sigTilt),
+                y = tailCenterY + 0.026f * targetH + 0.045f * targetH * sin(sigTilt)
+            )
+            val sigAlpha = (0.86f * spriteAlpha).coerceIn(0f, 0.90f)
+            if (isFarDistant) {
+                drawCircle(
+                    color = Color(0xFFFFAB00).copy(alpha = sigAlpha),
+                    radius = 6f * s,
+                    center = sigCenter,
+                    blendMode = BlendMode.Plus
+                )
+            } else {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFFAB00).copy(alpha = sigAlpha),
+                            Color(0xFFFF6D00).copy(alpha = sigAlpha * 0.38f),
+                            Color.Transparent
+                        ),
+                        center = sigCenter,
+                        radius = 14f * s
+                    ),
+                    radius = 14f * s,
+                    center = sigCenter,
+                    blendMode = BlendMode.Plus
+                )
+                drawCircle(
+                    color = Color(0xFFFFE57F).copy(alpha = sigAlpha),
+                    radius = 2.8f * s,
+                    center = sigCenter,
+                    blendMode = BlendMode.Plus
+                )
+            }
+        }
     }
 
     // Progressive bike chassis damage visual cues (< 50% grey smoke, < 25% dark thick billows + sputter sparks < 3Hz)
@@ -2281,42 +2394,55 @@ private fun DrawScope.drawDetailedWipeout(
     val bikeRotDeg = biker.wipeoutBikeRollDeg * 0.26f + bikePitchOffset + liftUprightRot
     val bikeHeightRatio = (biker.wipeoutBikeHeight / 32f).coerceIn(0f, 1f)
     if (!bikeHasBakedGroundShadow) {
-        val bikeShadowShiftX = -(10f + biker.wipeoutBikeHeight * 0.28f) * s * (1f - 0.35f * liftEase)
-        val shadowWidthScale = (1f - 0.46f * liftEase) * (1f - 0.14f * bikeHeightRatio)
-        val shadowLength = 134f * s * shadowWidthScale.coerceAtLeast(0.42f)
+        val bikeShadowShiftX = -(5f + biker.wipeoutBikeHeight * 0.16f) * s * (1f - 0.35f * liftEase)
+        val shadowWidthScale = (1f - 0.42f * liftEase) * (1f - 0.16f * bikeHeightRatio)
+        val shadowLength = 126f * s * shadowWidthScale.coerceAtLeast(0.42f)
         val shadowDepth = (22f - 4f * bikeHeightRatio) * s * (1f - 0.18f * liftEase)
-        val shadowLayAngle = (bikeRotDeg * 0.32f).coerceIn(-16f, 16f)
-        val shadowAlphaBase = ((0.76f - 0.30f * bikeHeightRatio) * distanceAlpha).coerceIn(0f, 0.78f)
+        val shadowLayAngle = (bikeRotDeg * 0.24f).coerceIn(-12f, 12f)
+        val shadowAlphaBase = ((0.68f - 0.30f * bikeHeightRatio) * distanceAlpha).coerceIn(0f, 0.72f)
 
         withTransform({
-            translate(left = bikeX + bikeShadowShiftX, top = bikeGroundY - 3f * s)
+            translate(left = bikeX + bikeShadowShiftX, top = bikeGroundY - 2f * s)
             rotate(degrees = shadowLayAngle, pivot = Offset.Zero)
         }) {
             if (isFarDistant) {
                 drawOval(
-                    color = Color.Black.copy(alpha = shadowAlphaBase * 0.68f),
+                    color = Color.Black.copy(alpha = shadowAlphaBase * 0.65f),
                     topLeft = Offset(-shadowLength * 0.5f, -shadowDepth * 0.5f),
                     size = Size(shadowLength, shadowDepth)
                 )
             } else {
+                // Soft outer penumbra
                 drawOval(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.Black.copy(alpha = shadowAlphaBase * 0.60f),
-                            Color.Black.copy(alpha = shadowAlphaBase * 0.24f),
+                            Color.Black.copy(alpha = shadowAlphaBase * 0.55f),
+                            Color.Black.copy(alpha = shadowAlphaBase * 0.22f),
                             Color.Transparent
                         ),
                         center = Offset.Zero,
-                        radius = (shadowLength * 0.56f).coerceAtLeast(4f)
+                        radius = (shadowLength * 0.58f).coerceAtLeast(4f)
                     ),
-                    topLeft = Offset(-shadowLength * 0.56f, -shadowDepth * 0.65f),
-                    size = Size(shadowLength * 1.12f, shadowDepth * 1.30f)
+                    topLeft = Offset(-shadowLength * 0.58f, -shadowDepth * 0.68f),
+                    size = Size(shadowLength * 1.16f, shadowDepth * 1.36f)
                 )
-                drawOval(
-                    color = Color.Black.copy(alpha = shadowAlphaBase * 0.78f),
-                    topLeft = Offset(-shadowLength * 0.42f, -shadowDepth * 0.34f),
-                    size = Size(shadowLength * 0.84f, shadowDepth * 0.68f)
-                )
+                // Feathered contact umbra (fades softly when bike bounces airborne)
+                val umbraA = (shadowAlphaBase * (0.78f - 0.45f * bikeHeightRatio)).coerceIn(0f, 0.72f)
+                if (umbraA > 0.03f) {
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.00f to Color(0xFF040608).copy(alpha = umbraA),
+                                0.62f to Color(0xFF040608).copy(alpha = umbraA * 0.45f),
+                                1.00f to Color.Transparent
+                            ),
+                            center = Offset.Zero,
+                            radius = (shadowLength * 0.42f).coerceAtLeast(4f)
+                        ),
+                        topLeft = Offset(-shadowLength * 0.42f, -shadowDepth * 0.36f),
+                        size = Size(shadowLength * 0.84f, shadowDepth * 0.72f)
+                    )
+                }
             }
         }
     }
@@ -2468,7 +2594,6 @@ private fun DrawScope.drawDetailedWipeout(
     // Beat 3: Dedicated 4-frame remount sheet (crouch grip -> hoist -> swing leg -> seated ready)
     val progress = (elapsed / totalDur).coerceIn(0f, 1f)
     val tumbleProgress = (progress / 0.58f).coerceIn(0f, 1f)
-    val shadowTumbleIdx = (tumbleProgress * 5f).toInt().coerceIn(0, 4)
     val isRunningBack = !hasActiveRemountSheet && (biker.isRunningToBike || progress >= 0.70f) && liftPhase < 0.72f
     val isGettingUp = !hasActiveRemountSheet && !isRunningBack && biker.wipeoutStandUpPhase > 0.01f
     val runSheet = if (isRunningBack && sprites != null) resolveRiderRunSheet(sprites, biker, isSelf) else null
@@ -2476,22 +2601,21 @@ private fun DrawScope.drawDetailedWipeout(
     val riderTumbleSheet = if (!hasActiveRemountSheet && !isRunningBack && getupSheet == null && sprites != null) {
         resolveRiderTumbleSheet(sprites, biker, isSelf)
     } else null
-    val activeHasBakedGroundShadow = hasActiveRemountSheet || (runSheet != null && runSheet.hasBakedShadow && totalRiderHeight < 2f)
 
-    // Separate altitude-scaled dark ground shadow directly below the airborne/tumbling rider
-    if (!activeHasBakedGroundShadow && !(isRunningBack && runSheet != null) && getupSheet == null) {
-        val altitudeShrink = (1f - 0.44f * heightRatio).coerceIn(0.48f, 1f)
+    // Separate altitude-scaled 2-tier ground shadow directly below the airborne/tumbling rider (strictly pinned to riderGroundY)
+    if (!hasActiveRemountSheet && !(isRunningBack && runSheet != null) && getupSheet == null) {
+        val altitudeShrink = (1f - 0.40f * heightRatio).coerceIn(0.46f, 1f)
         val (baseShadowRx, baseShadowRy) = when {
-            isRunningBack -> 24f to 9f
-            shadowTumbleIdx in 0..1 -> (34f * altitudeShrink) to (11f * altitudeShrink)
-            shadowTumbleIdx in 2..3 -> (42f * altitudeShrink) to (13f * altitudeShrink)
-            else -> (26f * altitudeShrink) to (10f * altitudeShrink)
+            isRunningBack -> 24f to 8.5f
+            tumbleProgress < 0.30f -> (31f * altitudeShrink) to (10f * altitudeShrink)
+            tumbleProgress < 0.78f -> (42f * altitudeShrink) to (12.5f * altitudeShrink)
+            else -> (30f * altitudeShrink) to (10f * altitudeShrink)
         }
         val shadowRx = baseShadowRx * s * riderDepthScale
         val shadowRy = baseShadowRy * s * riderDepthScale
-        val riderShadowShiftX = -(6f + totalRiderHeight * 0.22f) * s * riderDepthScale
-        val shadowCenterX = riderGroundX + riderShadowShiftX * 0.65f
-        val shadowAlpha = ((0.70f - 0.42f * heightRatio) * (1f - liftEase * 0.45f) * distanceAlpha).coerceIn(0.08f, 0.72f)
+        val riderShadowShiftX = -(4f + totalRiderHeight * 0.14f) * s * riderDepthScale
+        val shadowCenterX = riderGroundX + riderShadowShiftX
+        val shadowAlpha = ((0.68f - 0.38f * heightRatio) * (1f - liftEase * 0.45f) * distanceAlpha).coerceIn(0.08f, 0.70f)
         if (isFarDistant) {
             drawOval(
                 color = Color.Black.copy(alpha = shadowAlpha * 0.65f),
@@ -2499,19 +2623,37 @@ private fun DrawScope.drawDetailedWipeout(
                 size = Size(shadowRx * 2f, shadowRy * 2f)
             )
         } else {
+            // Soft penumbra
             drawOval(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color.Black.copy(alpha = shadowAlpha),
-                        Color.Black.copy(alpha = shadowAlpha * 0.36f),
+                        Color.Black.copy(alpha = shadowAlpha * 0.88f),
+                        Color.Black.copy(alpha = shadowAlpha * 0.32f),
                         Color.Transparent
                     ),
                     center = Offset(shadowCenterX, riderGroundY),
-                    radius = shadowRx.coerceAtLeast(4f)
+                    radius = (shadowRx * 1.15f).coerceAtLeast(4f)
                 ),
-                topLeft = Offset(shadowCenterX - shadowRx, riderGroundY - shadowRy),
-                size = Size(shadowRx * 2f, shadowRy * 2f)
+                topLeft = Offset(shadowCenterX - shadowRx * 1.15f, riderGroundY - shadowRy * 1.15f),
+                size = Size(shadowRx * 2.30f, shadowRy * 2.30f)
             )
+            // Grounded contact umbra when rider touches/slides along asphalt
+            val contactUmbra = ((1f - heightRatio * 2.8f).coerceIn(0f, 1f) * shadowAlpha * 0.72f)
+            if (contactUmbra > 0.03f) {
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color(0xFF040608).copy(alpha = contactUmbra),
+                            0.60f to Color(0xFF040608).copy(alpha = contactUmbra * 0.40f),
+                            1.00f to Color.Transparent
+                        ),
+                        center = Offset(riderGroundX, riderGroundY),
+                        radius = (shadowRx * 0.78f).coerceAtLeast(4f)
+                    ),
+                    topLeft = Offset(riderGroundX - shadowRx * 0.78f, riderGroundY - shadowRy * 0.62f),
+                    size = Size(shadowRx * 1.56f, shadowRy * 1.24f)
+                )
+            }
         }
     }
 
@@ -2524,9 +2666,27 @@ private fun DrawScope.drawDetailedWipeout(
         val dstH = cellH.roundToInt().coerceAtLeast(1)
         val margins = remountSheet.frameBottomMarginNorm
         val marginNorm = if (margins != null && remountFrame in margins.indices) margins[remountFrame] else 0.03f
-        val groundPinY = if (remountSheet.hasBakedShadow) cellH * marginNorm else 0f
+        val groundPinY = cellH * marginNorm
         val sunLocalSign = if (flipRemountX) -1f else 1f
         val anchorX = lerpFloat(bikeX, x, biker.remountProgress.coerceIn(0f, 1f))
+
+        // Unified soft 2-tier ground shadow pinned directly beneath remounting rider + bike
+        val remountRx = (46f - 10f * biker.remountProgress.coerceIn(0f, 1f)) * s
+        val remountRy = 12f * s
+        val remountShadowA = (0.56f * distanceAlpha).coerceIn(0f, 0.58f)
+        drawOval(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.00f to Color(0xFF040608).copy(alpha = remountShadowA),
+                    0.55f to Color(0xFF040608).copy(alpha = remountShadowA * 0.45f),
+                    1.00f to Color.Transparent
+                ),
+                center = Offset(anchorX - 4f * s, y + 1f * s),
+                radius = remountRx.coerceAtLeast(4f)
+            ),
+            topLeft = Offset(anchorX - 4f * s - remountRx, y + 1f * s - remountRy),
+            size = Size(remountRx * 2f, remountRy * 2f)
+        )
 
         withTransform({
             translate(left = anchorX, top = y + groundPinY)
@@ -2565,7 +2725,43 @@ private fun DrawScope.drawDetailedWipeout(
                 val margins = runSheet.frameBottomMarginNorm
                 val marginNorm = if (margins != null && runFrame in margins.indices) margins[runFrame] else 0.04f
                 val runGroundPinY = cellH * marginNorm
+                val runPinPx = runGroundPinY.roundToInt()
                 val sunLocalSign = if (runFlipX) -1f else 1f
+
+                // Ground-pinned contact oval + grounded cast silhouette (ALWAYS anchored at riderGroundY, never floating)
+                val footShadowRx = 26f * s * riderDepthScale
+                val footShadowRy = 8.5f * s * riderDepthScale
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color(0xFF040608).copy(alpha = (0.50f * wipeoutAlpha).coerceIn(0f, 0.55f)),
+                            0.58f to Color(0xFF040608).copy(alpha = (0.24f * wipeoutAlpha).coerceIn(0f, 0.28f)),
+                            1.00f to Color.Transparent
+                        ),
+                        center = Offset(riderGroundX - 3f * s * riderDepthScale, riderGroundY + 1f * s),
+                        radius = footShadowRx.coerceAtLeast(4f)
+                    ),
+                    topLeft = Offset(riderGroundX - 3f * s * riderDepthScale - footShadowRx, riderGroundY + 1f * s - footShadowRy),
+                    size = Size(footShadowRx * 2f, footShadowRy * 2f)
+                )
+                withTransform({
+                    translate(left = riderGroundX - 6f * s * riderDepthScale, top = riderGroundY + 1f * s)
+                    scale(
+                        scaleX = if (runFlipX) -1f else 1f,
+                        scaleY = 0.22f,
+                        pivot = Offset.Zero
+                    )
+                }) {
+                    drawImage(
+                        image = runSheet.bitmap,
+                        srcOffset = IntOffset(runFrame * runSheet.frameWidth, 0),
+                        srcSize = IntSize(runSheet.frameWidth, runSheet.frameHeight),
+                        dstOffset = IntOffset(-dstW / 2, -(dstH - runPinPx)),
+                        dstSize = IntSize(dstW, dstH),
+                        alpha = (0.34f * wipeoutAlpha).coerceIn(0f, 0.40f),
+                        colorFilter = ColorFilter.tint(Color.Black, BlendMode.SrcIn)
+                    )
+                }
 
                 withTransform({
                     translate(left = riderGroundX, top = riderAirY + runGroundPinY)
@@ -2573,21 +2769,6 @@ private fun DrawScope.drawDetailedWipeout(
                         scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
                     }
                 }) {
-                    // Flattened runner silhouette shadow on asphalt
-                    withTransform({
-                        translate(left = -6f * s * riderDepthScale * sunLocalSign, top = 2f * s * riderDepthScale)
-                        scale(scaleX = 1f, scaleY = 0.22f, pivot = Offset.Zero)
-                    }) {
-                        drawImage(
-                            image = runSheet.bitmap,
-                            srcOffset = IntOffset(runFrame * runSheet.frameWidth, 0),
-                            srcSize = IntSize(runSheet.frameWidth, runSheet.frameHeight),
-                            dstOffset = IntOffset(-dstW / 2, -dstH),
-                            dstSize = IntSize(dstW, dstH),
-                            alpha = (0.44f * wipeoutAlpha).coerceIn(0f, 0.55f),
-                            colorFilter = ColorFilter.tint(Color.Black, BlendMode.SrcIn)
-                        )
-                    }
                     drawDirectionalLitSprite(
                         image = runSheet.bitmap,
                         dstW = dstW,
@@ -2615,7 +2796,44 @@ private fun DrawScope.drawDetailedWipeout(
                 val margins = getupSheet.frameBottomMarginNorm
                 val marginNorm = if (margins != null && getupFrame in margins.indices) margins[getupFrame] else 0.04f
                 val getupGroundPinY = cellH * marginNorm
+                val getupPinPx = getupGroundPinY.roundToInt()
                 val sunLocalSign = if (getupFlipX) -1f else 1f
+
+                // Ground-pinned soft contact oval + grounded cast silhouette for get-up sequence
+                val standRatio = biker.wipeoutStandUpPhase.coerceIn(0f, 1f)
+                val getupShadowRx = (38f - 12f * standRatio) * s * riderDepthScale
+                val getupShadowRy = (11f - 2.5f * standRatio) * s * riderDepthScale
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color(0xFF040608).copy(alpha = (0.54f * wipeoutAlpha).coerceIn(0f, 0.58f)),
+                            0.58f to Color(0xFF040608).copy(alpha = (0.26f * wipeoutAlpha).coerceIn(0f, 0.30f)),
+                            1.00f to Color.Transparent
+                        ),
+                        center = Offset(riderGroundX - 3f * s * riderDepthScale, riderGroundY + 1f * s),
+                        radius = getupShadowRx.coerceAtLeast(4f)
+                    ),
+                    topLeft = Offset(riderGroundX - 3f * s * riderDepthScale - getupShadowRx, riderGroundY + 1f * s - getupShadowRy),
+                    size = Size(getupShadowRx * 2f, getupShadowRy * 2f)
+                )
+                withTransform({
+                    translate(left = riderGroundX - 6f * s * riderDepthScale, top = riderGroundY + 1f * s)
+                    scale(
+                        scaleX = if (getupFlipX) -1f else 1f,
+                        scaleY = 0.22f,
+                        pivot = Offset.Zero
+                    )
+                }) {
+                    drawImage(
+                        image = getupSheet.bitmap,
+                        srcOffset = IntOffset(getupFrame * getupSheet.frameWidth, 0),
+                        srcSize = IntSize(getupSheet.frameWidth, getupSheet.frameHeight),
+                        dstOffset = IntOffset(-dstW / 2, -(dstH - getupPinPx)),
+                        dstSize = IntSize(dstW, dstH),
+                        alpha = (0.34f * wipeoutAlpha).coerceIn(0f, 0.40f),
+                        colorFilter = ColorFilter.tint(Color.Black, BlendMode.SrcIn)
+                    )
+                }
 
                 withTransform({
                     translate(left = riderGroundX, top = riderGroundY + getupGroundPinY)
@@ -2623,20 +2841,6 @@ private fun DrawScope.drawDetailedWipeout(
                         scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
                     }
                 }) {
-                    withTransform({
-                        translate(left = -6f * s * riderDepthScale * sunLocalSign, top = 2f * s * riderDepthScale)
-                        scale(scaleX = 1f, scaleY = 0.22f, pivot = Offset.Zero)
-                    }) {
-                        drawImage(
-                            image = getupSheet.bitmap,
-                            srcOffset = IntOffset(getupFrame * getupSheet.frameWidth, 0),
-                            srcSize = IntSize(getupSheet.frameWidth, getupSheet.frameHeight),
-                            dstOffset = IntOffset(-dstW / 2, -dstH),
-                            dstSize = IntSize(dstW, dstH),
-                            alpha = (0.44f * wipeoutAlpha).coerceIn(0f, 0.55f),
-                            colorFilter = ColorFilter.tint(Color.Black, BlendMode.SrcIn)
-                        )
-                    }
                     drawDirectionalLitSprite(
                         image = getupSheet.bitmap,
                         dstW = dstW,
@@ -2665,7 +2869,8 @@ private fun DrawScope.drawDetailedWipeout(
                 val squashY = if (clampedFrame in midStart..midEnd) biker.wipeoutRiderSquashY.coerceIn(0.80f, 1.12f) else 1f
                 val margins = riderTumbleSheet.frameBottomMarginNorm
                 val marginNorm = if (margins != null && clampedFrame in margins.indices) margins[clampedFrame] else 0.03f
-                val tumbleGroundPinY = if (totalRiderHeight < 2f) cellH * marginNorm else 0f
+                // Consistent ground-pin margin at all heights so landing onto riderGroundY never snaps vertically
+                val tumbleGroundPinY = cellH * marginNorm
                 val sunLocalSign = if (flipTumbleX) -1f else 1f
 
                 withTransform({

@@ -352,6 +352,20 @@ internal object PrebakedSpriteMetrics {
             opaqueHeights = floatArrayOf(0.8795f, 0.8795f, 0.8929f, 0.8839f, 0.8929f, 0.8393f, 0.7679f, 0.8884f),
             opaqueWidths = floatArrayOf(0.8929f, 0.8884f, 0.8661f, 0.8929f, 0.8750f, 0.8884f, 0.8884f, 0.8929f)
         )
+        R.drawable.img_sheet_pedestrian_hit -> PrebakedSheetMetrics(
+            bottomMargins = floatArrayOf(0.0402f, 0.0402f, 0.0402f, 0.0402f),
+            bottomLefts = floatArrayOf(-0.1250f, 0.2366f, -0.2455f, -0.0089f),
+            bottomRights = floatArrayOf(0.3036f, 0.3170f, -0.0268f, 0.2009f),
+            opaqueHeights = floatArrayOf(0.8929f, 0.7321f, 0.5491f, 0.3750f),
+            opaqueWidths = floatArrayOf(0.7143f, 0.8393f, 0.7500f, 0.9241f)
+        )
+        R.drawable.img_sheet_deer_hit -> PrebakedSheetMetrics(
+            bottomMargins = floatArrayOf(0.0402f, 0.0402f, 0.0402f, 0.0402f),
+            bottomLefts = floatArrayOf(-0.3348f, -0.0491f, -0.2188f, -0.3929f),
+            bottomRights = floatArrayOf(-0.0312f, 0.0223f, 0.1741f, 0.2991f),
+            opaqueHeights = floatArrayOf(0.8661f, 0.6562f, 0.4955f, 0.3304f),
+            opaqueWidths = floatArrayOf(0.6652f, 0.8750f, 0.7500f, 0.9330f)
+        )
         R.drawable.img_sheet_player_lean -> PrebakedSheetMetrics(
             bottomMargins = floatArrayOf(0.0357f, 0.0402f, 0.0357f, 0.0402f, 0.0357f, 0.0357f),
             bottomLefts = floatArrayOf(-0.0580f, -0.0893f, -0.1339f, -0.1830f, -0.2277f, -0.2723f),

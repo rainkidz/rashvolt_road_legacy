@@ -428,18 +428,28 @@ data class CrossingObstacle(
     val id: Int,
     val type: CrossingObstacleType,
     var x: Float,
-    val z: Float,
-    val dirX: Float,
+    var z: Float,
+    var dirX: Float,
     val speedX: Float,
     var animPhase: Float = 0f,
     var hit: Boolean = false,
     /** Knocked-down body topples: 0 upright -> 1 flat (deer and pedestrian). */
     var fallProgress: Float = 0f,
-    /** Pedestrian launched by a car or bike, in sprite-height units. */
+    /** Vertical launch height in sprite-height units when struck by any vehicle. */
     var flingHeight: Float = 0f,
     var flingVelY: Float = 0f,
     var flingOffsetX: Float = 0f,
-    var flingVelX: Float = 0f
+    var flingVelX: Float = 0f,
+    /** Longitudinal throw speed along track Z (positive = forward, negative = oncoming hit). */
+    var flingVelZ: Float = 0f,
+    /** Knockback facing direction (+1 right, -1 left) from impacting vehicle. */
+    var hitDirX: Float = 1f,
+    /** Mid-air tumble roll angle in degrees (damps to 0 when settled in downed pose). */
+    var tumbleDeg: Float = 0f,
+    var tumbleVelDeg: Float = 0f,
+    var bounceCount: Int = 0,
+    var hitElapsed: Float = 0f,
+    var lastBounceTime: Float = -1f
 )
 
 const val WRECK_REPAIR_COST = 300
